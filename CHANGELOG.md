@@ -1,3 +1,8 @@
+## [1.35.4] - 2026-11-28 (unpublished candidate)
+
+- Reject conflicting replay identities for Operations pricing review requests; preserve existing commercial workflow.
+- QA, tag verification, staging and scope acceptance pending; production not authorized.
+
 ## [1.35.3] - 2026-11-27
 
 - DH-20261127-PRICING-HOSTED-BUILD: move EF validation, NuGet restore and container builds to GitHub-hosted runners; transfer checksum-verified commit-tagged images to self-hosted deployment, retaining production credential, FTL mapping and health checks. CI/staging pending.
