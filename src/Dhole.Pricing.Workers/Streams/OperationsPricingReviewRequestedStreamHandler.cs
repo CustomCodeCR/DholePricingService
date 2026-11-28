@@ -28,24 +28,13 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
         var message = PricingExtractionStreamPayloadReader.Read<Request>(envelope);
         if (message.CaseId == Guid.Empty || message.CompanyId == Guid.Empty ||
             message.ReviewRequestId == Guid.Empty || message.ServiceId == Guid.Empty ||
-            message.RequestedBy == Guid.Empty || !message.Idtra.StartsWith("IDTRA",
+            message.RequestedBy == Guid.Empty || string.IsNullOrWhiteSpace(message.Idtra) || !message.Idtra.StartsWith("IDTRA",
                 StringComparison.Ordinal) || message.Idtra.Length > 32 ||
             string.IsNullOrWhiteSpace(message.ServiceCode) ||
             message.ServiceCode.Length > 60 ||
             string.IsNullOrWhiteSpace(message.Reason) ||
             message.Reason.Length is < 10 or > 2000)
             throw new InvalidOperationException("Operations commercial review event is invalid.");
-
-        if (await db.OperationsReviewRequests.AsNoTracking()
-            .AnyAsync(x => x.OperationsRequestId == message.ReviewRequestId,
-                cancellationToken))
-            return;
-
-        if (message.AcceptedOptionId.HasValue &&
-            !await db.RateHeaders.AsNoTracking().AnyAsync(
-                x => x.Id == message.AcceptedOptionId.Value && !x.IsDeleted,
-                cancellationToken))
-            throw new InvalidOperationException("Pricing cannot resolve accepted option for review.");
 
         var review = new PricingOperationsReviewRequest
         {
@@ -58,6 +47,21 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             Reason = message.Reason.Trim(), RequestedBy = message.RequestedBy,
             RequestedAtUtc = message.RequestedAtUtc ?? DateTimeOffset.UtcNow
         };
+        var previous = await db.OperationsReviewRequests.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.OperationsRequestId == message.ReviewRequestId, cancellationToken);
+        if (previous is not null)
+        {
+            if (!previous.MatchesRequest(review))
+                throw new InvalidOperationException("Conflicting Operations commercial review request identity.");
+            return;
+        }
+
+        if (message.AcceptedOptionId.HasValue &&
+            !await db.RateHeaders.AsNoTracking().AnyAsync(
+                x => x.Id == message.AcceptedOptionId.Value && !x.IsDeleted,
+                cancellationToken))
+            throw new InvalidOperationException("Pricing cannot resolve accepted option for review.");
+
         db.OperationsReviewRequests.Add(review);
         try
         {
@@ -66,9 +70,9 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
         catch (DbUpdateException)
         {
             db.ChangeTracker.Clear();
-            if (await db.OperationsReviewRequests.AsNoTracking().AnyAsync(
-                x => x.OperationsRequestId == message.ReviewRequestId,
-                cancellationToken))
+            var concurrent = await db.OperationsReviewRequests.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.OperationsRequestId == message.ReviewRequestId, cancellationToken);
+            if (concurrent is not null && concurrent.MatchesRequest(review))
                 return;
             throw;
         }
