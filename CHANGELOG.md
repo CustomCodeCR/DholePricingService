@@ -1,3 +1,7 @@
+## [1.35.5] - 2026-11-29
+
+- Publicar invalidación de lista Pricing en Outbox al recibir o resolver revisión de Operations; corregir destino Redis realtime para listas, filtro de solicitudes y número QUO en REST. CI y validación de staging pendientes; no producción.
+
 ## [1.35.4] - 2026-11-28 (unpublished candidate)
 
 - Reject conflicting replay identities for Operations pricing review requests; preserve existing commercial workflow.

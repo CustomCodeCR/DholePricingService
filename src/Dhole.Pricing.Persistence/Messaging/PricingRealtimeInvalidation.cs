@@ -18,6 +18,10 @@ public static class PricingRealtimeInvalidation
         config.GetValue<bool>("Realtime:BatchApproved") &&
         string.Equals(config["Realtime:ReleaseId"], ReleaseId, StringComparison.Ordinal);
 
+    public static bool IsRealtimeEvent(string eventName) => eventName is
+        "pricing.rate.created.v1" or "pricing.rate.updated.v1" or "pricing.rate.deleted.v1"
+        or "pricing.rate-list.changed.v1" or "pricing.cost-list.changed.v1";
+
     public static string EventType(string action) => action switch
     {
         "created" => "pricing.rate.created.v1",

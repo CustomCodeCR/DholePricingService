@@ -173,7 +173,11 @@ public sealed class ServiceDbContext(
         // A new rate/cost GUID is unknown to existing open collection screens.
         // Emit one metadata-only collection signal per changed collection, in
         // the same EF SaveChanges transaction as the originating write.
-        if (modified.Count != 0) AddCollectionInvalidation("rate-list");
+        // Incoming Operations reviews do not mutate RateHeader. They still change
+        // Pricing's work queue/dashboard; send a metadata-only invalidation atomically.
+        if (modified.Count != 0 || ChangeTracker.Entries<PricingOperationsReviewRequest>().Any(x =>
+                x.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+            AddCollectionInvalidation("rate-list");
         if (ChangeTracker.Entries<Cost>().Any(x =>
                 x.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
             AddCollectionInvalidation("cost-list");

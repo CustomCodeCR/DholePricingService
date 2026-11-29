@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using Dhole.Pricing.Persistence.Messaging;
 using Microsoft.Extensions.Configuration;
@@ -88,4 +89,37 @@ public sealed class F6PricingRealtimeContractTests
             PricingRealtimeInvalidation.Envelope(id, id, 1, "updated",
                 DateTimeOffset.UtcNow.ToOffset(TimeSpan.FromHours(-6)), "correlation"));
     }
+    [TestMethod]
+    public void OperationsReviewChangesEnqueueRateCollectionInvalidationWithoutMutatingQuote()
+    {
+        var flags = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Features:UniversalRealtimeEnabled"] = "true",
+            ["Realtime:Outbox:Enabled"] = "true",
+            ["Realtime:BatchApproved"] = "true",
+            ["Realtime:ReleaseId"] = PricingRealtimeInvalidation.ReleaseId
+        }).Build();
+        var options = new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<Dhole.Pricing.Persistence.DbContexts.ServiceDbContext>()
+            .UseNpgsql("Host=localhost;Database=pricing_contract_test;Username=postgres;Password=unused").Options;
+        using var db = new Dhole.Pricing.Persistence.DbContexts.ServiceDbContext(options, flags);
+        db.OperationsReviewRequests.Add(new Dhole.Pricing.Domain.Rates.Entities.PricingOperationsReviewRequest
+        {
+            OperationsRequestId = Guid.NewGuid(), CaseId = Guid.NewGuid(), CompanyId = Guid.NewGuid(),
+            ServiceId = Guid.NewGuid(), Idtra = "IDTRA123", RequestedBy = Guid.NewGuid(),
+            ServiceCode = "QUOTE_DISCREPANCY", Reason = "Changed operational cost"
+        });
+        // Exercise the same pre-save hook as the worker's transactional SaveChanges
+        // without opening a connection to any live database.
+        var hook = typeof(Dhole.Pricing.Persistence.DbContexts.ServiceDbContext).GetMethod(
+            "AddRealtimeRateInvalidations", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        hook.Invoke(db, null);
+        var message = db.OutboxMessages.Local.Single();
+        Assert.AreEqual("pricing.rate-list.changed.v1", message.EventName);
+        Assert.IsTrue(PricingRealtimeInvalidation.IsRealtimeEvent(message.EventName));
+        Assert.IsTrue(PricingRealtimeInvalidation.IsRealtimeEvent("pricing.cost-list.changed.v1"));
+        Assert.IsFalse(PricingRealtimeInvalidation.IsRealtimeEvent("operations.pricing-review.requested.v1"));
+        Assert.IsFalse(message.PayloadJson.Contains("Changed operational cost", StringComparison.Ordinal));
+        Assert.AreEqual(0, db.RateHeaders.Local.Count);
+    }
+
 }
