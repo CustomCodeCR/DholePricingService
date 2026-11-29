@@ -135,7 +135,7 @@ internal sealed class OutboxProcessor(
             return configuration["Redis:Streams:OperationsStreamName"]
                 ?? "dhole.operations.events";
         if (eventName is "pricing.rate.created.v1" or "pricing.rate.updated.v1"
-            or "pricing.rate.deleted.v1")
+            or "pricing.rate.deleted.v1" or "pricing.rate-list.changed.v1" or "pricing.cost-list.changed.v1")
             return "dhole.pricing.realtime.v1";
         return configuration[$"Redis:Streams:Destinations:{eventName}"]
             ?? configuration["Redis:Streams:DefaultStreamName"]
