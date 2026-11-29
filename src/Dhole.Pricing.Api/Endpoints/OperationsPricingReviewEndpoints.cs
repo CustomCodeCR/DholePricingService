@@ -18,13 +18,20 @@ public static class OperationsPricingReviewEndpoints
             .RequireAuthorization();
 
         api.MapGet("/", async (
-            int? page, int? pageSize, HttpContext http, ServiceDbContext db,
+            int? page, int? pageSize, string? status, HttpContext http, ServiceDbContext db,
             CancellationToken ct) =>
         {
             if (!IsPricingReviewer(http.User)) return Results.Forbid();
             var offset = Math.Max(0, (page ?? 1) - 1);
             var limit = Math.Clamp(pageSize ?? 25, 1, 100);
             var query = db.OperationsReviewRequests.AsNoTracking();
+            if (!string.IsNullOrWhiteSpace(status))
+            {
+                var normalized = status.Trim().ToUpperInvariant();
+                if (normalized is not ("PENDING_REVIEW" or "REVISION_REQUIRED" or "NO_PRICE_CHANGE_REQUIRED" or "REJECTED"))
+                    return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_STATUS_INVALID" });
+                query = query.Where(x => x.Status == normalized);
+            }
             var total = await query.CountAsync(ct);
             var items = await query.OrderBy(x => x.Status == "PENDING_REVIEW" ? 0 : 1)
                 .ThenByDescending(x => x.RequestedAtUtc)
@@ -32,6 +39,7 @@ public static class OperationsPricingReviewEndpoints
                 .Select(x => new {
                     x.Id, x.OperationsRequestId, x.Idtra,
                     x.CaseId, x.QuoteId, x.AcceptedOptionId, x.ServiceCode,
+                    quoNumber = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId).Select(r => r.QuoNumber).FirstOrDefault(),
                     x.Reason, x.Status, x.RequestedAtUtc, x.DecidedAtUtc,
                     x.DecisionReason, x.Version
                 })
