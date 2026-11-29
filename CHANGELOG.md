@@ -1,3 +1,7 @@
+## [1.35.6] - 2026-11-29
+
+- Ampliar la consulta de revisiones de Operations con filtro de activas, búsqueda por identificador y contexto de la QUO aceptada, preservando la autorización y el contrato REST existente. CI y validación de staging pendientes; producción no autorizada.
+
 ## [1.35.5] - 2026-11-29
 
 - Publicar invalidación de lista Pricing en Outbox al recibir o resolver revisión de Operations; corregir destino Redis realtime para listas, filtro de solicitudes y número QUO en REST. CI y validación de staging pendientes; no producción.
