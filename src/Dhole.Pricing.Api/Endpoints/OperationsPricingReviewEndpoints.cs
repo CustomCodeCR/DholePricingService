@@ -1,5 +1,7 @@
 using System.Security.Claims;
 using Dhole.Pricing.Application.Abstractions.Messaging;
+using Dhole.Pricing.Application.Abstractions.Services;
+using Dhole.Pricing.Domain.Shared;
 using Dhole.Pricing.Persistence.DbContexts;
 using Dhole.Pricing.Domain.Rates;
 using Dhole.Pricing.Domain.Rates.Entities;
@@ -119,7 +121,7 @@ public static class OperationsPricingReviewEndpoints
         // to Operations and keep the request open until its own comparison confirms it.
         api.MapPost("/{reviewId:guid}/revision-saved", async (
             Guid reviewId, SavedRevisionRequest input, HttpContext http, ServiceDbContext db,
-            IIntegrationEventOutboxWriter integrationEvents, CancellationToken ct) =>
+            IIntegrationEventOutboxWriter integrationEvents, IPricingConfigCatalogClient catalog, CancellationToken ct) =>
         {
             if (!IsPricingReviewer(http.User) || !CanUpdateRate(http.User)) return Results.Forbid();
             var actor = UserId(http.User);
@@ -154,10 +156,20 @@ public static class OperationsPricingReviewEndpoints
                 review.DecidedBy = actor;
                 review.Version++;
             }
+            // Catalog ID is authoritative; do not infer currency from the amount or name.
+            // Send the verified alias with each line, not a global USD fallback.
+            var currencies = await catalog.GetActiveByGroupAsync(PricingConstants.CatalogSlugs.Currencies, ct);
             var commercial = RateCommercialQuoteSnapshot.Create(rate);
             var costs = rate.RateDetails.Select(line => {
                 var projection = commercial.For(line);
+                var item = currencies.SingleOrDefault(x => x.Id == line.CurrencyId);
+                var iso = item?.Value?.Trim().ToUpperInvariant();
+                if (iso is not { Length: 3 } || !iso.All(c => c is >= 'A' and <= 'Z') ||
+                    !(string.Equals(line.CurrencyCode, iso, StringComparison.OrdinalIgnoreCase) ||
+                      string.Equals(line.CurrencyCode, item?.Code, StringComparison.OrdinalIgnoreCase)))
+                    iso = null;
                 return new { lineId = line.Id, currencyCode = line.CurrencyCode,
+                    currencyIso = iso, currencyCatalogCode = iso is null ? null : item?.Code,
                     chargeBasis = line.ChargeBasis.ToString(), costDetailType = line.CostDetailType.ToString(),
                     quantity = projection.Quantity, unitCost = projection.UnitCost,
                     costAmount = projection.CostSubtotal };
