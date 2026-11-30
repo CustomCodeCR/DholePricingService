@@ -6,33 +6,27 @@ namespace Dhole.Pricing.UnitTests;
 public sealed class PanamaCostaRicaAllInPolicyTests
 {
     [DataTestMethod]
-    [DataRow("Rodman, Panamá", "PAPAN")]
-    [DataRow("Balboa, Panamá", "PABLB")]
-    [DataRow("Multimodal Vía Panamá", "MULTIMODAL_VIA_PANAMA")]
-    public void PanamaFclToCostaRica_UsesAllIn(string poeName, string poeCode)
+    [DataRow("Fcl", "PABLB", "Balboa, Panamá", "HNPCR", "Puerto Cortés, Honduras")]
+    [DataRow("Fcl", "CRCAL", "Caldera, Costa Rica", "CRSJO", "San José, Costa Rica")]
+    [DataRow("Lcl", "PABLB", "Balboa, Panamá", "GTGUA", "Guatemala")]
+    [DataRow("Ftl", "PAPAN", "Panamá", "CRSJO", "San José")]
+    [DataRow("Air", "MIA", "Miami", "CRSJO", "San José")]
+    [DataRow("Fcl", "PABLB", "Balboa, Panamá", null, "Cartagena, Colombia")]
+    [DataRow("Fcl", "PABLB", "Balboa, Panamá", "USPFN", "Panama City, Florida")]
+    [DataRow("Fcl", "MULTIMODAL_VIA_PANAMA", "Multimodal Vía Panamá", "PABLB", "Balboa, Panamá")]
+    [DataRow("Multimodal", null, null, null, null)]
+    public void MandatoryRoute_UsesAllIn(string mode, string? poeCode, string? poeName, string? podCode, string? podName)
     {
-        Assert.IsTrue(PanamaCostaRicaAllInPolicy.Applies(
-            "Fcl", poeCode, poeName, "CRSJO", "San José, Costa Rica"));
+        Assert.IsTrue(PanamaCostaRicaAllInPolicy.Applies(mode, poeCode, poeName, podCode, podName));
     }
 
     [DataTestMethod]
-    [DataRow("Puerto Caldera, Costa Rica", "CRCAL")]
-    [DataRow("Puerto Moín, Costa Rica", "CRMOIN")]
-    [DataRow("Cartagena, Colombia", "COCTG")]
-    public void NonPanamaFcl_DoesNotInheritAnotherOptionsAllIn(string poeName, string poeCode)
+    [DataRow("PABLB", "Balboa, Panamá")]
+    [DataRow("PA-PTY", "Ciudad de Panamá")]
+    [DataRow(null, "Colón, Panamá")]
+    [DataRow(null, null)]
+    public void DirectPanamaOrMissingPod_IsNotMandatory(string? podCode, string? podName)
     {
-        Assert.IsFalse(PanamaCostaRicaAllInPolicy.Applies(
-            "Fcl", poeCode, poeName, "CRSJO", "San José, Costa Rica"));
-    }
-
-    [DataTestMethod]
-    [DataRow("Lcl", "San José, Costa Rica")]
-    [DataRow("Ftl", "San José, Costa Rica")]
-    [DataRow("Fcl", "Balboa, Panamá")]
-    [DataRow("Fcl", "Cartagena, Colombia")]
-    public void OtherModesOrDestinations_DoNotUseAllIn(string mode, string destination)
-    {
-        Assert.IsFalse(PanamaCostaRicaAllInPolicy.Applies(
-            mode, "PABLB", "Balboa, Panamá", null, destination));
+        Assert.IsFalse(PanamaCostaRicaAllInPolicy.Applies("Fcl", "PABLB", "Balboa, Panamá", podCode, podName));
     }
 }

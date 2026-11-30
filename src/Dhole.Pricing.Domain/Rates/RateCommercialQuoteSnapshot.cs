@@ -150,7 +150,7 @@ public sealed class RateCommercialQuoteSnapshot
         var visible = rate.RateDetails.Where(detail => projections[detail.Id].ShowOnClientPdf).ToArray();
         var target = CurrencyIso(rate.CurrencyCode, rate.CurrencyName);
         var fx = rate.ExchangeRateApplied is > 0m ? rate.ExchangeRateApplied : rate.ExchangeRateSale;
-        var useAllIn = rate.UseAllInPresentation && visible.Length > 0
+        var useAllIn = rate.IsAllInPresentationEffective() && visible.Length > 0
             && visible.All(detail => CanConvert(CurrencyIso(detail.CurrencyCode, detail.CurrencyName), target, fx));
 
         decimal Convert(decimal amount, string from)
