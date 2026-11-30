@@ -299,10 +299,12 @@ public sealed class RateStatusWorkflowTests
         Assert.AreEqual(firstAcceptance, rate.AcceptedAtUtc);
 
         rate.BeginRevision(updatedBy: null, modificationReason: "Ajuste comercial");
+        Assert.IsTrue(rate.PendingReapproval);
+        Assert.AreEqual(firstAcceptance, rate.AcceptedAtUtc);
         rate.SetCommercialStatus(RateStatus.Sent, reason: null, updatedBy: null);
         rate.SetCommercialStatus(RateStatus.AcceptedByClient, reason: null, updatedBy: null);
         Assert.IsNotNull(rate.AcceptedAtUtc);
-        Assert.IsTrue(rate.AcceptedAtUtc.Value >= firstAcceptance.Value);
+        Assert.AreEqual(firstAcceptance, rate.AcceptedAtUtc);
     }
 
     [TestMethod]
