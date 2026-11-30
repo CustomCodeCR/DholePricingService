@@ -1,3 +1,7 @@
+## [1.35.12] - 2026-11-30
+
+- PATCH DH-20261130-OPERATIONS-REAL-CURRENCY: resolver código histórico de moneda mediante identidad del catálogo Config, conciliar costos persistidos sin convertir ni modificar la aceptación original, recuperar moneda y revisión histórica verificables en Pricing y mostrar moneda real en Operations. Evitar abrir automáticamente otra edición cuando ya existe una revisión guardada. Pruebas y staging pendientes.
+
 ## [1.35.11] - 2026-11-30
 
 - PATCH: corregir HTTP 500 de las rutas de decisión y conciliación de revisión de Operations causado por una transacción manual incompatible con NpgsqlRetryingExecutionStrategy. La solicitud, el Outbox y la invalidación realtime se guardan en una sola transacción implícita de EF. Conserva permisos, control de concurrencia y recuperación de revisiones existentes. Regresión estructural incorporada al CI.
