@@ -1,3 +1,7 @@
+## [1.35.8] - 2026-11-30
+
+- Staging: eliminar transferencia del artefacto Docker entre runners; construir API y Workers localmente con caché, validar SHA de ambas imágenes antes de promover etiquetas y acotar los tiempos de ejecución. Mantener validación EF hospedada, PR en runner hospedado y smoke checks. Producción sin cambios. CI y staging pendientes.
+
 ## [1.35.7] - 2026-11-30
 
 - Persistir y exponer evidencia estructurada opcional de revisiones operativas, migración aditiva y enriquecimiento idempotente de solicitudes históricas. CI y staging pendientes; producción no autorizada.
