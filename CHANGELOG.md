@@ -1,3 +1,7 @@
+## [1.35.15] - 2026-11-30
+
+- PATCH: recuperar fecha histórica de aceptación de QUO con IDTRA válido desde Outbox o última modificación como respaldo; reparación transaccional e idempotente con auditoría; excluir duplicados y registros ambiguos. CI, ensayo PostgreSQL y staging pendientes.
+
 ## [1.35.14] - 2026-11-30
 
 - PATCH: ALL IN obligatorio en multimodal o POD final fuera de Panamá, incluyendo cotizaciones existentes y MultiQUO. Conservar rubros, impuestos, monedas y control de conversión. CI y staging pendientes.
