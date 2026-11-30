@@ -1,3 +1,7 @@
+## [1.35.16] - 2026-11-30
+
+- PATCH: ALL IN exclusivo de FCL; ignorar flags históricos en LCL, FTL, LTL y aéreo, incluso para PDF y revisiones. Sin cambios económicos ni migraciones.
+
 ## [1.35.15] - 2026-11-30
 
 - PATCH: recuperación histórica de fechas de aceptación de QUO con IDTRA y diagnóstico comercial; promoción selectiva del release 1.152.20. Validación staging pendiente.

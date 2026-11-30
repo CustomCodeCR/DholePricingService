@@ -724,13 +724,15 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
     }
 
     public bool IsAllInPresentationEffective() =>
-        UseAllInPresentation || PanamaCostaRicaAllInPolicy.Applies(
-            ShipmentMode.ToString(), PoeCode, PoeName, PodCode, PodName);
+        ShipmentMode == Dhole.Pricing.Domain.Rates.Enums.ShipmentMode.Fcl
+        && (UseAllInPresentation || PanamaCostaRicaAllInPolicy.Applies(
+            ShipmentMode.ToString(), PoeCode, PoeName, PodCode, PodName));
 
     public void ConfigureCommercialPresentation(bool useAllInPresentation, Guid? updatedBy = null)
     {
-        useAllInPresentation = useAllInPresentation || PanamaCostaRicaAllInPolicy.Applies(
-            ShipmentMode.ToString(), PoeCode, PoeName, PodCode, PodName);
+        useAllInPresentation = ShipmentMode == Dhole.Pricing.Domain.Rates.Enums.ShipmentMode.Fcl
+            && (useAllInPresentation || PanamaCostaRicaAllInPolicy.Applies(
+                ShipmentMode.ToString(), PoeCode, PoeName, PodCode, PodName));
         if (UseAllInPresentation == useAllInPresentation) return;
 
         UseAllInPresentation = useAllInPresentation;
