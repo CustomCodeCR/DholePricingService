@@ -1580,9 +1580,9 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
             ClosedBy = null;
         }
         // La fecha real de aceptación no debe confundirse con una edición posterior.
-        // Una nueva aceptación comercial reemplaza la fecha de la revisión anterior.
+        // Las revisiones no constituyen una nueva venta: conservar la primera aceptación.
         if (status == RateStatus.AcceptedByClient)
-            AcceptedAtUtc = DateTime.UtcNow;
+            AcceptedAtUtc ??= DateTime.UtcNow;
         RequiredApproval = false;
         if (status is RateStatus.AcceptedByClient or RateStatus.RejectedByClient or RateStatus.Closed or RateStatus.Cancelled or RateStatus.QUOVinculada)
         {

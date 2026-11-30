@@ -1,3 +1,8 @@
+## [1.35.9] - 2026-11-30 · DH-20261130-SALES-INTEGRITY
+
+- PATCH candidato parcial: preservar la primera fecha de aceptación al revisar una QUO y mantener las revisiones pendientes en el reporte comercial estándar.
+- Prueba de regresión de fecha ajustada; notificaciones, reconciliación histórica, manifiesto coordinado, CI y staging pendientes. No integrar ni desplegar este candidato incompleto.
+
 ## [1.35.8] - 2026-11-30 · DH-20261130-COMMERCIAL-ACCEPTANCE-DASHBOARD
 
 - PATCH: conservar fecha de creación y grupo comercial al elegir/aceptar una alternativa; supervisión contabiliza una sola QUO por grupo, sin alterar autorización ni decisiones existentes. Promoción condicionada a validación staging.
