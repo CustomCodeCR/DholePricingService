@@ -32,3 +32,28 @@ for name in ("RequestAsync", "DecideAsync"):
 assert "db.Database.CreateExecutionStrategy().ExecuteAsync" in approval
 assert "if (isRetry) db.ChangeTracker.Clear();" in approval
 print("PASS: expiry request/decision transactions use EF retry strategy and commit outbox atomically.")
+
+
+# Regression: staging returned HTTP 500 because these endpoints started a
+# transaction outside NpgsqlRetryingExecutionStrategy. The Outbox writer only
+# stages entities; one SaveChanges persists review + Outbox + invalidation.
+operations = Path("src/Dhole.Pricing.Api/Endpoints/OperationsPricingReviewEndpoints.cs").read_text(encoding="utf-8")
+for route, event in (("decision", "pricing.operations-review.resolved.v1"),
+                     ("revision-saved", "pricing.operations-review.revision-saved.v1")):
+    marker = 'api.MapPost("/{reviewId:guid}/' + route + '"'
+    start = operations.index(marker)
+    end = operations.index("\n        });", start)
+    body = operations[start:end]
+    assert "BeginTransaction" not in body and "CommitAsync" not in body, route
+    assert body.count("await db.SaveChangesAsync(ct)") == 1, route
+    assert body.index("await integrationEvents.WriteAsync(") < body.index("await db.SaveChangesAsync(ct)"), route
+    assert event in body and "DbUpdateConcurrencyException" in body, route
+    if route == "revision-saved":
+        assert "rate.RevisionNumber != input.RevisionNumber" in body
+        assert "RESOLVED_MODIFIED" in body
+        assert "review.AcceptedOptionId != input.RateId" in body
+        assert "previous.CreatedBy != actor" in body
+writer = Path("src/Dhole.Pricing.Persistence/Messaging/IntegrationEventOutboxWriter.cs").read_text(encoding="utf-8")
+assert "dbContext.OutboxMessages.AddAsync(message, cancellationToken)" in writer
+assert "SaveChanges" not in writer
+print("PASS: Operations review decisions and saved revision use a single retry-compatible atomic SaveChanges.")
