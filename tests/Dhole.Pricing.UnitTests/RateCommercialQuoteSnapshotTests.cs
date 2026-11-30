@@ -235,13 +235,31 @@ public sealed class RateCommercialQuoteSnapshotTests
         Assert.IsNull(target.ClientLeadId);
     }
 
-    private static RateHeader CreateRate() => RateHeader.Create(
+    [TestMethod]
+    public void ExistingHondurasQuote_GroupsVisibleSalesWithoutChangingStoredLines()
+    {
+        var rate = CreateRate("HNPCR", "Puerto Cortés, Honduras");
+        Assert.IsFalse(rate.UseAllInPresentation);
+        rate.AddRateDetail(rate.Id, null, "Flete", CostDetailType.Freight, CostType.Fixed,
+            ChargeBasis.PerShipment, rate.CurrencyId, "USD", "USD", 80m, 100m, null, 1m, null);
+        rate.AddRateDetail(rate.Id, null, "Documentación", CostDetailType.Documentation, CostType.Fixed,
+            ChargeBasis.PerShipment, rate.CurrencyId, "USD", "USD", 20m, 30m, null, 1m, null);
+        var snapshot = RateCommercialQuoteSnapshot.Create(rate);
+        Assert.IsTrue(snapshot.UseAllIn);
+        Assert.AreEqual(130m, snapshot.AllInSubtotal);
+        Assert.AreEqual(2, rate.RateDetails.Count);
+        using var document = JsonDocument.Parse(
+            new RateReportDataFactory(new ConfigurationBuilder().Build()).CreateDataJson(rate));
+        Assert.AreEqual(1, document.RootElement.GetProperty("items").GetArrayLength());
+    }
+
+    private static RateHeader CreateRate(string? podCode = null, string? podName = null) => RateHeader.Create(
         rateCode: "QUO-TEST1-PARITY", sourceImportFclRateId: null,
         agentId: Guid.NewGuid(), agentName: "Agente", agentCode: "AG",
         carrierId: Guid.NewGuid(), carrierName: "Proveedor", carrierCode: "PR",
         polId: Guid.NewGuid(), polName: "Origen", polCode: "ORG",
         poeId: Guid.NewGuid(), poeName: "Destino", poeCode: "DST",
-        podId: null, podName: null, podCode: null,
+        podId: podCode is null && podName is null ? null : Guid.NewGuid(), podName: podName, podCode: podCode,
         containerTypeId: Guid.NewGuid(), containerTypeName: "40HC", containerTypeCode: "40HC",
         incotermId: Guid.NewGuid(), incotermName: "FOB", incotermCode: "FOB",
         currencyId: Guid.NewGuid(), currencyName: "USD", currencyCode: "USD",
