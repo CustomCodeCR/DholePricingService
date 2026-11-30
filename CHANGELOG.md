@@ -1,3 +1,8 @@
+## [1.35.8] - 2026-11-30 · DH-20261130-COMMERCIAL-ACCEPTANCE-DASHBOARD
+
+- PATCH: conservar fecha de creación y grupo comercial al elegir/aceptar una alternativa; supervisión contabiliza una sola QUO por grupo, sin alterar autorización ni decisiones existentes.
+- CI y validación autenticada en staging pendientes.
+
 ## [1.35.7] - 2026-11-30
 
 - Persistir y exponer evidencia estructurada opcional de revisiones operativas, migración aditiva y enriquecimiento idempotente de solicitudes históricas. CI y staging pendientes; producción no autorizada.
