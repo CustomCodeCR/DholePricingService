@@ -45,7 +45,7 @@ public static class OperationsPricingReviewEndpoints
                     quotedContext = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId)
                         .Select(r => new { r.ClientName, r.ExecutiveName, r.PolName, r.PoeName, r.PodName,
                             r.IncotermName, r.IncotermCode, r.ContainerTypeName, r.ContainerQuantity, r.ShipmentMode }).FirstOrDefault(),
-                    x.Reason, x.Status, x.RequestedAtUtc, x.DecidedAtUtc,
+                    x.Reason, x.EvidenceJson, x.RequestedBy, x.Status, x.RequestedAtUtc, x.DecidedAtUtc,
                     x.DecisionReason, x.Version
                 })
                 .ToArrayAsync(ct);
