@@ -13,7 +13,7 @@ permissions:
   contents: read
   packages: read
 concurrency:
-  group: dhole-pricing-staging
+  group: ${{ github.event_name == 'pull_request' && format('dhole-pricing-staging-pr-{0}', github.event.pull_request.number) || 'dhole-pricing-staging' }}
   cancel-in-progress: false
 env:
   COMPOSE_FILE: .dhole-system/deploy/docker-compose.services.yml
@@ -24,6 +24,7 @@ env:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - name: Verify EF migrations are synchronized
@@ -57,7 +58,9 @@ jobs:
                 --project src/Dhole.Pricing.Persistence/Dhole.Pricing.Persistence.csproj \
                 --startup-project src/Dhole.Pricing.Api/Dhole.Pricing.Api.csproj
             '
-      - name: Build images
+      - name: Build images (PR validation)
+        if: github.event_name == 'pull_request'
+        timeout-minutes: 12
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -65,27 +68,15 @@ jobs:
           SHA_TAG="${GITHUB_SHA::12}"
           docker build --pull --build-arg GITHUB_ACTOR="$GITHUB_ACTOR" --secret id=github_token,env=GITHUB_TOKEN -f src/Dhole.Pricing.Api/Dockerfile -t dhole/pricing-api:staging -t "dhole/pricing-api:staging-$SHA_TAG" .
           docker build --pull --build-arg GITHUB_ACTOR="$GITHUB_ACTOR" --secret id=github_token,env=GITHUB_TOKEN -f src/Dhole.Pricing.Workers/Dockerfile -t dhole/pricing-workers:staging -t "dhole/pricing-workers:staging-$SHA_TAG" .
-      - name: Export commit-specific Pricing images
-        run: |
-          set -euo pipefail
-          mkdir -p image-bundle
-          SHA_TAG="${GITHUB_SHA::12}"
-          docker save dhole/pricing-api:staging "dhole/pricing-api:staging-$SHA_TAG" dhole/pricing-workers:staging "dhole/pricing-workers:staging-$SHA_TAG" | gzip -1 > image-bundle/images.tar.gz
-          (cd image-bundle && sha256sum images.tar.gz > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: pricing-images-${{ github.sha }}
-          path: image-bundle/
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 3
   deploy:
     needs: build
-    if: github.event_name != 'pull_request'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/develop'
     runs-on: [self-hosted, linux, x64, dhole]
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - name: Load Dhole deployment infrastructure
+        timeout-minutes: 3
         run: |
           set -euo pipefail
           clone_ok=0
@@ -113,21 +104,40 @@ jobs:
       - name: Test Dynamics credential preflight without network
         shell: bash
         run: bash scripts/tests/test-check-dynamics-pricing-credential.sh
-      - uses: actions/download-artifact@v4
-        with:
-          name: pricing-images-${{ github.sha }}
-          path: image-bundle
-      - name: Load verified Pricing images
+      - name: Build commit-specific Pricing images locally
+        timeout-minutes: 12
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DOCKER_BUILDKIT: '1'
         run: |
           set -euo pipefail
-          (cd image-bundle && sha256sum -c SHA256SUMS)
-          docker load -i image-bundle/images.tar.gz
-          SHA_TAG="${GITHUB_SHA::12}"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          SHA_TAG="$GITHUB_SHA"
+          # Keep staging tags untouched until BOTH builds succeed. Reuse local
+          # BuildKit layers and cached base images; no artifact/registry handoff.
           for service in api workers; do
-            test "$(docker image inspect -f '{{.Id}}' "dhole/pricing-$service:staging")" = "$(docker image inspect -f '{{.Id}}' "dhole/pricing-$service:staging-$SHA_TAG")"
+            case "$service" in
+              api) dockerfile=src/Dhole.Pricing.Api/Dockerfile ;;
+              workers) dockerfile=src/Dhole.Pricing.Workers/Dockerfile ;;
+            esac
+            docker build --build-arg GITHUB_ACTOR="$GITHUB_ACTOR" \
+              --secret id=github_token,env=GITHUB_TOKEN \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+              -f "$dockerfile" -t "dhole/pricing-$service:staging-$SHA_TAG" .
           done
-          rm -rf image-bundle
+      - name: Verify and promote commit-specific images
+        timeout-minutes: 1
+        run: |
+          set -euo pipefail
+          for service in api workers; do
+            test "$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.revision" }}' "dhole/pricing-$service:staging-$GITHUB_SHA")" = "$GITHUB_SHA"
+          done
+          for service in api workers; do
+            docker tag "dhole/pricing-$service:staging-$GITHUB_SHA" "dhole/pricing-$service:staging"
+            test "$(docker image inspect -f '{{.Id}}' "dhole/pricing-$service:staging")" = "$(docker image inspect -f '{{.Id}}' "dhole/pricing-$service:staging-$GITHUB_SHA")"
+          done
       - name: Deploy Pricing staging
+        timeout-minutes: 3
         run: |
           set -euo pipefail
           docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" up -d --no-deps --force-recreate --pull never pricing-api pricing-workers
@@ -164,6 +174,7 @@ jobs:
           docker logs --tail 200 "$CONTAINER_ID" || true
           exit 1
       - name: Verify pricing client quote report
+        timeout-minutes: 2
         run: |
           set -euo pipefail
           CONTAINER_ID="$(docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" ps -q pricing-api)"
@@ -179,5 +190,5 @@ jobs:
             rm -f /tmp/pricing-smoke-test.pdf
           '
       - name: Cleanup old images
-        if: always()
+        if: success()
         run: docker image prune -f
