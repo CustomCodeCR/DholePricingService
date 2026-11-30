@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "1.35.13",
-  "ecosystemVersion": "1.152.17",
-  "releaseId": "DH-20261130-OPERATIONS-REAL-CURRENCY",
+  "version": "1.35.14",
+  "ecosystemVersion": "1.152.18",
+  "releaseId": "DH-20261130-PRICING-ALL-IN-DESTINATION",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261130-OPERATIONS-REAL-CURRENCY"
+  "businessReleaseId": "DH-20261130-PRICING-ALL-IN-DESTINATION"
 }

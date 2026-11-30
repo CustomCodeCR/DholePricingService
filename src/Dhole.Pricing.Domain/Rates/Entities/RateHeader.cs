@@ -723,8 +723,14 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
         MarkAsUpdated(DateTime.UtcNow, updatedBy?.ToString());
     }
 
+    public bool IsAllInPresentationEffective() =>
+        UseAllInPresentation || PanamaCostaRicaAllInPolicy.Applies(
+            ShipmentMode.ToString(), PoeCode, PoeName, PodCode, PodName);
+
     public void ConfigureCommercialPresentation(bool useAllInPresentation, Guid? updatedBy = null)
     {
+        useAllInPresentation = useAllInPresentation || PanamaCostaRicaAllInPolicy.Applies(
+            ShipmentMode.ToString(), PoeCode, PoeName, PodCode, PodName);
         if (UseAllInPresentation == useAllInPresentation) return;
 
         UseAllInPresentation = useAllInPresentation;
