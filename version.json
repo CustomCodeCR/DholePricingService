@@ -3,7 +3,7 @@
   "ecosystem": "Dhole",
   "component": "DholePricingService",
   "version": "1.35.10",
-  "ecosystemVersion": "1.152.13",
+  "ecosystemVersion": "1.152.14",
   "releaseId": "DH-20261130-OPERATIONS-SAVED-REVISION",
   "releaseStatus": "candidate-ci-staging-pending",
   "businessReleaseId": "DH-20261130-OPERATIONS-SAVED-REVISION"
