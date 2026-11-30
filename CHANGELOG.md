@@ -1,7 +1,14 @@
-## [1.35.10] - 2026-11-30 · DH-20261130-SALES-INTEGRITY-V2
+## [1.35.12] - 2026-11-30 · DH-20261130-SALES-INTEGRITY-V2
 
-- Candidato: separar venta vigente del estado de revisión en el reporte comercial y dashboard de Pricing; impedir borrado de QUO aceptada; exigir autorización y destinatarios activos resueltos desde Auth para retirar ventas y encolar aviso transaccional.
-- Pendientes: asignación del permiso de retiro y del permiso independiente de notificación a los dos usuarios en Auth, conciliación histórica, cobertura de todos los flujos, manifiesto central, CI y staging. No integrar hasta validar.
+- Preservar primera aceptación e importes comerciales, impedir retiro no autorizado, resolver destinatarios vía Auth sin variables nuevas y mantener Outbox. Integrar cambios concurrentes de Operations sin sobrescribirlos. CI y staging pendientes.
+
+## [1.35.11] - 2026-11-30
+
+- PATCH: corregir HTTP 500 de las rutas de decisión y conciliación de revisión de Operations causado por una transacción manual incompatible con NpgsqlRetryingExecutionStrategy. La solicitud, el Outbox y la invalidación realtime se guardan en una sola transacción implícita de EF. Conserva permisos, control de concurrencia y recuperación de revisiones existentes. Regresión estructural incorporada al CI.
+
+## [1.35.10] - 2026-11-30
+
+- PATCH DH-20261130-OPERATIONS-SAVED-REVISION: retorno al IDTRA tras guardar una revisión operativa persistida, entrega durable y conciliación de costos verificables por identidad, revisión, rubro, moneda, cantidad e importe. Conserva aceptación comercial original, historial, permisos y estados de aprobación. Reintentos sin guardar otra revisión. CI, migración y staging pendientes.
 
 ## [1.35.9] - 2026-11-30 · DH-20261130-SALES-INTEGRITY
 

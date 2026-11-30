@@ -1,6 +1,8 @@
 using System.Security.Claims;
 using Dhole.Pricing.Application.Abstractions.Messaging;
 using Dhole.Pricing.Persistence.DbContexts;
+using Dhole.Pricing.Domain.Rates;
+using Dhole.Pricing.Domain.Rates.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace Dhole.Pricing.Api.Endpoints;
@@ -10,6 +12,7 @@ namespace Dhole.Pricing.Api.Endpoints;
 public static class OperationsPricingReviewEndpoints
 {
     public sealed record DecisionRequest(string Outcome, string Reason, long ExpectedVersion);
+    public sealed record SavedRevisionRequest(Guid RateId, int RevisionNumber);
 
     public static IEndpointRouteBuilder MapOperationsPricingReviewEndpoints(
         this IEndpointRouteBuilder app)
@@ -30,7 +33,7 @@ public static class OperationsPricingReviewEndpoints
             if (!string.IsNullOrWhiteSpace(status))
             {
                 var normalized = status.Trim().ToUpperInvariant();
-                if (normalized is not ("PENDING_REVIEW" or "REVISION_REQUIRED" or "NO_PRICE_CHANGE_REQUIRED" or "REJECTED"))
+                if (normalized is not ("PENDING_REVIEW" or "REVISION_REQUIRED" or "NO_PRICE_CHANGE_REQUIRED" or "RESOLVED_MODIFIED" or "REJECTED"))
                     return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_STATUS_INVALID" });
                 query = query.Where(x => x.Status == normalized);
             }
@@ -70,14 +73,16 @@ public static class OperationsPricingReviewEndpoints
                 input.ExpectedVersion < 1)
                 return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID" });
 
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            // The review, business Outbox and realtime invalidation are tracked by the
+            // same DbContext and persisted in one atomic SaveChanges. Do not start a
+            // user transaction outside Npgsql's retry execution strategy.
             var review = await db.OperationsReviewRequests
                 .SingleOrDefaultAsync(x => x.Id == reviewId, ct);
             if (review is null) return Results.NotFound();
             if (review.Version != input.ExpectedVersion)
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_VERSION_CONFLICT",
                     currentVersion = review.Version });
-            if (review.Status is "NO_PRICE_CHANGE_REQUIRED" or "REJECTED")
+            if (review.Status is "NO_PRICE_CHANGE_REQUIRED" or "RESOLVED_MODIFIED" or "REJECTED")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED" });
             review.Status = decision;
             review.DecisionReason = input.Reason.Trim();
@@ -105,14 +110,77 @@ public static class OperationsPricingReviewEndpoints
             {
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" });
             }
-            await tx.CommitAsync(ct);
             return Results.Ok(new {
                 review.Id, review.OperationsRequestId,
                 review.Status, review.Version, review.DecidedAtUtc
             });
         });
+        // Separate from commercial acceptance: send the persisted cost projection
+        // to Operations and keep the request open until its own comparison confirms it.
+        api.MapPost("/{reviewId:guid}/revision-saved", async (
+            Guid reviewId, SavedRevisionRequest input, HttpContext http, ServiceDbContext db,
+            IIntegrationEventOutboxWriter integrationEvents, CancellationToken ct) =>
+        {
+            if (!IsPricingReviewer(http.User) || !CanUpdateRate(http.User)) return Results.Forbid();
+            var actor = UserId(http.User);
+            if (actor == Guid.Empty || input.RateId == Guid.Empty || input.RevisionNumber < 2)
+                return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVISION_INVALID" });
+            // The review, business Outbox and realtime invalidation are tracked by the
+            // same DbContext and persisted in one atomic SaveChanges. Do not start a
+            // user transaction outside Npgsql's retry execution strategy.
+            var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
+            if (review is null) return Results.NotFound();
+            if (review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
+                review.QuoteId is null || review.Status is "REJECTED" or "NO_PRICE_CHANGE_REQUIRED")
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
+            if (review.Status == "RESOLVED_MODIFIED")
+                return Results.Ok(new { review.Id, review.CaseId, review.Status, duplicate = true });
+            var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateDetails)
+                .SingleOrDefaultAsync(x => x.Id == input.RateId && !x.IsDeleted, ct);
+            var previous = await db.Set<RateRevision>().AsNoTracking().SingleOrDefaultAsync(x =>
+                x.RateHeaderId == input.RateId && x.RevisionNumber == input.RevisionNumber - 1, ct);
+            if (rate is null || rate.RevisionNumber != input.RevisionNumber ||
+                !string.Equals(rate.ReapprovalReason, "Solicitado por operativo", StringComparison.Ordinal) ||
+                previous is null || previous.CreatedBy != actor ||
+                previous.CreatedAtUtc < review.RequestedAtUtc.UtcDateTime)
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_SAVED_REVISION_NOT_VERIFIED" });
+
+            var marker = $"Revisión {input.RevisionNumber} guardada; conciliación operativa pendiente.";
+            if (review.Status != "REVISION_REQUIRED" || review.DecisionReason != marker)
+            {
+                review.Status = "REVISION_REQUIRED";
+                review.DecisionReason = marker;
+                review.DecidedAtUtc = DateTimeOffset.UtcNow;
+                review.DecidedBy = actor;
+                review.Version++;
+            }
+            var commercial = RateCommercialQuoteSnapshot.Create(rate);
+            var costs = rate.RateDetails.Select(line => {
+                var projection = commercial.For(line);
+                return new { lineId = line.Id, currencyCode = line.CurrencyCode,
+                    chargeBasis = line.ChargeBasis.ToString(), costDetailType = line.CostDetailType.ToString(),
+                    quantity = projection.Quantity, unitCost = projection.UnitCost,
+                    costAmount = projection.CostSubtotal };
+            }).ToArray();
+            await integrationEvents.WriteAsync("pricing.operations-review.revision-saved.v1",
+                "pricing.operations-review.revision-saved.v1",
+                new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId,
+                    review.CompanyId, review.ServiceId, review.QuoteId, review.AcceptedOptionId,
+                    status = review.Status, review.DecidedBy, review.DecidedAtUtc, review.DecisionReason,
+                    review.Version, savedRevision = rate.RevisionNumber, costs },
+                correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
+                cancellationToken: ct);
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
+            return Results.Ok(new { review.Id, review.CaseId, review.Status, duplicate = false });
+        });
         return app;
     }
+
+    private static bool CanUpdateRate(ClaimsPrincipal principal) =>
+        principal.Claims.Where(x => x.Type is "scope" or "scp" or "scopes")
+            .SelectMany(x => x.Value.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Any(scope => scope.Equals("pricing.rate.update", StringComparison.OrdinalIgnoreCase));
 
     private static Guid UserId(ClaimsPrincipal principal)
     {
