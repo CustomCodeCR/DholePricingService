@@ -343,15 +343,15 @@ public static class CommercialRateReportEndpoints
             .GroupBy(item => item.Id)
             .ToDictionary(group => group.Key, group => group.First().Value!.Trim());
 
-        // Las tarifas aceptadas antes de agregar AcceptedAtUtc no deben recibir
-        // una fecha inventada (p. ej. UpdatedAtUtc). Reutilizar solo eventos reales
-        // de aceptación registrados en el outbox de auditoría.
+        // Reconciliar el primer evento real de aceptación con la fecha persistida.
+        // Una revisión histórica pudo sobrescribir AcceptedAtUtc; nunca usar
+        // UpdatedAtUtc ni inventar fechas cuando no existe evidencia.
         var legacyDates = new Dictionary<Guid, DateTime>();
-        var missingDates = data
-            .Where(rate => (rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval) && !rate.AcceptedAtUtc.HasValue)
+        var acceptanceCandidates = data
+            .Where(rate => rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue)
             .Select(rate => rate.Id)
             .ToHashSet();
-        if (missingDates.Count > 0)
+        if (acceptanceCandidates.Count > 0)
         {
             var events = await db.OutboxMessages.AsNoTracking()
                 .Where(message => message.EventName == "pricing.rate.accepted_by_client")
@@ -365,7 +365,7 @@ public static class CommercialRateReportEndpoints
                     var root = doc.RootElement;
                     if (!root.TryGetProperty("rateId", out var rateValue) ||
                         !Guid.TryParse(rateValue.GetString(), out var rateId) ||
-                        !missingDates.Contains(rateId) ||
+                        !acceptanceCandidates.Contains(rateId) ||
                         !root.TryGetProperty("occurredAt", out var timeValue) ||
                         !timeValue.TryGetDateTime(out var occurredAt))
                         continue;
@@ -402,8 +402,9 @@ public static class CommercialRateReportEndpoints
             rate.TotalUtilityAmount,
             rate.MarginPercentage,
             rate.CreatedAtUtc,
-            rate.AcceptedAtUtc ?? (legacyDates.TryGetValue(rate.Id, out var historicalDate)
-                ? historicalDate : (DateTime?)null),
+            legacyDates.TryGetValue(rate.Id, out var historicalDate) &&
+                (!rate.AcceptedAtUtc.HasValue || historicalDate < rate.AcceptedAtUtc.Value)
+                ? historicalDate : rate.AcceptedAtUtc,
             rate.ValidFrom,
             rate.ValidTo,
             rate.ClosedAtUtc,
