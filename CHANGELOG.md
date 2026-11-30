@@ -1,3 +1,7 @@
+## [1.35.10] - 2026-11-30
+
+- PATCH DH-20261130-OPERATIONS-SAVED-REVISION: retorno al IDTRA tras guardar una revisión operativa persistida, entrega durable y conciliación de costos verificables por identidad, revisión, rubro, moneda, cantidad e importe. Conserva aceptación comercial original, historial, permisos y estados de aprobación. Reintentos sin guardar otra revisión. CI, migración y staging pendientes.
+
 ## [1.35.9] - 2026-11-30 · DH-20261130-SALES-INTEGRITY
 
 - PATCH candidato parcial: preservar la primera fecha de aceptación al revisar una QUO y mantener las revisiones pendientes en el reporte comercial estándar.
