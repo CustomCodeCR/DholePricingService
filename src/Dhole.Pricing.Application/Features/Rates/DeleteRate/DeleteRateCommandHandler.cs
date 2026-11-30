@@ -40,6 +40,11 @@ public sealed class DeleteRateCommandHandler(
                 return Result.Failure(PricingErrors.RateHeaderNotFound);
             }
 
+            // Preserve every accepted quotation and its commercial history. Withdraw it explicitly instead.
+            if (rate.AcceptedAtUtc.HasValue || rate.PendingReapproval ||
+                rate.Status == Dhole.Pricing.Domain.Rates.Enums.RateStatus.AcceptedByClient)
+                return Result.Failure(PricingErrors.RateInvalidStatus);
+
             entities.Add(rate);
         }
 
