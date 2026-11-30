@@ -27,11 +27,14 @@ public static class PanamaCostaRicaAllInPolicy
         var name = Normalize(podName).Trim();
         if (code.Length == 0 && name.Length == 0) return false;
 
-        var isPanama = Regex.IsMatch(name, @"\bPANAMA\b")
-            || code is "PA" or "PAN" or "PANAMA"
-            || code.StartsWith("PA-", StringComparison.Ordinal)
-            || (code.Length >= 5 && code.StartsWith("PA", StringComparison.Ordinal)
-                && code.All(char.IsLetterOrDigit));
+        // ISO/UNLOCODE values disambiguate Panama City, Florida and similar names.
+        var isPanama = Regex.IsMatch(code, @"^[A-Z]{2}[A-Z0-9]{3}$")
+            ? code.StartsWith("PA", StringComparison.Ordinal)
+            : Regex.IsMatch(name, @"\bPANAMA\b")
+                || code is "PA" or "PAN" or "PANAMA"
+                || code.StartsWith("PA-", StringComparison.Ordinal)
+                || (code.Length >= 5 && code.StartsWith("PA", StringComparison.Ordinal)
+                    && code.All(char.IsLetterOrDigit));
 
         return !isPanama;
     }

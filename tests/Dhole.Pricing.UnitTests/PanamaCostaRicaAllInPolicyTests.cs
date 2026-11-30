@@ -12,6 +12,7 @@ public sealed class PanamaCostaRicaAllInPolicyTests
     [DataRow("Ftl", "PAPAN", "Panamá", "CRSJO", "San José")]
     [DataRow("Air", "MIA", "Miami", "CRSJO", "San José")]
     [DataRow("Fcl", "PABLB", "Balboa, Panamá", null, "Cartagena, Colombia")]
+    [DataRow("Fcl", "PABLB", "Balboa, Panamá", "USPFN", "Panama City, Florida")]
     [DataRow("Fcl", "MULTIMODAL_VIA_PANAMA", "Multimodal Vía Panamá", "PABLB", "Balboa, Panamá")]
     [DataRow("Multimodal", null, null, null, null)]
     public void MandatoryRoute_UsesAllIn(string mode, string? poeCode, string? poeName, string? podCode, string? podName)
