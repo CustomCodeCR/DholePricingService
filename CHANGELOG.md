@@ -1,3 +1,7 @@
+## [1.35.16] - 2026-11-30
+
+- PATCH: ALL IN exclusivo de FCL; ignorar flags históricos en LCL, FTL, LTL y aéreo, incluso para PDF y revisiones. Sin cambios económicos ni migraciones.
+
 ## [1.35.15] - 2026-11-30
 
 - PATCH: recuperar fecha histórica de aceptación de QUO con IDTRA válido desde Outbox o última modificación como respaldo; reparación transaccional e idempotente con auditoría; excluir duplicados y registros ambiguos. CI, ensayo PostgreSQL y staging pendientes.

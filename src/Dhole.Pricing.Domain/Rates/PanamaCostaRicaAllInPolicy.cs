@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 namespace Dhole.Pricing.Domain.Rates;
 
 /// <summary>
-/// Mandatory commercial/PDF grouping for explicit multimodal routes or a
+/// Mandatory FCL-only commercial/PDF grouping for explicit multimodal routes or a
 /// configured final POD outside Panama. The underlying charge lines are unchanged.
 /// The legacy type name is retained for existing callers.
 /// </summary>
@@ -18,9 +18,10 @@ public static class PanamaCostaRicaAllInPolicy
         string? podCode,
         string? podName)
     {
+        if (!string.Equals(shipmentMode, "Fcl", StringComparison.OrdinalIgnoreCase)) return false;
+
         var poe = Normalize($"{poeCode} {poeName}").Replace('_', ' ');
-        if (string.Equals(shipmentMode, "Multimodal", StringComparison.OrdinalIgnoreCase)
-            || Regex.IsMatch(poe, @"\bMULTIMODAL\b"))
+        if (Regex.IsMatch(poe, @"\bMULTIMODAL\b"))
             return true;
 
         var code = Normalize(podCode).Trim();
