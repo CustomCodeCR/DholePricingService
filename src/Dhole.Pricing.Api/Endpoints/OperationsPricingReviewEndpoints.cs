@@ -73,7 +73,9 @@ public static class OperationsPricingReviewEndpoints
                 input.ExpectedVersion < 1)
                 return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID" });
 
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            // The review, business Outbox and realtime invalidation are tracked by the
+            // same DbContext and persisted in one atomic SaveChanges. Do not start a
+            // user transaction outside Npgsql's retry execution strategy.
             var review = await db.OperationsReviewRequests
                 .SingleOrDefaultAsync(x => x.Id == reviewId, ct);
             if (review is null) return Results.NotFound();
@@ -108,7 +110,6 @@ public static class OperationsPricingReviewEndpoints
             {
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" });
             }
-            await tx.CommitAsync(ct);
             return Results.Ok(new {
                 review.Id, review.OperationsRequestId,
                 review.Status, review.Version, review.DecidedAtUtc
@@ -124,7 +125,9 @@ public static class OperationsPricingReviewEndpoints
             var actor = UserId(http.User);
             if (actor == Guid.Empty || input.RateId == Guid.Empty || input.RevisionNumber < 2)
                 return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVISION_INVALID" });
-            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            // The review, business Outbox and realtime invalidation are tracked by the
+            // same DbContext and persisted in one atomic SaveChanges. Do not start a
+            // user transaction outside Npgsql's retry execution strategy.
             var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
             if (review is null) return Results.NotFound();
             if (review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
@@ -169,7 +172,6 @@ public static class OperationsPricingReviewEndpoints
                 cancellationToken: ct);
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
-            await tx.CommitAsync(ct);
             return Results.Ok(new { review.Id, review.CaseId, review.Status, duplicate = false });
         });
         return app;
