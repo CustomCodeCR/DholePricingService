@@ -2104,6 +2104,10 @@ namespace Dhole.Pricing.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("decision_reason");
 
+                    b.Property<string>("EvidenceJson")
+                        .HasColumnType("text")
+                        .HasColumnName("evidence_json");
+
                     b.Property<string>("Idtra")
                         .IsRequired()
                         .HasMaxLength(32)
