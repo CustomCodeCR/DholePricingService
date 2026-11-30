@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "1.35.8",
-  "ecosystemVersion": "1.152.7",
-  "releaseId": "DH-20261130-COMMERCIAL-ACCEPTANCE-DASHBOARD",
-  "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261130-COMMERCIAL-ACCEPTANCE-DASHBOARD"
+  "version": "1.35.9",
+  "ecosystemVersion": "1.152.9",
+  "releaseId": "DH-20261130-SALES-INTEGRITY",
+  "releaseStatus": "candidate-incomplete",
+  "businessReleaseId": "DH-20261130-SALES-INTEGRITY"
 }
