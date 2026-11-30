@@ -16,6 +16,7 @@ public sealed class PricingOperationsReviewRequest
     public Guid? AcceptedOptionId { get; set; }
     public string ServiceCode { get; set; } = "";
     public string Reason { get; set; } = "";
+    public string? EvidenceJson { get; set; }
     public string Status { get; set; } = "PENDING_REVIEW";
     public Guid RequestedBy { get; set; }
     public DateTimeOffset RequestedAtUtc { get; set; } = DateTimeOffset.UtcNow;
