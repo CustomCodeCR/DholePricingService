@@ -1,3 +1,7 @@
+## [1.35.11] - 2026-11-30
+
+- PATCH: corregir HTTP 500 de las rutas de decisión y conciliación de revisión de Operations causado por una transacción manual incompatible con NpgsqlRetryingExecutionStrategy. La solicitud, el Outbox y la invalidación realtime se guardan en una sola transacción implícita de EF. Conserva permisos, control de concurrencia y recuperación de revisiones existentes. Regresión estructural incorporada al CI.
+
 ## [1.35.10] - 2026-11-30
 
 - PATCH DH-20261130-OPERATIONS-SAVED-REVISION: retorno al IDTRA tras guardar una revisión operativa persistida, entrega durable y conciliación de costos verificables por identidad, revisión, rubro, moneda, cantidad e importe. Conserva aceptación comercial original, historial, permisos y estados de aprobación. Reintentos sin guardar otra revisión. CI, migración y staging pendientes.
