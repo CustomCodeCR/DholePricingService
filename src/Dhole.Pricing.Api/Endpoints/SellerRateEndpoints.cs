@@ -154,30 +154,15 @@ public static class SellerRateEndpoints
         // Parent or chosen child represents the entire QUO. This happens
         // before the seller dashboard counts/ranks accepted vs rejected.
         var visibleIds = enrichedItems.Select(item => item.Id).ToArray();
-        var groupData = await db.Database.SqlQuery<string>($"""
-            SELECT a.rate_id::text || '|' || a.parent_rate_id::text || '|' ||
-                   a.base_quote || '|' || COALESCE(chosen.rate_id::text, '') ||
-                   '|' || totals.total::text AS "Value"
-            FROM pricing.rate_quote_alternatives a
-            LEFT JOIN pricing.rate_quote_alternatives chosen
-              ON chosen.parent_rate_id = a.parent_rate_id AND chosen.status = 'Selected'
-            JOIN (
-                SELECT parent_rate_id, COUNT(*) AS total
-                FROM pricing.rate_quote_alternatives GROUP BY parent_rate_id
-            ) totals ON totals.parent_rate_id = a.parent_rate_id
-            WHERE a.rate_id = ANY({visibleIds})
-            """).ToListAsync(cancellationToken);
-        var membership = new Dictionary<Guid, (Guid Parent, string BaseQuote, Guid? Selected, int Count)>();
-        foreach (var row in groupData)
-        {
-            var fields = row.Split('|', 5);
-            if (fields.Length != 5 || !Guid.TryParse(fields[0], out var id)
-                || !Guid.TryParse(fields[1], out var parent)
-                || !int.TryParse(fields[4], out var count)) continue;
-            membership[id] = (parent, fields[2],
-                Guid.TryParse(fields[3], out var selected) ? selected : null, count);
-        }
-        var representatives = enrichedItems.GroupBy(item =>
+        var membership = await GetCommercialGroupsAsync(db, visibleIds, cancellationToken);
+        var dateIds = visibleIds.Concat(membership.Values.Select(group => group.Parent)).Distinct().ToArray();
+        var dates = await db.RateHeaders.AsNoTracking()
+            .Where(rate => dateIds.Contains(rate.Id) && !rate.IsDeleted)
+            .ToDictionaryAsync(rate => rate.Id, rate => rate.CreatedAtUtc, cancellationToken);
+        var datedItems = enrichedItems.Select(item => item with {
+            CreatedAtUtc = dates.TryGetValue(item.Id, out var created) ? created : null
+        }).ToArray();
+        var representatives = datedItems.GroupBy(item =>
             membership.TryGetValue(item.Id, out var group) ? group.Parent : item.Id)
             .Select(group =>
             {
@@ -194,6 +179,8 @@ public static class SellerRateEndpoints
                     ? member.BaseQuote + chosen.RateName[prefix.Length..] : chosen.RateName;
                 return chosen with { QuoNumber = member.BaseQuote,
                     GroupQuoteNumber = member.BaseQuote, GroupAlternativeCount = member.Count,
+                    CommercialGroupId = member.Parent,
+                    CreatedAtUtc = dates.TryGetValue(member.Parent, out var groupCreated) ? groupCreated : chosen.CreatedAtUtc,
                     RateName = commercialName };
             }).ToArray();
 
@@ -207,6 +194,36 @@ public static class SellerRateEndpoints
 
         return Results.Ok(visibleItems.ToArray());
     }
+    private static async Task<Dictionary<Guid, (Guid Parent, string BaseQuote, Guid? Selected, int Count)>> GetCommercialGroupsAsync(
+        ServiceDbContext db, Guid[] rateIds, CancellationToken cancellationToken)
+    {
+        var groupData = await db.Database.SqlQuery<string>($"""
+            SELECT a.rate_id::text || '|' || a.parent_rate_id::text || '|' ||
+                   a.base_quote || '|' || COALESCE(chosen.rate_id::text, '') ||
+                   '|' || totals.total::text AS "Value"
+            FROM pricing.rate_quote_alternatives a
+            LEFT JOIN pricing.rate_quote_alternatives chosen
+              ON chosen.parent_rate_id = a.parent_rate_id AND chosen.status = 'Selected'
+            JOIN (
+                SELECT parent_rate_id, COUNT(*) AS total
+                FROM pricing.rate_quote_alternatives GROUP BY parent_rate_id
+            ) totals ON totals.parent_rate_id = a.parent_rate_id
+            WHERE a.rate_id = ANY({rateIds})
+            """).ToListAsync(cancellationToken);
+        var membership = new Dictionary<Guid, (Guid Parent, string BaseQuote, Guid? Selected, int Count)>();
+        foreach (var row in groupData)
+        {
+            var fields = row.Split('|', 5);
+            if (fields.Length != 5 || !Guid.TryParse(fields[0], out var id)
+                || !Guid.TryParse(fields[1], out var parent)
+                || !int.TryParse(fields[4], out var count)) continue;
+            membership[id] = (parent, fields[2],
+                Guid.TryParse(fields[3], out var selected) ? selected : null, count);
+        }
+
+        return membership;
+    }
+
     private static async Task<IResult> GetOneAsync(
         Guid rateId,
         ServiceDbContext db,
@@ -343,6 +360,7 @@ public static class SellerRateEndpoints
                 rate.ContainerQuantity,
                 rate.ContainerTypeName,
                 rate.ShipmentMode,
+                rate.CreatedAtUtc,
                 rate.ValidFrom,
                 rate.ValidTo,
                 rate.TotalSaleAmount,
@@ -352,11 +370,25 @@ public static class SellerRateEndpoints
             })
             .ToListAsync(cancellationToken);
 
-        return Results.Ok(rows.Select(rate => new
+        var membership = await GetCommercialGroupsAsync(db, rows.Select(rate => rate.Id).ToArray(), cancellationToken);
+        var dates = rows.ToDictionary(rate => rate.Id, rate => rate.CreatedAtUtc);
+        var representatives = rows.GroupBy(rate => membership.TryGetValue(rate.Id, out var group) ? group.Parent : rate.Id)
+            .Select(group =>
+            {
+                var first = group.First();
+                if (!membership.TryGetValue(first.Id, out var info)) return first;
+                return group.FirstOrDefault(rate => rate.Id == (info.Selected ?? info.Parent))
+                    ?? group.FirstOrDefault(rate => rate.Id == info.Parent) ?? first;
+            });
+        return Results.Ok(representatives.Select(rate => new
         {
             rate.Id,
             rate.RateCode,
-            rate.QuoNumber,
+            QuoNumber = membership.TryGetValue(rate.Id, out var member) ? member.BaseQuote : rate.QuoNumber,
+            GroupQuoteNumber = membership.TryGetValue(rate.Id, out var group) ? group.BaseQuote : null,
+            GroupAlternativeCount = membership.TryGetValue(rate.Id, out var count) ? (int?)count.Count : null,
+            CommercialGroupId = membership.TryGetValue(rate.Id, out var parent) ? (Guid?)parent.Parent : null,
+            CreatedAtUtc = membership.TryGetValue(rate.Id, out var groupDate) && dates.TryGetValue(groupDate.Parent, out var created) ? created : rate.CreatedAtUtc,
             rate.IdtraNumber,
             rate.ClientName,
             rate.ExecutiveName,
@@ -498,6 +530,8 @@ public static class SellerRateEndpoints
             QuoNumber = current.GroupQuoteNumber ?? published.QuoNumber,
             current.GroupQuoteNumber,
             current.GroupAlternativeCount,
+            current.CommercialGroupId,
+            current.CreatedAtUtc,
             IdtraNumber = published.IdtraNumber,
             ClientName = Text(previous, "ClientName"),
             ExecutiveName = Text(previous, "ExecutiveName"),
@@ -542,6 +576,8 @@ public static class SellerRateEndpoints
         rate.QuoNumber,
         rate.GroupQuoteNumber,
         rate.GroupAlternativeCount,
+        rate.CommercialGroupId,
+        rate.CreatedAtUtc,
         rate.IdtraNumber,
         rate.ClientName,
         rate.ExecutiveName,

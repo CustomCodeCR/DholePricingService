@@ -1,3 +1,7 @@
+## [1.35.8] - 2026-11-30 · DH-20261130-COMMERCIAL-ACCEPTANCE-DASHBOARD
+
+- PATCH: conservar fecha de creación y grupo comercial al elegir/aceptar una alternativa; supervisión contabiliza una sola QUO por grupo, sin alterar autorización ni decisiones existentes. Promoción condicionada a validación staging.
+
 ## [1.35.3] - 2026-11-27
 
 - DH-20261127-PRICING-HOSTED-BUILD: move EF validation, NuGet restore and builds to GitHub-hosted runner; verify commit-tagged image artifacts before local deployment. Retain Dynamics safeguards. CI/staging pending.

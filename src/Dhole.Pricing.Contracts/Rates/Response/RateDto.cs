@@ -87,6 +87,8 @@ public sealed record RateDto(
 )
 {
     public string? GroupQuoteNumber { get; init; }
+    public Guid? CommercialGroupId { get; init; }
+    public DateTime? CreatedAtUtc { get; init; }
     public int? GroupAlternativeCount { get; init; }
     public Guid? ClientAccountId { get; init; }
     public Guid? ClientLeadId { get; init; }
