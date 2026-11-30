@@ -1,3 +1,7 @@
+## [1.35.12] - 2026-11-30 · DH-20261130-SALES-INTEGRITY-V2
+
+- Preservar primera aceptación e importes comerciales, impedir retiro no autorizado, resolver destinatarios vía Auth sin variables nuevas y mantener Outbox. Integrar cambios concurrentes de Operations sin sobrescribirlos. CI y staging pendientes.
+
 ## [1.35.9] - 2026-11-30 · DH-20261130-SALES-INTEGRITY
 
 - PATCH candidato parcial: preservar la primera fecha de aceptación al revisar una QUO y mantener las revisiones pendientes en el reporte comercial estándar.

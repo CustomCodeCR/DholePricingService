@@ -100,6 +100,7 @@ public sealed record RateDto(
     public Dhole.Pricing.Contracts.Rates.RateInlandServiceLocation? InlandDeliveryLocation { get; init; }
     public IReadOnlyCollection<Dhole.Pricing.Contracts.Rates.RateInlandServiceLocation> InlandPickupLocations { get; init; } = [];
     public IReadOnlyCollection<Dhole.Pricing.Contracts.Rates.RateInlandServiceLocation> InlandDeliveryLocations { get; init; } = [];
+    public DateTime? AcceptedAtUtc { get; init; }
     public bool PendingReapproval { get; init; }
     public string? ReapprovalReason { get; init; }
     public DateTime? SellerReceivedAtUtc { get; init; }

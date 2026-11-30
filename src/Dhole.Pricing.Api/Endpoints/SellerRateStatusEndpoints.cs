@@ -374,7 +374,8 @@ public static class SellerRateStatusEndpoints
                     status == RateStatus.AcceptedByClient ? request.IdtraNumber : null,
                     currentUserId,
                     AllowDirectClientDecision: isOpenDecision,
-                    AcceptanceObservations: acceptanceObservations
+                    AcceptanceObservations: acceptanceObservations,
+                    SaleWithdrawalRecipients: await SaleWithdrawalAuthorization.ResolveAsync(httpContext, status)
                 ),
                 cancellationToken
             );

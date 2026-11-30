@@ -2257,7 +2257,8 @@ public static class RateEndpoints
                 canApproveLowMargin,
                 request.OtherReferences,
                 acceptanceObservations,
-                request.LinkedAcceptedRateId
+                request.LinkedAcceptedRateId,
+                SaleWithdrawalRecipients: await SaleWithdrawalAuthorization.ResolveAsync(httpContext, status)
             ),
             cancellationToken
         );
