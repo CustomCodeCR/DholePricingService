@@ -1,3 +1,7 @@
+## [1.35.14] - 2026-11-30
+
+- PATCH: ALL IN obligatorio en multimodal o POD final fuera de Panamá, incluyendo cotizaciones existentes y MultiQUO. Conservar rubros, impuestos, monedas y control de conversión. CI y staging pendientes.
+
 ## [1.35.12] - 2026-11-30 · DH-20261130-SALES-INTEGRITY-V2
 
 - Preservar primera aceptación e importes comerciales, impedir retiro no autorizado, resolver destinatarios vía Auth sin variables nuevas y mantener Outbox. Integrar cambios concurrentes de Operations sin sobrescribirlos. CI y staging pendientes.

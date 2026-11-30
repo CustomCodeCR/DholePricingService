@@ -1,12 +1,13 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Dhole.Pricing.Domain.Rates;
 
 /// <summary>
-/// ALL IN is a commercial/PDF presentation, not a charge.
-/// A MultiQUO alternative qualifies only when its own route is FCL
-/// with a Panama discharge point and the final POD in Costa Rica.
+/// Mandatory commercial/PDF grouping for explicit multimodal routes or a
+/// configured final POD outside Panama. The underlying charge lines are unchanged.
+/// The legacy type name is retained for existing callers.
 /// </summary>
 public static class PanamaCostaRicaAllInPolicy
 {
@@ -17,27 +18,25 @@ public static class PanamaCostaRicaAllInPolicy
         string? podCode,
         string? podName)
     {
-        if (!string.Equals(shipmentMode, "Fcl", StringComparison.OrdinalIgnoreCase))
-            return false;
+        var poe = Normalize($"{poeCode} {poeName}").Replace('_', ' ');
+        if (string.Equals(shipmentMode, "Multimodal", StringComparison.OrdinalIgnoreCase)
+            || Regex.IsMatch(poe, @"\bMULTIMODAL\b"))
+            return true;
 
-        var poe = Normalize($"{poeCode} {poeName}");
-        var pod = Normalize($"{podCode} {podName}");
-        var normalizedPoeCode = Normalize(poeCode).Trim();
-        var normalizedPodCode = Normalize(podCode).Trim();
+        var code = Normalize(podCode).Trim();
+        var name = Normalize(podName).Trim();
+        if (code.Length == 0 && name.Length == 0) return false;
 
-        var isPanama = poe.Contains("PANAMA", StringComparison.Ordinal)
-            || normalizedPoeCode == "PA"
-            || normalizedPoeCode.StartsWith("PA-", StringComparison.Ordinal)
-            || (normalizedPoeCode.Length >= 5 && normalizedPoeCode.StartsWith("PA", StringComparison.Ordinal)
-                && normalizedPoeCode.All(char.IsLetterOrDigit));
+        // ISO/UNLOCODE values disambiguate Panama City, Florida and similar names.
+        var isPanama = Regex.IsMatch(code, @"^[A-Z]{2}[A-Z0-9]{3}$")
+            ? code.StartsWith("PA", StringComparison.Ordinal)
+            : Regex.IsMatch(name, @"\bPANAMA\b")
+                || code is "PA" or "PAN" or "PANAMA"
+                || code.StartsWith("PA-", StringComparison.Ordinal)
+                || (code.Length >= 5 && code.StartsWith("PA", StringComparison.Ordinal)
+                    && code.All(char.IsLetterOrDigit));
 
-        var isCostaRica = pod.Contains("COSTA RICA", StringComparison.Ordinal)
-            || normalizedPodCode == "CR"
-            || normalizedPodCode.StartsWith("CR-", StringComparison.Ordinal)
-            || (normalizedPodCode.Length >= 5 && normalizedPodCode.StartsWith("CR", StringComparison.Ordinal)
-                && normalizedPodCode.All(char.IsLetterOrDigit));
-
-        return isPanama && isCostaRica;
+        return !isPanama;
     }
 
     private static string Normalize(string? source)

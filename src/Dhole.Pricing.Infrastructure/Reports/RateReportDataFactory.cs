@@ -435,7 +435,7 @@ public sealed class RateReportDataFactory(IConfiguration configuration) : IRateR
                 total = reportTotal,
                 totalAmount = reportTotalAmount,
                 useAllInPresentation,
-                allInFallbackToDetails = rate.UseAllInPresentation && !useAllInPresentation,
+                allInFallbackToDetails = rate.IsAllInPresentationEffective() && !useAllInPresentation,
                 includes = commercialTerms.Includes,
                 subjectTo = commercialTerms.SubjectTo,
                 excludes = commercialTerms.Excludes,
