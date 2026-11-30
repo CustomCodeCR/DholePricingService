@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "1.35.7",
-  "ecosystemVersion": "1.152.3",
-  "releaseId": "DH-20261130-PRICING-DETAILED-OPERATIONS-MODIFICATIONS",
+  "version": "1.35.8",
+  "ecosystemVersion": "1.152.5",
+  "releaseId": "DH-20261130-PRICING-STAGING-LOCAL-BUILD",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261130-PRICING-DETAILED-OPERATIONS-MODIFICATIONS"
+  "businessReleaseId": "DH-20261130-PRICING-STAGING-LOCAL-BUILD"
 }
