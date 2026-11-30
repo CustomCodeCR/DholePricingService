@@ -218,14 +218,14 @@ public static class CommercialRateReportEndpoints
             query = query.Where(rate =>
                 rate.Status == RateStatus.Sent ||
                 rate.Status == RateStatus.RequestedByClient ||
-                rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval ||
+                (rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || (rate.AcceptedAtUtc.HasValue && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada)) ||
                 rate.Status == RateStatus.RejectedByClient ||
                 rate.Status == RateStatus.Closed);
 
         if (!includeAllStatuses && status?.Equals("Sent", StringComparison.OrdinalIgnoreCase) == true)
-            query = query.Where(rate => !rate.PendingReapproval && (rate.Status == RateStatus.Sent || rate.Status == RateStatus.RequestedByClient));
+            query = query.Where(rate => !(rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || (rate.AcceptedAtUtc.HasValue && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada)) && (rate.Status == RateStatus.Sent || rate.Status == RateStatus.RequestedByClient));
         else if (!includeAllStatuses && status?.Equals("AcceptedByClient", StringComparison.OrdinalIgnoreCase) == true)
-            query = query.Where(rate => rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval);
+            query = query.Where(rate => (rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || (rate.AcceptedAtUtc.HasValue && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada)));
         else if (!includeAllStatuses && status?.Equals("RejectedByClient", StringComparison.OrdinalIgnoreCase) == true)
             query = query.Where(rate => rate.Status == RateStatus.RejectedByClient || rate.Status == RateStatus.Closed);
 
@@ -387,7 +387,7 @@ public static class CommercialRateReportEndpoints
             rate.ClosedAtUtc,
             rate.ClosedReason,
             includeAllStatuses ? ExportStatus(rate.Status, rate.PendingReapproval) :
-            (rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval) ? "AcceptedByClient" :
+            (rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || (rate.AcceptedAtUtc.HasValue && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada)) ? "AcceptedByClient" :
             rate.Status is RateStatus.RejectedByClient or RateStatus.Closed ? "RejectedByClient" : "Sent"
         )).ToList();
 

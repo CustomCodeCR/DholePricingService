@@ -2424,7 +2424,8 @@ public static class RateEndpoints
                 request.OtherReferences,
                 acceptanceObservations,
                 request.LinkedAcceptedRateId,
-                acceptedQuoteGroupId
+                acceptedQuoteGroupId,
+                SaleWithdrawalRecipients: await SaleWithdrawalAuthorization.ResolveAsync(httpContext, status)
             ),
             cancellationToken
         );

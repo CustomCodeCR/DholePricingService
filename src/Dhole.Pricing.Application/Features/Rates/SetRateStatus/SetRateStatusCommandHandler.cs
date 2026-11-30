@@ -79,6 +79,16 @@ public sealed class SetRateStatusCommandHandler(
             return Result.Failure(PricingErrors.RateClosureReasonIsRequired);
         }
 
+        var previousStatus = rate.Status;
+        var withdrawsSale = (rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || (rate.AcceptedAtUtc.HasValue && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada)) &&
+            command.Status is (RateStatus.Closed or RateStatus.Cancelled or RateStatus.RejectedByClient or RateStatus.QUOVinculada);
+        // No sale can be removed by a generic update or by linking to another quote.
+        // Only server-authorized cancellation/rejection/closure with verified notification recipients.
+        if (withdrawsSale && (command.Status == RateStatus.QUOVinculada ||
+            command.UpdatedBy is null || command.UpdatedBy == Guid.Empty ||
+            string.IsNullOrWhiteSpace(command.Reason) ||
+            command.SaleWithdrawalRecipients is not { Length: 2 }))
+            return Result.Failure(PricingErrors.RateInvalidStatus);
         var wasAcceptedByClient = rate.Status == RateStatus.AcceptedByClient;
         var before = PricingAuditSnapshots.From(rate);
 
@@ -156,6 +166,33 @@ public sealed class SetRateStatusCommandHandler(
                     correlationId: $"quote-accepted:{rate.Id:D}:{rate.RevisionNumber}",
                     cancellationToken: cancellationToken);
             }
+        }
+
+        if (withdrawsSale)
+        {
+            const string notificationEvent = "notifications.notification.requested";
+            var quo = rate.QuoNumber ?? rate.RateCode;
+            var occurredAt = rate.ClosedAtUtc ?? DateTime.UtcNow;
+            var payload = new {
+                rateId = rate.Id, quo, client = rate.ClientName, seller = rate.ExecutiveName,
+                actorUserId = command.UpdatedBy, occurredAt, reason = rate.ClosedReason,
+                saleAmount = rate.TotalSaleAmount, utilityAmount = rate.TotalUtilityAmount,
+                currency = rate.CurrencyCode, previousStatus = previousStatus.ToString(),
+                newStatus = rate.Status.ToString()
+            };
+            static string Html(object? value) => System.Net.WebUtility.HtmlEncode(
+                Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "");
+            await integrationEvents.WriteAsync(notificationEvent, notificationEvent, new {
+                notificationType = "pricing.sale.withdrawn",
+                channel = "Email", entityType = "RateHeader", entityId = rate.Id.ToString(),
+                subject = $"Retiro de venta - {quo}",
+                body = $"<p>Se retiró una venta previamente aceptada.</p><ul><li>QUO: {Html(quo)}</li><li>Cliente: {Html(rate.ClientName)}</li><li>Vendedor: {Html(rate.ExecutiveName)}</li><li>Usuario responsable: {Html(command.UpdatedBy)}</li><li>Fecha UTC: {Html(occurredAt.ToString("O"))}</li><li>Motivo: {Html(rate.ClosedReason)}</li><li>Venta afectada: {Html(rate.TotalSaleAmount)} {Html(rate.CurrencyCode)}</li><li>Utilidad afectada: {Html(rate.TotalUtilityAmount)} {Html(rate.CurrencyCode)}</li><li>Estado anterior: {Html(previousStatus)}</li><li>Estado nuevo: {Html(rate.Status)}</li></ul>",
+                payload, maxAttempts = 5,
+                recipients = command.SaleWithdrawalRecipients!.Select(address => new {
+                    userId = (string?)null, address, displayName = (string?)null
+                }).ToArray()
+            }, correlationId: $"pricing-sale-withdrawn:{rate.Id:N}:r{rate.RevisionNumber}",
+                cancellationToken: cancellationToken);
         }
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
