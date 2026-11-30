@@ -308,6 +308,24 @@ public sealed class RateStatusWorkflowTests
     }
 
     [TestMethod]
+    public void PreviouslyAcceptedRevision_PreservesDateThroughExpiryAndReacceptance()
+    {
+        var rate = CreateRate(validTo: DateTime.UtcNow.Date.AddDays(-1));
+        AddFreight(rate, cost: 80m, sale: 100m);
+        rate.SetAmounts(updatedBy: null);
+        rate.SetCommercialStatus(RateStatus.Sent, null, null);
+        rate.SetCommercialStatus(RateStatus.AcceptedByClient, null, null);
+        var firstAcceptance = rate.AcceptedAtUtc;
+        rate.BeginRevision(null, "Actualización");
+        rate.SetCommercialStatus(RateStatus.Sent, null, null);
+        Assert.IsTrue(rate.MarkExpired(DateTime.UtcNow.Date));
+        Assert.IsTrue(rate.PendingReapproval);
+        Assert.AreEqual(firstAcceptance, rate.AcceptedAtUtc);
+        rate.SetCommercialStatus(RateStatus.AcceptedByClient, null, null);
+        Assert.AreEqual(firstAcceptance, rate.AcceptedAtUtc);
+    }
+
+    [TestMethod]
     public void SentRate_CanBeAcceptedWithoutIdtra_AndAssignedLater()
     {
         var rate = CreateRate();

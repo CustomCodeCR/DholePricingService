@@ -750,7 +750,7 @@ public sealed class RateHeaderRepository(ServiceDbContext dbContext)
         var totalRates = await query.CountAsync(cancellationToken);
 
         var statusCounts = await query
-            .GroupBy(x => (x.Status == RateStatus.AcceptedByClient || x.PendingReapproval || (x.AcceptedAtUtc.HasValue && x.Status != RateStatus.Cancelled && x.Status != RateStatus.RejectedByClient && x.Status != RateStatus.Closed && x.Status != RateStatus.QUOVinculada)) ? RateStatus.AcceptedByClient : x.Status)
+            .GroupBy(x => ((x.Status == RateStatus.AcceptedByClient || x.PendingReapproval || x.AcceptedAtUtc.HasValue) && x.Status != RateStatus.Cancelled && x.Status != RateStatus.RejectedByClient && x.Status != RateStatus.Closed && x.Status != RateStatus.QUOVinculada) ? RateStatus.AcceptedByClient : x.Status)
             .Select(group => new { Status = group.Key, Count = group.Count() })
             .ToDictionaryAsync(x => x.Status, x => x.Count, cancellationToken);
 
@@ -795,7 +795,7 @@ public sealed class RateHeaderRepository(ServiceDbContext dbContext)
             || x.Status == RateStatus.Open
             || x.Status == RateStatus.Sent
             || x.Status == RateStatus.RequestedByClient
-            || (x.Status == RateStatus.AcceptedByClient || x.PendingReapproval || (x.AcceptedAtUtc.HasValue && x.Status != RateStatus.Cancelled && x.Status != RateStatus.RejectedByClient && x.Status != RateStatus.Closed && x.Status != RateStatus.QUOVinculada))
+            || ((x.Status == RateStatus.AcceptedByClient || x.PendingReapproval || x.AcceptedAtUtc.HasValue) && x.Status != RateStatus.Cancelled && x.Status != RateStatus.RejectedByClient && x.Status != RateStatus.Closed && x.Status != RateStatus.QUOVinculada)
         );
 
         var financials = await financialQuery
@@ -822,7 +822,7 @@ public sealed class RateHeaderRepository(ServiceDbContext dbContext)
         // las dos variantes aéreas se presentan en una misma modalidad.
         // La agrupación por moneda evita sumar importes de USD con CRC.
         var acceptedModeRows = await query
-            .Where(x => (x.Status == RateStatus.AcceptedByClient || x.PendingReapproval || (x.AcceptedAtUtc.HasValue && x.Status != RateStatus.Cancelled && x.Status != RateStatus.RejectedByClient && x.Status != RateStatus.Closed && x.Status != RateStatus.QUOVinculada)))
+            .Where(x => ((x.Status == RateStatus.AcceptedByClient || x.PendingReapproval || x.AcceptedAtUtc.HasValue) && x.Status != RateStatus.Cancelled && x.Status != RateStatus.RejectedByClient && x.Status != RateStatus.Closed && x.Status != RateStatus.QUOVinculada))
             .GroupBy(x => new
             {
                 ShipmentMode = x.ShipmentMode == ShipmentMode.Air

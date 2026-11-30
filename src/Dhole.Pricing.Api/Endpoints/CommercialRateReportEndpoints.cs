@@ -214,18 +214,40 @@ public static class CommercialRateReportEndpoints
                 !(rate.RateType == RateType.Tariff &&
                   rate.ClientName != null && rate.ClientName.ToLower().Contains("tarifario")));
 
+        // One commercial quote per selected alternative. Keep category export unchanged.
+        if (!includeAllStatuses)
+        {
+            var hiddenMembers = db.Database.SqlQuery<Guid>($"""
+                SELECT member.rate_id AS "Value"
+                FROM pricing.rate_quote_alternatives member
+                WHERE member.rate_id <> COALESCE(
+                    (SELECT chosen.rate_id FROM pricing.rate_quote_alternatives chosen
+                     WHERE chosen.parent_rate_id = member.parent_rate_id
+                       AND chosen.status = 'Selected' LIMIT 1), member.parent_rate_id)
+                """);
+            var duplicateAlternativeIds = db.Database.SqlQuery<Guid>($"""
+                SELECT orphan.id AS "Value"
+                FROM pricing."RateHeaders" orphan
+                JOIN pricing.rate_quote_alternatives member
+                  ON member.alternative_quote = orphan.quo_number AND member.rate_id <> orphan.id
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM pricing.rate_quote_alternatives owner WHERE owner.rate_id = orphan.id)
+                """);
+            query = query.Where(rate => !hiddenMembers.Contains(rate.Id) && !duplicateAlternativeIds.Contains(rate.Id));
+        }
+
         if (!includeAllStatuses)
             query = query.Where(rate =>
                 rate.Status == RateStatus.Sent ||
                 rate.Status == RateStatus.RequestedByClient ||
-                (rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || (rate.AcceptedAtUtc.HasValue && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada)) ||
+                ((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada) ||
                 rate.Status == RateStatus.RejectedByClient ||
                 rate.Status == RateStatus.Closed);
 
         if (!includeAllStatuses && status?.Equals("Sent", StringComparison.OrdinalIgnoreCase) == true)
-            query = query.Where(rate => !(rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || (rate.AcceptedAtUtc.HasValue && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada)) && (rate.Status == RateStatus.Sent || rate.Status == RateStatus.RequestedByClient));
+            query = query.Where(rate => !((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada) && (rate.Status == RateStatus.Sent || rate.Status == RateStatus.RequestedByClient));
         else if (!includeAllStatuses && status?.Equals("AcceptedByClient", StringComparison.OrdinalIgnoreCase) == true)
-            query = query.Where(rate => (rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || (rate.AcceptedAtUtc.HasValue && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada)));
+            query = query.Where(rate => ((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada));
         else if (!includeAllStatuses && status?.Equals("RejectedByClient", StringComparison.OrdinalIgnoreCase) == true)
             query = query.Where(rate => rate.Status == RateStatus.RejectedByClient || rate.Status == RateStatus.Closed);
 
@@ -387,7 +409,7 @@ public static class CommercialRateReportEndpoints
             rate.ClosedAtUtc,
             rate.ClosedReason,
             includeAllStatuses ? ExportStatus(rate.Status, rate.PendingReapproval) :
-            (rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || (rate.AcceptedAtUtc.HasValue && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada)) ? "AcceptedByClient" :
+            ((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada) ? "AcceptedByClient" :
             rate.Status is RateStatus.RejectedByClient or RateStatus.Closed ? "RejectedByClient" : "Sent"
         )).ToList();
 

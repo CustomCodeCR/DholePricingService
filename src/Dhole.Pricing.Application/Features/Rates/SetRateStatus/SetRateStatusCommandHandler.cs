@@ -80,7 +80,7 @@ public sealed class SetRateStatusCommandHandler(
         }
 
         var previousStatus = rate.Status;
-        var withdrawsSale = (rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || (rate.AcceptedAtUtc.HasValue && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada)) &&
+        var withdrawsSale = ((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada) &&
             command.Status is (RateStatus.Closed or RateStatus.Cancelled or RateStatus.RejectedByClient or RateStatus.QUOVinculada);
         // No sale can be removed by a generic update or by linking to another quote.
         // Only server-authorized cancellation/rejection/closure with verified notification recipients.

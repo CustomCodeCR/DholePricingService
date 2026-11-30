@@ -361,6 +361,8 @@ public static class SellerRateEndpoints
                 rate.ContainerTypeName,
                 rate.ShipmentMode,
                 rate.CreatedAtUtc,
+                rate.AcceptedAtUtc,
+                rate.PendingReapproval,
                 rate.ValidFrom,
                 rate.ValidTo,
                 rate.TotalSaleAmount,
@@ -404,6 +406,8 @@ public static class SellerRateEndpoints
             rate.CurrencyName,
             rate.CurrencyCode,
             status = rate.Status.ToString(),
+            rate.AcceptedAtUtc,
+            rate.PendingReapproval,
         }));
     }
 
@@ -540,6 +544,7 @@ public static class SellerRateEndpoints
             // is safe to show independently. An Open header is not necessarily
             // an Open seller modification request.
             CurrentRateStatus = current.Status,
+            current.AcceptedAtUtc,
             PendingReapproval = current.PendingReapproval,
             ReapprovalReason = current.ReapprovalReason,
             SellerReceivedAtUtc = (DateTime?)null,
@@ -583,6 +588,7 @@ public static class SellerRateEndpoints
         rate.ExecutiveName,
         rate.Status,
         CurrentRateStatus = rate.Status,
+        rate.AcceptedAtUtc,
         rate.PendingReapproval,
         rate.ReapprovalReason,
         rate.SellerReceivedAtUtc,
