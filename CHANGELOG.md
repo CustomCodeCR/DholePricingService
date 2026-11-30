@@ -1,3 +1,7 @@
+## [1.35.15] - 2026-11-30
+
+- PATCH: recuperación histórica de fechas de aceptación de QUO con IDTRA y diagnóstico comercial; promoción selectiva del release 1.152.20. Validación staging pendiente.
+
 ## [1.35.14] - 2026-11-30
 
 - PATCH: ALL IN obligatorio en multimodal o POD final fuera de Panamá, incluyendo cotizaciones existentes y MultiQUO. Conservar rubros, impuestos, monedas y control de conversión. CI y staging pendientes.
