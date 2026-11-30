@@ -273,6 +273,30 @@ public sealed class RateCommercialQuoteSnapshotTests
         Assert.AreEqual(1, document.RootElement.GetProperty("items").GetArrayLength());
     }
 
+    [DataTestMethod]
+    [DataRow(ShipmentMode.Lcl)]
+    [DataRow(ShipmentMode.Ftl)]
+    [DataRow(ShipmentMode.Ltl)]
+    [DataRow(ShipmentMode.Air)]
+    [DataRow(ShipmentMode.AirConsol)]
+    public void NonFclWithHistoricalAllInFlag_RemainsItemized(ShipmentMode mode)
+    {
+        var rate = CreateRate("CRSJO", "San José, Costa Rica");
+        rate.ConfigureCommercialPresentation(true);
+        rate.ConfigureShipment(mode, 1, 1, 20m, 1m, 500m, null, null);
+        rate.AddRateDetail(rate.Id, null, "Flete", CostDetailType.Freight, CostType.Fixed,
+            ChargeBasis.PerShipment, rate.CurrencyId, "USD", "USD", 80m, 100m, null, 1m, null);
+        rate.AddRateDetail(rate.Id, null, "Documentación", CostDetailType.Documentation, CostType.Fixed,
+            ChargeBasis.PerShipment, rate.CurrencyId, "USD", "USD", 20m, 30m, null, 1m, null);
+        Assert.IsFalse(rate.IsAllInPresentationEffective());
+        Assert.IsFalse(RateCommercialQuoteSnapshot.Create(rate).UseAllIn);
+        using var doc = JsonDocument.Parse(
+            new RateReportDataFactory(new ConfigurationBuilder().Build()).CreateDataJson(rate));
+        Assert.AreEqual(2, doc.RootElement.GetProperty("items").GetArrayLength());
+        rate.ConfigureCommercialPresentation(true);
+        Assert.IsFalse(rate.UseAllInPresentation);
+    }
+
     private static RateHeader CreateRate(string? podCode = null, string? podName = null) => RateHeader.Create(
         rateCode: "QUO-TEST1-PARITY", sourceImportFclRateId: null,
         agentId: Guid.NewGuid(), agentName: "Agente", agentCode: "AG",
