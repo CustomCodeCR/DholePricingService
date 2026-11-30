@@ -1,7 +1,7 @@
 ## [1.35.10] - 2026-11-30 · DH-20261130-SALES-INTEGRITY-V2
 
-- Candidato: separar venta vigente del estado de revisión en el reporte comercial y dashboard de Pricing; impedir borrado de QUO aceptada; exigir autorización y destinatarios configurados para retirar ventas y encolar aviso transaccional.
-- Pendientes: registro/asignación del scope en Auth, configuración de destinatarios, conciliación histórica, cobertura de todos los flujos, manifiesto central, CI y staging. No integrar hasta validar.
+- Candidato: separar venta vigente del estado de revisión en el reporte comercial y dashboard de Pricing; impedir borrado de QUO aceptada; exigir autorización y destinatarios activos resueltos desde Auth para retirar ventas y encolar aviso transaccional.
+- Pendientes: asignación del permiso de retiro y del permiso independiente de notificación a los dos usuarios en Auth, conciliación histórica, cobertura de todos los flujos, manifiesto central, CI y staging. No integrar hasta validar.
 
 ## [1.35.9] - 2026-11-30 · DH-20261130-SALES-INTEGRITY
 
