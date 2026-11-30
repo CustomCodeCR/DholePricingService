@@ -1,3 +1,7 @@
+## [1.35.7] - 2026-11-30
+
+- Persistir y exponer evidencia estructurada opcional de revisiones operativas, migración aditiva y enriquecimiento idempotente de solicitudes históricas. CI y staging pendientes; producción no autorizada.
+
 ## [1.35.6] - 2026-11-29
 
 - Ampliar la consulta de revisiones de Operations con filtro de activas, búsqueda por identificador y contexto de la QUO aceptada, preservando la autorización y el contrato REST existente. CI y validación de staging pendientes; producción no autorizada.
