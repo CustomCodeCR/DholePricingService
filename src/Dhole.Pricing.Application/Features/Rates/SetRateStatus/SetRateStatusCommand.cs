@@ -14,5 +14,6 @@ public sealed record SetRateStatusCommand(
     string? OtherReferences = null,
     string? AcceptanceObservations = null,
     Guid? LinkedAcceptedRateId = null,
-    Guid? QuoteGroupId = null
+    Guid? QuoteGroupId = null,
+    string[]? SaleWithdrawalRecipients = null
 ) : ICommand<Result>;

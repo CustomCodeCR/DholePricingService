@@ -214,18 +214,40 @@ public static class CommercialRateReportEndpoints
                 !(rate.RateType == RateType.Tariff &&
                   rate.ClientName != null && rate.ClientName.ToLower().Contains("tarifario")));
 
+        // One commercial quote per selected alternative. Keep category export unchanged.
+        if (!includeAllStatuses)
+        {
+            var hiddenMembers = db.Database.SqlQuery<Guid>($"""
+                SELECT member.rate_id AS "Value"
+                FROM pricing.rate_quote_alternatives member
+                WHERE member.rate_id <> COALESCE(
+                    (SELECT chosen.rate_id FROM pricing.rate_quote_alternatives chosen
+                     WHERE chosen.parent_rate_id = member.parent_rate_id
+                       AND chosen.status = 'Selected' LIMIT 1), member.parent_rate_id)
+                """);
+            var duplicateAlternativeIds = db.Database.SqlQuery<Guid>($"""
+                SELECT orphan.id AS "Value"
+                FROM pricing."RateHeaders" orphan
+                JOIN pricing.rate_quote_alternatives member
+                  ON member.alternative_quote = orphan.quo_number AND member.rate_id <> orphan.id
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM pricing.rate_quote_alternatives owner WHERE owner.rate_id = orphan.id)
+                """);
+            query = query.Where(rate => !hiddenMembers.Contains(rate.Id) && !duplicateAlternativeIds.Contains(rate.Id));
+        }
+
         if (!includeAllStatuses)
             query = query.Where(rate =>
                 rate.Status == RateStatus.Sent ||
                 rate.Status == RateStatus.RequestedByClient ||
-                rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval ||
+                ((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada) ||
                 rate.Status == RateStatus.RejectedByClient ||
                 rate.Status == RateStatus.Closed);
 
         if (!includeAllStatuses && status?.Equals("Sent", StringComparison.OrdinalIgnoreCase) == true)
-            query = query.Where(rate => !rate.PendingReapproval && (rate.Status == RateStatus.Sent || rate.Status == RateStatus.RequestedByClient));
+            query = query.Where(rate => !((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada) && (rate.Status == RateStatus.Sent || rate.Status == RateStatus.RequestedByClient));
         else if (!includeAllStatuses && status?.Equals("AcceptedByClient", StringComparison.OrdinalIgnoreCase) == true)
-            query = query.Where(rate => rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval);
+            query = query.Where(rate => ((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada));
         else if (!includeAllStatuses && status?.Equals("RejectedByClient", StringComparison.OrdinalIgnoreCase) == true)
             query = query.Where(rate => rate.Status == RateStatus.RejectedByClient || rate.Status == RateStatus.Closed);
 
@@ -321,15 +343,15 @@ public static class CommercialRateReportEndpoints
             .GroupBy(item => item.Id)
             .ToDictionary(group => group.Key, group => group.First().Value!.Trim());
 
-        // Las tarifas aceptadas antes de agregar AcceptedAtUtc no deben recibir
-        // una fecha inventada (p. ej. UpdatedAtUtc). Reutilizar solo eventos reales
-        // de aceptación registrados en el outbox de auditoría.
+        // Reconciliar el primer evento real de aceptación con la fecha persistida.
+        // Una revisión histórica pudo sobrescribir AcceptedAtUtc; nunca usar
+        // UpdatedAtUtc ni inventar fechas cuando no existe evidencia.
         var legacyDates = new Dictionary<Guid, DateTime>();
-        var missingDates = data
-            .Where(rate => (rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval) && !rate.AcceptedAtUtc.HasValue)
+        var acceptanceCandidates = data
+            .Where(rate => rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue)
             .Select(rate => rate.Id)
             .ToHashSet();
-        if (missingDates.Count > 0)
+        if (acceptanceCandidates.Count > 0)
         {
             var events = await db.OutboxMessages.AsNoTracking()
                 .Where(message => message.EventName == "pricing.rate.accepted_by_client")
@@ -343,7 +365,7 @@ public static class CommercialRateReportEndpoints
                     var root = doc.RootElement;
                     if (!root.TryGetProperty("rateId", out var rateValue) ||
                         !Guid.TryParse(rateValue.GetString(), out var rateId) ||
-                        !missingDates.Contains(rateId) ||
+                        !acceptanceCandidates.Contains(rateId) ||
                         !root.TryGetProperty("occurredAt", out var timeValue) ||
                         !timeValue.TryGetDateTime(out var occurredAt))
                         continue;
@@ -380,14 +402,15 @@ public static class CommercialRateReportEndpoints
             rate.TotalUtilityAmount,
             rate.MarginPercentage,
             rate.CreatedAtUtc,
-            rate.AcceptedAtUtc ?? (legacyDates.TryGetValue(rate.Id, out var historicalDate)
-                ? historicalDate : (DateTime?)null),
+            legacyDates.TryGetValue(rate.Id, out var historicalDate) &&
+                (!rate.AcceptedAtUtc.HasValue || historicalDate < rate.AcceptedAtUtc.Value)
+                ? historicalDate : rate.AcceptedAtUtc,
             rate.ValidFrom,
             rate.ValidTo,
             rate.ClosedAtUtc,
             rate.ClosedReason,
             includeAllStatuses ? ExportStatus(rate.Status, rate.PendingReapproval) :
-            (rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval) ? "AcceptedByClient" :
+            ((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada) ? "AcceptedByClient" :
             rate.Status is RateStatus.RejectedByClient or RateStatus.Closed ? "RejectedByClient" : "Sent"
         )).ToList();
 
