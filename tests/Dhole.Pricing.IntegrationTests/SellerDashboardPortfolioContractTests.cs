@@ -7,6 +7,15 @@ namespace Dhole.Pricing.IntegrationTests;
 public sealed class SellerDashboardPortfolioContractTests
 {
     [TestMethod]
+    public void CommercialProjectionIncludesStableGroupAndCreationDate()
+    {
+        var dto = typeof(Dhole.Pricing.Contracts.Rates.Response.RateDto);
+        Assert.AreEqual(typeof(Guid?), dto.GetProperty("CommercialGroupId")?.PropertyType);
+        Assert.AreEqual(typeof(DateTime?), dto.GetProperty("CreatedAtUtc")?.PropertyType);
+        Assert.IsNotNull(typeof(SellerRateEndpoints).GetMethod("GetCommercialGroupsAsync", BindingFlags.NonPublic | BindingFlags.Static));
+    }
+
+    [TestMethod]
     public void SupervisionUsesExplicitSellerIdentityWithSameProjectionAsPersonalEndpoint()
     {
         var endpointType = typeof(SellerRateEndpoints);
