@@ -76,11 +76,50 @@ jobs:
           retention-days: 3
   deploy:
     needs: build
-    runs-on: [self-hosted, linux, x64, dhole]
+    runs-on: dhole-production
     steps:
+      - name: Acquire host deployment lease (shared)
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          lock_dir="$HOME/.local/state/dhole-deploy-locks"
+          mkdir -p "$lock_dir"
+          worker=$PPID
+          while [[ "$worker" -gt 1 && "$(ps -o comm= -p "$worker" | xargs)" != Runner.Worker ]]; do
+            worker="$(ps -o ppid= -p "$worker" | xargs)"
+            [[ "$worker" =~ ^[0-9]+$ ]] || exit 1
+          done
+          [[ "$worker" -gt 1 ]] || { echo "::error::Runner.Worker not found"; exit 1; }
+          worker_start="$(awk '{print $22}' "/proc/$worker/stat")"
+          lease_dir="$(mktemp -d "$RUNNER_TEMP/dhole-lease.XXXXXXXX")"
+          (
+            trap '' HUP
+            exec 9>"$lock_dir/host-infrastructure.lock"
+            flock -s -w 120 9 || exit 1
+            [[ "$(awk '{print $22}' "/proc/$worker/stat" 2>/dev/null)" == "$worker_start" ]] || exit 1
+            touch "$lease_dir/ready"
+            while [[ "$(awk '{print $22}' "/proc/$worker/stat" 2>/dev/null)" == "$worker_start" ]]; do sleep 1; done
+          ) </dev/null >"$lease_dir/keeper.log" 2>&1 &
+          keeper=$!
+          keeper_start="$(awk '{print $22}' "/proc/$keeper/stat")"
+          for attempt in $(seq 1 125); do
+            if [[ -f "$lease_dir/ready" ]] && kill -0 "$keeper" 2>/dev/null; then
+              printf 'DHOLE_DEPLOY_LEASE_PID=%s\nDHOLE_DEPLOY_LEASE_START=%s\nDHOLE_DEPLOY_LEASE_READY=%s\n' "$keeper" "$keeper_start" "$lease_dir/ready" >> "$GITHUB_ENV"
+              echo "Host deployment lease acquired (shared)"
+              exit 0
+            fi
+            kill -0 "$keeper" 2>/dev/null || break
+            sleep 1
+          done
+          echo "::error::Host deployment lease unavailable; no deployment performed"
+          kill "$keeper" 2>/dev/null || true
+          exit 1
       - uses: actions/checkout@v4
       - name: Load Dhole deployment infrastructure
         run: |
+          [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
           set -euo pipefail
           clone_ok=0
           for attempt in 1 2 3 4 5; do
@@ -103,13 +142,18 @@ jobs:
           bash .dhole-system/deploy/prepare-environments.sh /opt/dhole/.env "$RUNNER_TEMP/dhole-env"
           echo "DHOLE_ENV_FILE=$RUNNER_TEMP/dhole-env/.env.production" >> "$GITHUB_ENV"
       - name: Verify production server
-        run: docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" config -q
+        run: |
+          [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
+          docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" config -q
       - name: Test Dynamics credential preflight without network
         shell: bash
-        run: bash scripts/tests/test-check-dynamics-pricing-credential.sh
+        run: |
+          [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
+          bash scripts/tests/test-check-dynamics-pricing-credential.sh
       - name: Validate configured Dynamics key against active template before redeploy
         shell: bash
         run: |
+          [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
           set -euo pipefail
           # The secret always comes from the canonical production host file,
           # never from a GitHub secret or the disposable prepared copy.
@@ -148,6 +192,7 @@ jobs:
           path: image-bundle
       - name: Load verified Pricing images
         run: |
+          [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
           set -euo pipefail
           (cd image-bundle && sha256sum -c SHA256SUMS)
           docker load -i image-bundle/images.tar.gz
@@ -159,6 +204,7 @@ jobs:
       - name: Verify production image FTL mapping before container replacement
         shell: bash
         run: |
+          [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
           set -euo pipefail
           docker run --rm --entrypoint cat dhole/pricing-api:latest /app/appsettings.Production.json | python3 -c '
           import json, sys
@@ -185,11 +231,13 @@ jobs:
           '
       - name: Deploy Pricing
         run: |
+          [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
           set -euo pipefail
           docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" up -d --no-deps --force-recreate --pull never pricing-api pricing-workers
           docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" ps pricing-api pricing-workers
       - name: Verify Pricing API health
         run: |
+          [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
           set -euo pipefail
           CONTAINER_ID="$(docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" ps -q pricing-api)"
           test -n "$CONTAINER_ID"
@@ -204,6 +252,7 @@ jobs:
           exit 1
       - name: Verify pricing client quote report
         run: |
+          [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
           set -euo pipefail
           CONTAINER_ID="$(docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" ps -q pricing-api)"
           test -n "$CONTAINER_ID"
@@ -211,12 +260,9 @@ jobs:
             REPORTS_URL="${Reports__Client__BaseAddress:-http://reports-api:5208}"
             REPORTS_HEADER="${Reports__Client__InternalServiceKeyHeader:-X-Dhole-Service-Key}"
             REPORTS_KEY="${Reports__Client__InternalServiceKey:-dhole-local-reports-service-key-change-in-production}"
-            HTTP_CODE="$(curl --silent --show-error -H "Content-Type: application/json" -H "$REPORTS_HEADER: $REPORTS_KEY" --data "{\"format\":\"pdf\",\"dataJson\":{\"company\":{\"name\":\"Grupo Castro Fallas\",\"website\":\"https://logisticacastrofallas.com\"},\"generated\":{\"date\":\"30/08/2026\"},\"rate\":{\"quoteNumber\":\"SMOKE-TEST\",\"clientName\":\"Validación Dhole\",\"route\":\"Origen → Destino\",\"carrier\":\"Naviera\",\"containerSummary\":\"1 x 40 HC\",\"transitTime\":\"Por confirmar\",\"freeDays\":0,\"validFrom\":\"30/08/2026\",\"validTo\":\"30/09/2026\",\"total\":\"USD 0.00\",\"includes\":\"\",\"subjectTo\":\"\",\"excludes\":\"\"},\"items\":[]},\"fileName\":\"pricing-smoke-test\",\"sheetName\":\"Tarifa\"}" "$REPORTS_URL/api/internal/reports/templates/pricing-fcl-client-quote/generate" --output /tmp/pricing-smoke-test.pdf --write-out "%{http_code}")"
-            if [ "$HTTP_CODE" != "200" ]; then cat /tmp/pricing-smoke-test.pdf; exit 1; fi
-            test -s /tmp/pricing-smoke-test.pdf
-            head -c 4 /tmp/pricing-smoke-test.pdf | grep -q "%PDF"
-            rm -f /tmp/pricing-smoke-test.pdf
+            HTTP_CODE="$(curl --silent --show-error -H "Content-Type: application/json" -H "$REPORTS_HEADER: $REPORTS_KEY" --data "{\"format\":\"pdf\",\"dataJson\":{\"company\":{\"name\":\"Grupo Castro Fallas\",\"website\":\"https://logisticacastrofallas.com\"},\"generated\":{\"date\":\"30/08/2026\"},\"rate\":{\"quoteNumber\":\"SMOKE-TEST\",\"clientName\":\"Validación Dhole\",\"route\":\"Origen → Destino\",\"carrier\":\"Naviera\",\"containerSummary\":\"1 x 40 HC\",\"transitTime\":\"Por confirmar\",\"freeDays\":0,\"validFrom\":\"30/08/2026\",\"validTo\":\"30/09/2026\",\"total\":\"USD 0.00\",\"includes\":\"\",\"subjectTo\":\"\",\"excludes\":\"\"},\"items\":[]},\"fileName\":\"pricing-smoke-test\",\"sheetName\":\"Tarifa\"}" "$REPORTS_URL/api/internal/reports/templates/pricing-fcl-client-quote/generate" --output "$RUNNER_TEMP/pricing-smoke-test.pdf" --write-out "%{http_code}")"
+            if [ "$HTTP_CODE" != "200" ]; then cat "$RUNNER_TEMP/pricing-smoke-test.pdf"; exit 1; fi
+            test -s "$RUNNER_TEMP/pricing-smoke-test.pdf"
+            head -c 4 "$RUNNER_TEMP/pricing-smoke-test.pdf" | grep -q "%PDF"
+            rm -f "$RUNNER_TEMP/pricing-smoke-test.pdf"
           '
-      - name: Cleanup old images
-        if: always()
-        run: docker image prune -f

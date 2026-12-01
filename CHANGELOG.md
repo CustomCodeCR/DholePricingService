@@ -1,3 +1,7 @@
+## [1.35.21] - 2026-12-01
+
+- Route staging/production jobs to dedicated runner pools, coordinate shared host deployment leases and remove per-deploy image pruning. Preserve health checks, migrations and runtime contracts.
+
 ## [1.35.20] - 2026-12-01
 
 - Preserve hosted Pricing EF verification and immutable image builds; bound artifact downloads to two one-minute attempts, clean incomplete transfers, verify checksum and fail before container changes if transfer fails. Record 300-second SLO including queue.
