@@ -35,6 +35,40 @@ public sealed class OperationsReviewRequestIdentityTests
     }
 
     [TestMethod]
+    public void OperationsSlaUsesOriginalReceiptAndSamePriorityWindows()
+    {
+        var review = Original();
+        var received = new DateTimeOffset(2026, 11, 29, 18, 42, 0, TimeSpan.Zero);
+        review.RequestedAtUtc = received;
+        Assert.AreEqual(received.AddHours(48), review.DueAtUtc);
+        review.Reason = "Recotización integral requerida: cambio de ruta";
+        Assert.AreEqual(received.AddHours(24), review.DueAtUtc);
+    }
+
+    [TestMethod]
+    public void ActiveLeaseIsExclusiveAndExpiredLeaseCanBeTaken()
+    {
+        var review = Original();
+        var actor = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var token = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        Assert.IsTrue(review.CanClaim(actor, null, now));
+        review.LockedByUserId = actor;
+        review.LockToken = token;
+        review.LockExpiresAtUtc = now.AddMinutes(2);
+        Assert.IsFalse(review.CanClaim(other, null, now));
+        Assert.IsFalse(review.CanClaim(actor, null, now));
+        Assert.IsTrue(review.CanClaim(actor, token, now));
+        Assert.IsTrue(review.OwnsLease(actor, token, now));
+        Assert.IsFalse(review.OwnsLease(other, token, now));
+        Assert.IsTrue(review.CanClaim(other, null, now.AddMinutes(3)));
+        Assert.IsFalse(review.OwnsLease(actor, token, now.AddMinutes(3)));
+        review.Status = "RESOLVED_MODIFIED";
+        Assert.IsFalse(review.CanClaim(actor, token, now));
+    }
+
+    [TestMethod]
     public void SameRequestIdWithDifferentImmutableContentIsNotReplay()
     {
         var original = Original();

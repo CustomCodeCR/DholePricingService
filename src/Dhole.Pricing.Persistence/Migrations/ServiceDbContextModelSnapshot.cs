@@ -2156,6 +2156,28 @@ namespace Dhole.Pricing.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("version");
 
+                    b.Property<Guid?>("LockedByUserId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("locked_by_user_id");
+
+                    b.Property<string>("LockedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("locked_by_name");
+
+                    b.Property<Guid?>("LockToken")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lock_token");
+
+                    b.Property<DateTimeOffset?>("LockExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("lock_expires_at_utc");
+
+                    b.Property<string>("WorkStatus")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("work_status");
+
                     b.HasKey("Id")
                         .HasName("p_k_operations_review_requests");
 

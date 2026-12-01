@@ -222,6 +222,11 @@ public sealed class ServiceDbContext(
             entity.Property(x => x.EvidenceJson).HasColumnType("text");
             entity.Property(x => x.DecisionReason).HasColumnType("text");
             entity.Property(x => x.Version).IsConcurrencyToken();
+            entity.Property(x => x.LockedByName).HasMaxLength(200);
+            entity.Property(x => x.WorkStatus).HasMaxLength(32);
+            entity.Ignore(x => x.IsOpen);
+            entity.Ignore(x => x.SlaHours);
+            entity.Ignore(x => x.DueAtUtc);
             entity.HasIndex(x => x.OperationsRequestId).IsUnique();
             entity.HasIndex(x => new { x.Status, x.RequestedAtUtc });
             entity.HasIndex(x => x.CaseId);
