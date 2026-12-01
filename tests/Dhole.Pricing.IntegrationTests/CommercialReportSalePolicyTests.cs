@@ -64,4 +64,39 @@ public sealed class CommercialReportSalePolicyTests
         foreach (var invalid in new[] { "[]", "null", "{", "{\"rateId\":123}", "{\"rateId\":\"" + id + "\",\"occurredAt\":\"2020-10-20T06:00:00\"}" })
             Assert.IsFalse(CommercialReportSalePolicy.TryReadAcceptance(invalid, out _, out _));
     }
+
+    [TestMethod]
+    public void BothDurableAcceptanceContractsResolveTheSameSaleWithoutUsingReplayTime()
+    {
+        var id = Guid.NewGuid();
+        var snapshot = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            rateId = id, acceptedOptionId = id,
+            acceptedAtUtc = "2020-10-20T06:00:00-06:00",
+            occurredAt = "2020-11-21T00:00:00Z"
+        });
+        Assert.IsTrue(CommercialReportSalePolicy.TryReadAcceptance(
+            CommercialReportSalePolicy.QuoteAcceptanceEvent, snapshot, out var actual, out var date));
+        Assert.AreEqual(id, actual);
+        Assert.AreEqual(new DateTime(2020, 10, 20, 12, 0, 0, DateTimeKind.Utc), date);
+        Assert.IsFalse(CommercialReportSalePolicy.TryReadAcceptance(
+            "pricing.quote.linked.v1", snapshot, out _, out _));
+        var missing = System.Text.Json.JsonSerializer.Serialize(new { rateId = id, acceptedAtUtc = (string?)null });
+        Assert.IsFalse(CommercialReportSalePolicy.TryReadAcceptance(
+            CommercialReportSalePolicy.QuoteAcceptanceEvent, missing, out _, out _));
+    }
+
+    [TestMethod]
+    public void CommercialReportKeepsAllEightRevisionsAlongside202AcceptedQuotes()
+    {
+        var active = Enumerable.Repeat(RateStatus.AcceptedByClient, 202);
+        var revisions = new[] { RateStatus.Expired, RateStatus.Expired, RateStatus.Open,
+            RateStatus.Sent, RateStatus.Expired, RateStatus.Open, RateStatus.Expired, RateStatus.PendingApproval };
+        var report = active.Concat(revisions).Select(status =>
+            CommercialReportSalePolicy.ResolveStatus(status, false,
+                CommercialReportSalePolicy.ResolveDate(null, Original)));
+        Assert.AreEqual(210, report.Count(status => status == "AcceptedByClient"));
+        Assert.AreNotEqual("AcceptedByClient",
+            CommercialReportSalePolicy.ResolveStatus(RateStatus.Cancelled, false, Original));
+    }
 }

@@ -1,6 +1,6 @@
 ## [1.35.17] - 2026-11-30
 
-- PATCH: resolver evidencia histórica de aceptación antes de clasificar el estado comercial en reporte y Excel; una revisión no retira la venta. Mantener cancelaciones, rechazos, MultiQUO y permisos existentes; no mutar datos ni montos. CI y staging pendientes.
+- PATCH: resolver evidencia histórica de aceptación antes de clasificar el estado comercial en reporte y Excel; una revisión no retira la venta. Mantener cancelaciones, rechazos, MultiQUO y permisos existentes; no mutar datos ni montos. Reconocer ambos contratos Outbox, persistir primera aceptación y proteger fecha/eliminación comercial en PostgreSQL; pruebas de migración PostgreSQL 16. CI y staging pendientes.
 
 ## [1.35.16] - 2026-11-30
 

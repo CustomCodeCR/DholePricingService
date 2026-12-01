@@ -337,12 +337,13 @@ public static class CommercialRateReportEndpoints
         if (candidateIds.Count > 0)
         {
             var events = await db.OutboxMessages.AsNoTracking()
-                .Where(message => message.EventName == "pricing.rate.accepted_by_client")
-                .Select(message => message.PayloadJson)
+                .Where(message => message.EventName == CommercialReportSalePolicy.ClientAcceptanceEvent ||
+                                  message.EventName == CommercialReportSalePolicy.QuoteAcceptanceEvent)
+                .Select(message => new { message.EventName, message.PayloadJson })
                 .ToListAsync(ct);
-            foreach (var payload in events)
+            foreach (var message in events)
             {
-                if (!CommercialReportSalePolicy.TryReadAcceptance(payload, out var rateId, out var occurredAt)
+                if (!CommercialReportSalePolicy.TryReadAcceptance(message.EventName, message.PayloadJson, out var rateId, out var occurredAt)
                     || !candidateIds.Contains(rateId))
                     continue;
                 if (!legacyDates.TryGetValue(rateId, out var previous) || occurredAt < previous)
