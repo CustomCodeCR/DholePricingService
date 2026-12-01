@@ -1,3 +1,7 @@
+## [1.35.19] - 2026-11-30
+
+- PATCH: entrega automática de revisión guardada de Operations y snapshot operativo sin ventas para conciliar cambios de ruta, Incoterm, recolecta y costos. Mantiene endpoint de reintento y control de identidad. CI y staging pendientes.
+
 ## [1.35.18] - 2026-11-30
 
 - PATCH: SLA de Operations basado en recepción original y prioridad (24/48 h); reserva persistente de dos minutos, renovación, liberación y estado de trabajo; reutiliza invalidaciones realtime de Pricing. Migración aditiva y pruebas de dominio. CI y staging pendientes.

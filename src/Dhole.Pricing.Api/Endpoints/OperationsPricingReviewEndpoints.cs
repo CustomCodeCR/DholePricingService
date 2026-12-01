@@ -1,4 +1,7 @@
 using System.Security.Claims;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Dhole.Pricing.Application.Features.Rates.SetRateStatus;
 using Dhole.Pricing.Application.Abstractions.Messaging;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Domain.Shared;
@@ -197,79 +200,102 @@ public static class OperationsPricingReviewEndpoints
         });
         // Separate from commercial acceptance: send the persisted cost projection
         // to Operations and keep the request open until its own comparison confirms it.
-        api.MapPost("/{reviewId:guid}/revision-saved", async (
-            Guid reviewId, SavedRevisionRequest input, HttpContext http, ServiceDbContext db,
-            IIntegrationEventOutboxWriter integrationEvents, IPricingConfigCatalogClient catalog, CancellationToken ct) =>
-        {
-            if (!IsPricingReviewer(http.User) || !CanUpdateRate(http.User)) return Results.Forbid();
-            var actor = UserId(http.User);
-            if (actor == Guid.Empty || input.RateId == Guid.Empty || input.RevisionNumber < 2)
-                return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVISION_INVALID" });
-            // The review, business Outbox and realtime invalidation are tracked by the
-            // same DbContext and persisted in one atomic SaveChanges. Do not start a
-            // user transaction outside Npgsql's retry execution strategy.
-            var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
-            if (review is null) return Results.NotFound();
-            if (review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
-                review.QuoteId is null || review.Status is "REJECTED" or "NO_PRICE_CHANGE_REQUIRED")
-                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
-            if (review.Status == "RESOLVED_MODIFIED")
-                return Results.Ok(new { review.Id, review.CaseId, review.Status, duplicate = true });
-            if (review.LockExpiresAtUtc > DateTimeOffset.UtcNow &&
-                (review.LockedByUserId != actor ||
-                 !Guid.TryParse(http.Request.Headers["X-Rate-Request-Lease"].ToString(), out var token) ||
-                 review.LockToken != token))
-                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
-            var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateDetails)
-                .SingleOrDefaultAsync(x => x.Id == input.RateId && !x.IsDeleted, ct);
-            var previous = await db.Set<RateRevision>().AsNoTracking().SingleOrDefaultAsync(x =>
-                x.RateHeaderId == input.RateId && x.RevisionNumber == input.RevisionNumber - 1, ct);
-            if (rate is null || rate.RevisionNumber != input.RevisionNumber ||
-                !string.Equals(rate.ReapprovalReason, "Solicitado por operativo", StringComparison.Ordinal) ||
-                previous is null || previous.CreatedBy != actor ||
-                previous.CreatedAtUtc < review.RequestedAtUtc.UtcDateTime)
-                return Results.Conflict(new { code = "PRICING_OPERATIONS_SAVED_REVISION_NOT_VERIFIED" });
-
-            var marker = $"Revisión {input.RevisionNumber} guardada; conciliación operativa pendiente.";
-            if (review.Status != "REVISION_REQUIRED" || review.DecisionReason != marker)
-            {
-                review.Status = "REVISION_REQUIRED";
-                review.DecisionReason = marker;
-                review.DecidedAtUtc = DateTimeOffset.UtcNow;
-                review.DecidedBy = actor;
-                review.Version++;
-            }
-            // Catalog ID is authoritative; do not infer currency from the amount or name.
-            // Send the verified alias with each line, not a global USD fallback.
-            var currencies = await catalog.GetActiveByGroupAsync(PricingConstants.CatalogSlugs.Currencies, ct);
-            var commercial = RateCommercialQuoteSnapshot.Create(rate);
-            var costs = rate.RateDetails.Select(line => {
-                var projection = commercial.For(line);
-                var item = currencies.SingleOrDefault(x => x.Id == line.CurrencyId);
-                var iso = item?.Value?.Trim().ToUpperInvariant();
-                if (iso is not { Length: 3 } || !iso.All(c => c is >= 'A' and <= 'Z') ||
-                    !(string.Equals(line.CurrencyCode, iso, StringComparison.OrdinalIgnoreCase) ||
-                      string.Equals(line.CurrencyCode, item?.Code, StringComparison.OrdinalIgnoreCase)))
-                    iso = null;
-                return new { lineId = line.Id, currencyCode = line.CurrencyCode,
-                    currencyIso = iso, currencyCatalogCode = iso is null ? null : item?.Code,
-                    chargeBasis = line.ChargeBasis.ToString(), costDetailType = line.CostDetailType.ToString(),
-                    quantity = projection.Quantity, unitCost = projection.UnitCost,
-                    costAmount = projection.CostSubtotal };
-            }).ToArray();
-            await integrationEvents.WriteAsync("pricing.operations-review.revision-saved.v1",
-                "pricing.operations-review.revision-saved.v1",
-                new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId,
-                    review.CompanyId, review.ServiceId, review.QuoteId, review.AcceptedOptionId,
-                    status = review.Status, review.DecidedBy, review.DecidedAtUtc, review.DecisionReason,
-                    review.Version, savedRevision = rate.RevisionNumber, costs },
-                correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
-                cancellationToken: ct);
-            try { await db.SaveChangesAsync(ct); }
-            catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
-            return Results.Ok(new { review.Id, review.CaseId, review.Status, duplicate = false });
-        });
+        api.MapPost("/{reviewId:guid}/revision-saved", PublishSavedRevisionAsync);
         return app;
+    }
+
+    internal static async Task<IResult> PublishSavedRevisionAsync(
+        Guid reviewId, SavedRevisionRequest input, HttpContext http, ServiceDbContext db,
+        IIntegrationEventOutboxWriter integrationEvents, IPricingConfigCatalogClient catalog, CancellationToken ct)
+    {
+        if (!IsPricingReviewer(http.User) || !CanUpdateRate(http.User)) return Results.Forbid();
+        var actor = UserId(http.User);
+        if (actor == Guid.Empty || input.RateId == Guid.Empty || input.RevisionNumber < 2)
+            return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVISION_INVALID" });
+        // The review, business Outbox and realtime invalidation are tracked by the
+        // same DbContext and persisted in one atomic SaveChanges. Do not start a
+        // user transaction outside Npgsql's retry execution strategy.
+        var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
+        if (review is null) return Results.NotFound();
+        if (review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
+            review.QuoteId is null || review.Status is "REJECTED" or "NO_PRICE_CHANGE_REQUIRED")
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
+        if (review.Status == "RESOLVED_MODIFIED")
+            return Results.Ok(new { review.Id, review.CaseId, review.Status, duplicate = true });
+        if (review.LockExpiresAtUtc > DateTimeOffset.UtcNow &&
+            (review.LockedByUserId != actor ||
+             !Guid.TryParse(http.Request.Headers["X-Rate-Request-Lease"].ToString(), out var token) ||
+             review.LockToken != token))
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
+        return await EnqueueSavedRevisionAsync(review, input, actor, db, integrationEvents, catalog, ct);
+    }
+
+    internal static async Task<IResult> EnqueueSavedRevisionAsync(
+        PricingOperationsReviewRequest review, SavedRevisionRequest input, Guid actor, ServiceDbContext db,
+        IIntegrationEventOutboxWriter integrationEvents, IPricingConfigCatalogClient catalog, CancellationToken ct,
+        bool legacyRecovery = false)
+    {
+        if (!review.IsOpen || review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
+            review.QuoteId is null || actor == Guid.Empty)
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
+        var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateDetails)
+            .Include(x => x.RateContainers).Include(x => x.RateServices).AsSplitQuery()
+            .SingleOrDefaultAsync(x => x.Id == input.RateId && !x.IsDeleted, ct);
+        var previous = await db.Set<RateRevision>().AsNoTracking().SingleOrDefaultAsync(x =>
+            x.RateHeaderId == input.RateId && x.RevisionNumber == input.RevisionNumber - 1, ct);
+        if (rate is null || rate.RevisionNumber != input.RevisionNumber ||
+            !string.Equals(rate.ReapprovalReason, "Solicitado por operativo", StringComparison.Ordinal) ||
+            previous is null || (previous.CreatedBy != actor && previous.CreatedBy != review.DecidedBy) ||
+            previous.CreatedAtUtc < review.RequestedAtUtc.UtcDateTime)
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_SAVED_REVISION_NOT_VERIFIED" });
+
+        var marker = $"Revisión {input.RevisionNumber} guardada; conciliación operativa pendiente.";
+        if (legacyRecovery || review.Status != "REVISION_REQUIRED" || review.DecisionReason != marker)
+        {
+            review.Status = "REVISION_REQUIRED";
+            review.DecisionReason = marker;
+            review.DecidedAtUtc = DateTimeOffset.UtcNow;
+            review.DecidedBy = previous.CreatedBy;
+            review.Version++;
+        }
+        // Catalog ID is authoritative; do not infer currency from the amount or name.
+        // Send the verified alias with each line, not a global USD fallback.
+        var currencies = await catalog.GetActiveByGroupAsync(PricingConstants.CatalogSlugs.Currencies, ct);
+        var commercial = RateCommercialQuoteSnapshot.Create(rate);
+        var costs = rate.RateDetails.Select(line => {
+            var projection = commercial.For(line);
+            var item = currencies.SingleOrDefault(x => x.Id == line.CurrencyId);
+            var iso = item?.Value?.Trim().ToUpperInvariant();
+            if (iso is not { Length: 3 } || !iso.All(c => c is >= 'A' and <= 'Z') ||
+                !(string.Equals(line.CurrencyCode, iso, StringComparison.OrdinalIgnoreCase) ||
+                  string.Equals(line.CurrencyCode, item?.Code, StringComparison.OrdinalIgnoreCase)))
+                iso = null;
+            return new { lineId = line.Id, currencyCode = line.CurrencyCode,
+                currencyIso = iso, currencyCatalogCode = iso is null ? null : item?.Code,
+                chargeBasis = line.ChargeBasis.ToString(), costDetailType = line.CostDetailType.ToString(),
+                quantity = projection.Quantity, unitCost = projection.UnitCost,
+                costAmount = projection.CostSubtotal };
+        }).ToArray();
+        // Send the persisted operational snapshot as well as exact cost totals.
+        // The Operations reference must never contain sales data from a newer QUO.
+        var snapshot = JsonSerializer.SerializeToNode(AcceptedQuoteSnapshot.Build(rate, review.QuoteId!.Value, null))!.AsObject();
+        if (snapshot["costLines"] is JsonArray lines)
+            foreach (var line in lines.OfType<JsonObject>())
+                foreach (var key in new[] { "unitSale", "commercialUnitSale", "commercialSaleSubtotal",
+                    "commercialTaxAmount", "commercialSaleTotal", "destinationTaxRate", "applyDestinationTax" })
+                    line.Remove(key);
+        var savedSnapshotJson = snapshot.ToJsonString();
+        await integrationEvents.WriteAsync("pricing.operations-review.revision-saved.v1",
+            "pricing.operations-review.revision-saved.v1",
+            new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId,
+                review.CompanyId, review.ServiceId, review.QuoteId, review.AcceptedOptionId,
+                status = review.Status, review.DecidedBy, review.DecidedAtUtc, review.DecisionReason,
+                review.Version, savedRevision = rate.RevisionNumber, costs, savedSnapshotJson },
+            correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
+            cancellationToken: ct);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
+        return Results.Ok(new { review.Id, review.CaseId, review.Status, duplicate = false });
     }
 
     private static bool CanUpdateRate(ClaimsPrincipal principal) =>

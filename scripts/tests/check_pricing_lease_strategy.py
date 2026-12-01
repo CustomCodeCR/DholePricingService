@@ -42,8 +42,15 @@ for route, event in (("decision", "pricing.operations-review.resolved.v1"),
                      ("revision-saved", "pricing.operations-review.revision-saved.v1")):
     marker = 'api.MapPost("/{reviewId:guid}/' + route + '"'
     start = operations.index(marker)
-    end = operations.index("\n        });", start)
-    body = operations[start:end]
+    if route == "revision-saved":
+        assert 'api.MapPost("/{reviewId:guid}/revision-saved", PublishSavedRevisionAsync)' in operations
+        wrapper_start = operations.index("internal static async Task<IResult> PublishSavedRevisionAsync")
+        enqueue_start = operations.index("internal static async Task<IResult> EnqueueSavedRevisionAsync", wrapper_start)
+        assert "return await EnqueueSavedRevisionAsync(" in operations[wrapper_start:enqueue_start]
+        body = operations[wrapper_start:operations.index("private static bool CanUpdateRate", enqueue_start)]
+    else:
+        end = operations.index("\n        });", start)
+        body = operations[start:end]
     assert "BeginTransaction" not in body and "CommitAsync" not in body, route
     assert body.count("await db.SaveChangesAsync(ct)") == 1, route
     assert body.index("await integrationEvents.WriteAsync(") < body.index("await db.SaveChangesAsync(ct)"), route
