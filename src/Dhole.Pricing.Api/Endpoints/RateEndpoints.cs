@@ -1682,9 +1682,12 @@ public static class RateEndpoints
         ICommandDispatcher dispatcher,
         ServiceDbContext db,
         HttpContext httpContext,
+        IIntegrationEventOutboxWriter integrationEvents,
+        IPricingConfigCatalogClient catalog,
         CancellationToken cancellationToken
     )
     {
+        Guid? operationsReviewId = null;
         // Operations amendments use a distinct request identity and a live work lease.
         // Existing ordinary quote editing remains compatible.
         if (httpContext.Request.Headers.TryGetValue("X-Operations-Review-Id", out var reviewHeader))
@@ -1699,6 +1702,7 @@ public static class RateEndpoints
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
             if (request.ExpectedRevisionNumber is null)
                 return Results.BadRequest(new { code = "Pricing.ModificationExpectedRevisionRequired" });
+            operationsReviewId = reviewId;
         }
         // A past validity date is expired even if a background status worker has
         // not yet changed Sent to Expired. Never trust the client-side edit button.
@@ -1968,6 +1972,16 @@ public static class RateEndpoints
         // A successful amendment save is the authoritative completion of Pricing's
         // work item. PDF / email delivery is handled separately by the durable
         // retry worker, so a failed delivery never leaves completed work on /open.
+        if (result.IsSuccess && operationsReviewId is { } savedOperationsReviewId)
+        {
+            // One save action queues the persisted revision on the server, even if
+            // the browser closes before the follow-up callback. The explicit retry
+            // endpoint remains available to recover interrupted or older saves.
+            await OperationsPricingReviewEndpoints.PublishSavedRevisionAsync(savedOperationsReviewId,
+                new OperationsPricingReviewEndpoints.SavedRevisionRequest(rateId, request.ExpectedRevisionNumber!.Value + 1),
+                httpContext, db, integrationEvents, catalog, cancellationToken);
+        }
+
         if (result.IsSuccess && request.ModificationRequestId is { } savedModificationId)
         {
             var savedRevision = await db.RateHeaders.AsNoTracking()
