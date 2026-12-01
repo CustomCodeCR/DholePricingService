@@ -1,3 +1,7 @@
+## [1.35.20] - 2026-12-01
+
+- Remove staging Docker artifact transfers and use cached exact-commit local image builds with revision verification and a pre-deployment build limit. Preserve migration and runtime readiness checks; Pricing retains hosted EF verification and PR image build checks. Measure 300-second SLO including queue.
+
 ## [1.35.19] - 2026-11-30
 
 - PATCH: entrega automática de revisión guardada de Operations y snapshot operativo sin ventas para conciliar cambios de ruta, Incoterm, recolecta y costos. Mantiene endpoint de reintento y control de identidad. CI y staging pendientes.
