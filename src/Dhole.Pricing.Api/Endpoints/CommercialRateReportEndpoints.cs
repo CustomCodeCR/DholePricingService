@@ -236,21 +236,8 @@ public static class CommercialRateReportEndpoints
             query = query.Where(rate => !hiddenMembers.Contains(rate.Id) && !duplicateAlternativeIds.Contains(rate.Id));
         }
 
-        if (!includeAllStatuses)
-            query = query.Where(rate =>
-                rate.Status == RateStatus.Sent ||
-                rate.Status == RateStatus.RequestedByClient ||
-                ((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada) ||
-                rate.Status == RateStatus.RejectedByClient ||
-                rate.Status == RateStatus.Closed);
-
-        if (!includeAllStatuses && status?.Equals("Sent", StringComparison.OrdinalIgnoreCase) == true)
-            query = query.Where(rate => !((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada) && (rate.Status == RateStatus.Sent || rate.Status == RateStatus.RequestedByClient));
-        else if (!includeAllStatuses && status?.Equals("AcceptedByClient", StringComparison.OrdinalIgnoreCase) == true)
-            query = query.Where(rate => ((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada));
-        else if (!includeAllStatuses && status?.Equals("RejectedByClient", StringComparison.OrdinalIgnoreCase) == true)
-            query = query.Where(rate => rate.Status == RateStatus.RejectedByClient || rate.Status == RateStatus.Closed);
-
+        // Resolve historical acceptance before applying commercial status filters.
+        // Workflow state alone is not a reliable indicator of an existing sale.
         var filterByApprovedDate = dateType?.Equals("approved", StringComparison.OrdinalIgnoreCase) == true;
 
         // Filtros por creación cuando se selecciona esa fecha. El modo aprobación se
@@ -343,15 +330,11 @@ public static class CommercialRateReportEndpoints
             .GroupBy(item => item.Id)
             .ToDictionary(group => group.Key, group => group.First().Value!.Trim());
 
-        // Reconciliar el primer evento real de aceptación con la fecha persistida.
-        // Una revisión histórica pudo sobrescribir AcceptedAtUtc; nunca usar
-        // UpdatedAtUtc ni inventar fechas cuando no existe evidencia.
+        // Read historical evidence for all candidate rows, including legacy revisions
+        // that lost both AcceptedAtUtc and PendingReapproval.
+        var candidateIds = data.Select(rate => rate.Id).ToHashSet();
         var legacyDates = new Dictionary<Guid, DateTime>();
-        var acceptanceCandidates = data
-            .Where(rate => rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue)
-            .Select(rate => rate.Id)
-            .ToHashSet();
-        if (acceptanceCandidates.Count > 0)
+        if (candidateIds.Count > 0)
         {
             var events = await db.OutboxMessages.AsNoTracking()
                 .Where(message => message.EventName == "pricing.rate.accepted_by_client")
@@ -359,29 +342,24 @@ public static class CommercialRateReportEndpoints
                 .ToListAsync(ct);
             foreach (var payload in events)
             {
-                try
-                {
-                    using var doc = JsonDocument.Parse(payload);
-                    var root = doc.RootElement;
-                    if (!root.TryGetProperty("rateId", out var rateValue) ||
-                        !Guid.TryParse(rateValue.GetString(), out var rateId) ||
-                        !acceptanceCandidates.Contains(rateId) ||
-                        !root.TryGetProperty("occurredAt", out var timeValue) ||
-                        !timeValue.TryGetDateTime(out var occurredAt))
-                        continue;
-                    var approvedAt = occurredAt.Kind == DateTimeKind.Utc
-                        ? occurredAt : occurredAt.ToUniversalTime();
-                    if (!legacyDates.TryGetValue(rateId, out var previous) || approvedAt < previous)
-                        legacyDates[rateId] = approvedAt;
-                }
-                catch (JsonException)
-                {
-                    // Un evento antiguo inválido no debe impedir consultar el reporte.
-                }
+                if (!CommercialReportSalePolicy.TryReadAcceptance(payload, out var rateId, out var occurredAt)
+                    || !candidateIds.Contains(rateId))
+                    continue;
+                if (!legacyDates.TryGetValue(rateId, out var previous) || occurredAt < previous)
+                    legacyDates[rateId] = occurredAt;
             }
         }
 
-        var result = data.Select(rate => new CommercialQuote(
+        var result = data.Select(rate =>
+        {
+            var acceptedAt = CommercialReportSalePolicy.ResolveDate(
+                rate.AcceptedAtUtc, legacyDates.TryGetValue(rate.Id, out var historicalDate) ? historicalDate : null);
+            var reportStatus = includeAllStatuses
+                ? ExportStatus(rate.Status, rate.PendingReapproval)
+                : CommercialReportSalePolicy.ResolveStatus(rate.Status, rate.PendingReapproval, acceptedAt);
+            if (reportStatus is null)
+                return null;
+            return new CommercialQuote(
             rate.Id,
             rate.RateCode,
             rate.QuoNumber,
@@ -402,17 +380,17 @@ public static class CommercialRateReportEndpoints
             rate.TotalUtilityAmount,
             rate.MarginPercentage,
             rate.CreatedAtUtc,
-            legacyDates.TryGetValue(rate.Id, out var historicalDate) &&
-                (!rate.AcceptedAtUtc.HasValue || historicalDate < rate.AcceptedAtUtc.Value)
-                ? historicalDate : rate.AcceptedAtUtc,
+            acceptedAt,
             rate.ValidFrom,
             rate.ValidTo,
             rate.ClosedAtUtc,
             rate.ClosedReason,
-            includeAllStatuses ? ExportStatus(rate.Status, rate.PendingReapproval) :
-            ((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada) ? "AcceptedByClient" :
-            rate.Status is RateStatus.RejectedByClient or RateStatus.Closed ? "RejectedByClient" : "Sent"
-        )).ToList();
+            reportStatus
+            );
+        }).OfType<CommercialQuote>().ToList();
+
+        if (!includeAllStatuses && !string.IsNullOrWhiteSpace(status))
+            result = result.Where(rate => rate.Status.Equals(status.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
 
         if (includeAllStatuses)
         {
