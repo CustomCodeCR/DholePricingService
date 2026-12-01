@@ -1,3 +1,7 @@
+## [1.35.22] - 2026-12-01
+
+- Selectively backport dedicated production runner, guarded host lease and SLO telemetry. Retain hosted image builds, add bounded download retry, preserve EF/Dynamics/readiness gates. Preserve existing master business baseline.
+
 ## [1.35.17] - 2026-11-30
 
 - PATCH: continuidad de ventas del reporte comercial, aceptación histórica de ambos eventos y protección de fecha persistida; promoción selectiva 1.152.22. Validación staging pendiente.
