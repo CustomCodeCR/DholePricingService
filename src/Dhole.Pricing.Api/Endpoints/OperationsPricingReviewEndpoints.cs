@@ -15,6 +15,9 @@ public static class OperationsPricingReviewEndpoints
 {
     public sealed record DecisionRequest(string Outcome, string Reason, long ExpectedVersion);
     public sealed record SavedRevisionRequest(Guid RateId, int RevisionNumber);
+    public sealed record WorkLeaseRequest(Guid? Token);
+    public sealed record WorkStatusRequest(Guid Token, string WorkStatus);
+    private static readonly TimeSpan WorkLeaseDuration = TimeSpan.FromMinutes(2);
 
     public static IEndpointRouteBuilder MapOperationsPricingReviewEndpoints(
         this IEndpointRouteBuilder app)
@@ -51,12 +54,86 @@ public static class OperationsPricingReviewEndpoints
                         .Select(r => new { r.ClientName, r.ExecutiveName, r.PolName, r.PoeName, r.PodName,
                             r.IncotermName, r.IncotermCode, r.ContainerTypeName, r.ContainerQuantity, r.ShipmentMode }).FirstOrDefault(),
                     x.Reason, x.EvidenceJson, x.RequestedBy, x.Status, x.RequestedAtUtc, x.DecidedAtUtc,
-                    x.DecisionReason, x.Version
+                    x.DecisionReason, x.Version,
+                    x.LockedByUserId, x.LockedByName, x.LockExpiresAtUtc, x.WorkStatus, x.WorkVersion,
+                    priority = x.Reason.StartsWith("Recotización integral requerida:") ? "Red" : "Yellow",
+                    dueAtUtc = x.RequestedAtUtc.AddHours(x.Reason.StartsWith("Recotización integral requerida:") ? 24 : 48)
                 })
                 .ToArrayAsync(ct);
             return Results.Ok(new {
                 page = offset + 1, pageSize = limit, total, items
             });
+        });
+
+        api.MapPost("/{reviewId:guid}/claim", async (Guid reviewId, WorkLeaseRequest input,
+            HttpContext http, ServiceDbContext db, CancellationToken ct) =>
+        {
+            if (!CanUpdateRate(http.User)) return Results.Forbid();
+            var actor = UserId(http.User);
+            if (actor == Guid.Empty) return Results.Forbid();
+            var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
+            if (review is null) return Results.NotFound();
+            var now = DateTimeOffset.UtcNow;
+            if (!review.CanClaim(actor, input.Token, now))
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_CLAIMED", ownerName = review.LockedByName });
+            var name = (http.User.FindFirst(ClaimTypes.Name)?.Value ?? http.User.FindFirst("name")?.Value ??
+                http.User.FindFirst("preferred_username")?.Value ?? http.User.Identity?.Name ?? "Usuario de Pricing").Trim();
+            review.LockedByUserId = actor;
+            review.LockedByName = name[..Math.Min(name.Length, 200)];
+            review.LockToken = Guid.NewGuid();
+            review.LockExpiresAtUtc = now.Add(WorkLeaseDuration);
+            review.WorkStatus ??= "Working";
+            review.WorkVersion++;
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
+            return Results.Ok(new { token = review.LockToken, ownerName = review.LockedByName,
+                expiresAtUtc = review.LockExpiresAtUtc, review.WorkStatus, review.Version, review.WorkVersion });
+        });
+
+        api.MapPost("/{reviewId:guid}/heartbeat", async (Guid reviewId, WorkLeaseRequest input,
+            HttpContext http, ServiceDbContext db, CancellationToken ct) =>
+        {
+            if (!CanUpdateRate(http.User) || UserId(http.User) == Guid.Empty || !input.Token.HasValue) return Results.Forbid();
+            var actor = UserId(http.User);
+            var now = DateTimeOffset.UtcNow;
+            var expiry = now.Add(WorkLeaseDuration);
+            // Renew only a currently owned active lease; never silently claim it again.
+            var count = await db.OperationsReviewRequests.Where(x => x.Id == reviewId &&
+                (x.Status == "PENDING_REVIEW" || x.Status == "REVISION_REQUIRED") &&
+                x.LockedByUserId == actor && x.LockToken == input.Token && x.LockExpiresAtUtc > now)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.LockExpiresAtUtc, expiry), ct);
+            return count == 1 ? Results.Ok(new { expiresAtUtc = expiry }) :
+                Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
+        });
+
+        api.MapPost("/{reviewId:guid}/release", async (Guid reviewId, WorkLeaseRequest input,
+            HttpContext http, ServiceDbContext db, CancellationToken ct) =>
+        {
+            if (!CanUpdateRate(http.User) || UserId(http.User) == Guid.Empty || !input.Token.HasValue) return Results.Forbid();
+            var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
+            if (review is null) return Results.NotFound();
+            if (review.LockedByUserId != UserId(http.User) || review.LockToken != input.Token) return Results.NoContent();
+            review.ClearLease();
+            review.WorkVersion++;
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
+            return Results.NoContent();
+        });
+
+        api.MapPatch("/{reviewId:guid}/work-status", async (Guid reviewId, WorkStatusRequest input,
+            HttpContext http, ServiceDbContext db, CancellationToken ct) =>
+        {
+            if (!CanUpdateRate(http.User)) return Results.Forbid();
+            if (input.WorkStatus is not ("Working" or "RequestedFromProvider")) return Results.BadRequest();
+            var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
+            if (review is null) return Results.NotFound();
+            if (!review.OwnsLease(UserId(http.User), input.Token, DateTimeOffset.UtcNow))
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
+            review.WorkStatus = input.WorkStatus;
+            review.WorkVersion++;
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
+            return Results.Ok(new { review.WorkStatus, review.Version, review.WorkVersion });
         });
 
         api.MapPost("/{reviewId:guid}/decision", async (
@@ -87,6 +164,7 @@ public static class OperationsPricingReviewEndpoints
             if (review.Status is "NO_PRICE_CHANGE_REQUIRED" or "RESOLVED_MODIFIED" or "REJECTED")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED" });
             review.Status = decision;
+            if (!review.IsOpen) { review.ClearLease(); review.WorkStatus = null; review.WorkVersion++; }
             review.DecisionReason = input.Reason.Trim();
             review.DecidedAtUtc = DateTimeOffset.UtcNow;
             review.DecidedBy = userId;
@@ -137,6 +215,11 @@ public static class OperationsPricingReviewEndpoints
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
             if (review.Status == "RESOLVED_MODIFIED")
                 return Results.Ok(new { review.Id, review.CaseId, review.Status, duplicate = true });
+            if (review.LockExpiresAtUtc > DateTimeOffset.UtcNow &&
+                (review.LockedByUserId != actor ||
+                 !Guid.TryParse(http.Request.Headers["X-Rate-Request-Lease"].ToString(), out var token) ||
+                 review.LockToken != token))
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
             var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateDetails)
                 .SingleOrDefaultAsync(x => x.Id == input.RateId && !x.IsDeleted, ct);
             var previous = await db.Set<RateRevision>().AsNoTracking().SingleOrDefaultAsync(x =>
