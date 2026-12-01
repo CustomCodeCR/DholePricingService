@@ -1,0 +1,37 @@
+name: Commercial acceptance PostgreSQL continuity
+on:
+  pull_request:
+    branches: [develop, master]
+permissions:
+  contents: read
+jobs:
+  acceptance-continuity:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: isolated-test-only
+          POSTGRES_DB: continuity_test
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Exercise actual migration against isolated PostgreSQL 16
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          from textwrap import dedent
+          p = Path('src/Dhole.Pricing.Persistence/Migrations/20261201000100_PreserveCommercialAcceptanceHistory.cs')
+          sql = dedent(p.read_text().split('migrationBuilder.Sql("""', 1)[1].split('""");', 1)[0])
+          Path('/tmp/acceptance-continuity.sql').write_text(sql)
+          PY
+          cat tests/sql/commercial-acceptance-before.sql /tmp/acceptance-continuity.sql tests/sql/commercial-acceptance-after.sql |
+            docker exec -i "$POSTGRES_CONTAINER" psql -v ON_ERROR_STOP=1 -U postgres -d continuity_test
