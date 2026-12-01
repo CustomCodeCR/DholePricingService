@@ -61,6 +61,10 @@ public sealed class OperationsReviewRequestIdentityTests
         Assert.IsFalse(review.CanClaim(actor, null, now));
         Assert.IsTrue(review.CanClaim(actor, token, now));
         Assert.IsTrue(review.OwnsLease(actor, token, now));
+        var commercialVersion = review.Version;
+        review.WorkStatus = "RequestedFromProvider";
+        review.WorkVersion++;
+        Assert.AreEqual(commercialVersion, review.Version);
         Assert.IsFalse(review.OwnsLease(other, token, now));
         Assert.IsTrue(review.CanClaim(other, null, now.AddMinutes(3)));
         Assert.IsFalse(review.OwnsLease(actor, token, now.AddMinutes(3)));

@@ -2178,6 +2178,13 @@ namespace Dhole.Pricing.Persistence.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("work_status");
 
+                    b.Property<long>("WorkVersion")
+                        .ValueGeneratedOnAdd()
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasDefaultValue(0L)
+                        .HasColumnName("work_version");
+
                     b.HasKey("Id")
                         .HasName("p_k_operations_review_requests");
 

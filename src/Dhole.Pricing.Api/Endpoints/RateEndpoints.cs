@@ -1685,6 +1685,21 @@ public static class RateEndpoints
         CancellationToken cancellationToken
     )
     {
+        // Operations amendments use a distinct request identity and a live work lease.
+        // Existing ordinary quote editing remains compatible.
+        if (httpContext.Request.Headers.TryGetValue("X-Operations-Review-Id", out var reviewHeader))
+        {
+            if (!Guid.TryParse(reviewHeader.ToString(), out var reviewId) ||
+                !Guid.TryParse(httpContext.Request.Headers["X-Rate-Request-Lease"].ToString(), out var leaseToken))
+                return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
+            var review = await db.OperationsReviewRequests.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Id == reviewId, cancellationToken);
+            if (review is null || review.AcceptedOptionId != rateId || review.ServiceCode != "QUOTE_DISCREPANCY" ||
+                !review.OwnsLease(httpContext.GetCurrentUserId() ?? Guid.Empty, leaseToken, DateTimeOffset.UtcNow))
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
+            if (request.ExpectedRevisionNumber is null)
+                return Results.BadRequest(new { code = "Pricing.ModificationExpectedRevisionRequired" });
+        }
         // A past validity date is expired even if a background status worker has
         // not yet changed Sent to Expired. Never trust the client-side edit button.
         var currentRate = await db.RateHeaders.AsNoTracking()

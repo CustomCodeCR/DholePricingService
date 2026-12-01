@@ -55,7 +55,7 @@ public static class OperationsPricingReviewEndpoints
                             r.IncotermName, r.IncotermCode, r.ContainerTypeName, r.ContainerQuantity, r.ShipmentMode }).FirstOrDefault(),
                     x.Reason, x.EvidenceJson, x.RequestedBy, x.Status, x.RequestedAtUtc, x.DecidedAtUtc,
                     x.DecisionReason, x.Version,
-                    x.LockedByUserId, x.LockedByName, x.LockExpiresAtUtc, x.WorkStatus,
+                    x.LockedByUserId, x.LockedByName, x.LockExpiresAtUtc, x.WorkStatus, x.WorkVersion,
                     priority = x.Reason.StartsWith("Recotización integral requerida:") ? "Red" : "Yellow",
                     dueAtUtc = x.RequestedAtUtc.AddHours(x.Reason.StartsWith("Recotización integral requerida:") ? 24 : 48)
                 })
@@ -83,11 +83,11 @@ public static class OperationsPricingReviewEndpoints
             review.LockToken = Guid.NewGuid();
             review.LockExpiresAtUtc = now.Add(WorkLeaseDuration);
             review.WorkStatus ??= "Working";
-            review.Version++;
+            review.WorkVersion++;
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
             return Results.Ok(new { token = review.LockToken, ownerName = review.LockedByName,
-                expiresAtUtc = review.LockExpiresAtUtc, review.WorkStatus, review.Version });
+                expiresAtUtc = review.LockExpiresAtUtc, review.WorkStatus, review.Version, review.WorkVersion });
         });
 
         api.MapPost("/{reviewId:guid}/heartbeat", async (Guid reviewId, WorkLeaseRequest input,
@@ -114,7 +114,7 @@ public static class OperationsPricingReviewEndpoints
             if (review is null) return Results.NotFound();
             if (review.LockedByUserId != UserId(http.User) || review.LockToken != input.Token) return Results.NoContent();
             review.ClearLease();
-            review.Version++;
+            review.WorkVersion++;
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
             return Results.NoContent();
@@ -130,10 +130,10 @@ public static class OperationsPricingReviewEndpoints
             if (!review.OwnsLease(UserId(http.User), input.Token, DateTimeOffset.UtcNow))
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
             review.WorkStatus = input.WorkStatus;
-            review.Version++;
+            review.WorkVersion++;
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
-            return Results.Ok(new { review.WorkStatus, review.Version });
+            return Results.Ok(new { review.WorkStatus, review.Version, review.WorkVersion });
         });
 
         api.MapPost("/{reviewId:guid}/decision", async (
@@ -164,7 +164,7 @@ public static class OperationsPricingReviewEndpoints
             if (review.Status is "NO_PRICE_CHANGE_REQUIRED" or "RESOLVED_MODIFIED" or "REJECTED")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED" });
             review.Status = decision;
-            if (!review.IsOpen) { review.ClearLease(); review.WorkStatus = null; }
+            if (!review.IsOpen) { review.ClearLease(); review.WorkStatus = null; review.WorkVersion++; }
             review.DecisionReason = input.Reason.Trim();
             review.DecidedAtUtc = DateTimeOffset.UtcNow;
             review.DecidedBy = userId;

@@ -25,6 +25,12 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
         if (review is null) throw new InvalidOperationException("Operations reconciliation identity mismatch.");
         if (review.Version != result.Version || review.Status != "REVISION_REQUIRED") return;
         review.Status = result.Matched ? "RESOLVED_MODIFIED" : "REVISION_REQUIRED";
+        if (result.Matched)
+        {
+            review.ClearLease();
+            review.WorkStatus = null;
+            review.WorkVersion++;
+        }
         review.DecisionReason = result.Reason;
         review.DecidedAtUtc = DateTimeOffset.UtcNow;
         review.Version++;

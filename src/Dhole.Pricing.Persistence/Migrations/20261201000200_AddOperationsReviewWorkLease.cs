@@ -14,7 +14,8 @@ public sealed class AddOperationsReviewWorkLease : Migration
             ADD COLUMN IF NOT EXISTS locked_by_name varchar(200) NULL,
             ADD COLUMN IF NOT EXISTS lock_token uuid NULL,
             ADD COLUMN IF NOT EXISTS lock_expires_at_utc timestamptz NULL,
-            ADD COLUMN IF NOT EXISTS work_status varchar(32) NULL;
+            ADD COLUMN IF NOT EXISTS work_status varchar(32) NULL,
+            ADD COLUMN IF NOT EXISTS work_version bigint NOT NULL DEFAULT 0;
         """);
     protected override void Down(MigrationBuilder migrationBuilder) { }
 }

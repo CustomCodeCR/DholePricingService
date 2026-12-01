@@ -24,6 +24,7 @@ public sealed class PricingOperationsReviewRequest
     public DateTimeOffset? DecidedAtUtc { get; set; }
     public string? DecisionReason { get; set; }
     public long Version { get; set; } = 1;
+    public long WorkVersion { get; set; }
     public Guid? LockedByUserId { get; set; }
     public string? LockedByName { get; set; }
     public Guid? LockToken { get; set; }
