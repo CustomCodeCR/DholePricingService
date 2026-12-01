@@ -78,6 +78,7 @@ public sealed class ServiceDbContext(
         // as changes to the quotation. Historical payloads are never rewritten.
         await SynchronizeLinkedRequestIdentitiesAsync(cancellationToken);
         AddRealtimeRateInvalidations();
+        AddAnalyticsChanges();
         AddDomainEventsToOutbox();
         return await base.SaveChangesAsync(cancellationToken);
     }
@@ -86,6 +87,7 @@ public sealed class ServiceDbContext(
     {
         SynchronizeLinkedRequestIdentities();
         AddRealtimeRateInvalidations();
+        AddAnalyticsChanges();
         AddDomainEventsToOutbox();
         return base.SaveChanges();
     }
@@ -181,6 +183,27 @@ public sealed class ServiceDbContext(
         if (ChangeTracker.Entries<Cost>().Any(x =>
                 x.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
             AddCollectionInvalidation("cost-list");
+    }
+
+    // The signal is persisted in the same transaction as the owner record.
+    // No company or aggregate version is inferred. Reconciliation is required.
+    private void AddAnalyticsChanges()
+    {
+        if (!PricingAnalyticsChange.IsEnabled(realtimeConfiguration)) return;
+        ChangeTracker.DetectChanges();
+        var changes = ChangeTracker.Entries<RateHeader>()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+            .Select(e => (Kind: "rate", Id: e.Entity.Id,
+                Action: e.State == EntityState.Deleted || e.Entity.IsDeleted ? "deleted" :
+                    e.State == EntityState.Added ? "created" : "updated"))
+            .Concat(ChangeTracker.Entries<Cost>()
+                .Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted)
+                .Select(e => (Kind: "cost", Id: e.Entity.Id,
+                    Action: e.State == EntityState.Deleted || e.Entity.IsDeleted ? "deleted" :
+                        e.State == EntityState.Added ? "created" : "updated")))
+            .ToArray();
+        foreach (var change in changes)
+            OutboxMessages.Add(PricingAnalyticsChange.Create(change.Kind, change.Id, change.Action, DateTimeOffset.UtcNow));
     }
 
     private void AddCollectionInvalidation(string kind)

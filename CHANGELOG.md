@@ -1,3 +1,7 @@
+## [1.36.0] - 2026-12-01
+
+- Add disabled-by-default transactional analytics dirty-record events for tracked Pricing rates and costs, isolated Redis ingestion routing and contract tests. No amounts, tenant inference or business-version claims. Financial snapshot, alternative reconciliation, consumer, authorization, full write-path coverage, CI and staging remain pending.
+
 ## [1.35.21] - 2026-12-01
 
 - Route staging/production jobs to dedicated runner pools, coordinate shared host deployment leases and remove per-deploy image pruning. Preserve health checks, migrations and runtime contracts.
