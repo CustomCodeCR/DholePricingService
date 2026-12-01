@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "1.35.17",
-  "ecosystemVersion": "1.152.22",
-  "releaseId": "DH-20261130-COMMERCIAL-REPORT-SALE-CONTINUITY",
-  "releaseStatus": "master-candidate-staging-pending",
-  "businessReleaseId": "DH-20261130-COMMERCIAL-REPORT-SALE-CONTINUITY"
+  "version": "1.35.22",
+  "ecosystemVersion": "1.162.5",
+  "releaseId": "DH-20261201-DEPLOY-OPTIMIZATION-MASTER",
+  "releaseStatus": "master-candidate-ci-staging-pending",
+  "businessReleaseId": "DH-20261201-DEPLOY-OPTIMIZATION-MASTER"
 }
