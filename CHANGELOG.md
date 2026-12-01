@@ -1,3 +1,7 @@
+## [1.35.20] - 2026-12-01
+
+- Preserve hosted Pricing EF verification and immutable image builds; bound artifact downloads to two one-minute attempts, clean incomplete transfers, verify checksum and fail before container changes if transfer fails. Record 300-second SLO including queue.
+
 ## [1.35.19] - 2026-11-30
 
 - PATCH: entrega automática de revisión guardada de Operations y snapshot operativo sin ventas para conciliar cambios de ruta, Incoterm, recolecta y costos. Mantiene endpoint de reintento y control de identidad. CI y staging pendientes.
