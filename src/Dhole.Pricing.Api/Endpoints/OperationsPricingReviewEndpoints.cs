@@ -227,6 +227,17 @@ public static class OperationsPricingReviewEndpoints
              !Guid.TryParse(http.Request.Headers["X-Rate-Request-Lease"].ToString(), out var token) ||
              review.LockToken != token))
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
+        return await EnqueueSavedRevisionAsync(review, input, actor, db, integrationEvents, catalog, ct);
+    }
+
+    internal static async Task<IResult> EnqueueSavedRevisionAsync(
+        PricingOperationsReviewRequest review, SavedRevisionRequest input, Guid actor, ServiceDbContext db,
+        IIntegrationEventOutboxWriter integrationEvents, IPricingConfigCatalogClient catalog, CancellationToken ct,
+        bool legacyRecovery = false)
+    {
+        if (!review.IsOpen || review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
+            review.QuoteId is null || actor == Guid.Empty)
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
         var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateDetails)
             .Include(x => x.RateContainers).Include(x => x.RateServices).AsSplitQuery()
             .SingleOrDefaultAsync(x => x.Id == input.RateId && !x.IsDeleted, ct);
@@ -239,12 +250,12 @@ public static class OperationsPricingReviewEndpoints
             return Results.Conflict(new { code = "PRICING_OPERATIONS_SAVED_REVISION_NOT_VERIFIED" });
 
         var marker = $"Revisión {input.RevisionNumber} guardada; conciliación operativa pendiente.";
-        if (review.Status != "REVISION_REQUIRED" || review.DecisionReason != marker)
+        if (legacyRecovery || review.Status != "REVISION_REQUIRED" || review.DecisionReason != marker)
         {
             review.Status = "REVISION_REQUIRED";
             review.DecisionReason = marker;
             review.DecidedAtUtc = DateTimeOffset.UtcNow;
-            review.DecidedBy = actor;
+            review.DecidedBy = previous.CreatedBy;
             review.Version++;
         }
         // Catalog ID is authoritative; do not infer currency from the amount or name.

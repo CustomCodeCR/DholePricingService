@@ -1977,9 +1977,19 @@ public static class RateEndpoints
             // One save action queues the persisted revision on the server, even if
             // the browser closes before the follow-up callback. The explicit retry
             // endpoint remains available to recover interrupted or older saves.
-            await OperationsPricingReviewEndpoints.PublishSavedRevisionAsync(savedOperationsReviewId,
-                new OperationsPricingReviewEndpoints.SavedRevisionRequest(rateId, request.ExpectedRevisionNumber!.Value + 1),
-                httpContext, db, integrationEvents, catalog, cancellationToken);
+            try
+            {
+                await OperationsPricingReviewEndpoints.PublishSavedRevisionAsync(savedOperationsReviewId,
+                    new OperationsPricingReviewEndpoints.SavedRevisionRequest(rateId, request.ExpectedRevisionNumber!.Value + 1),
+                    httpContext, db, integrationEvents, catalog, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // The quotation is already persisted; a delivery failure must not
+                // cause the caller to create another revision. The callback can retry.
+                httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("OperationsRevisionDelivery")
+                    .LogWarning(exception, "Saved QUO {RateId}; Operations handoff needs retry.", rateId);
+            }
         }
 
         if (result.IsSuccess && request.ModificationRequestId is { } savedModificationId)
