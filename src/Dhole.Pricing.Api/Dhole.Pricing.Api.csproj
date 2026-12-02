@@ -25,4 +25,8 @@
     <ProjectReference Include="..\Dhole.Pricing.Contracts\Dhole.Pricing.Contracts.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="Dhole.Pricing.IntegrationTests" />
+  </ItemGroup>
+
 </Project>
