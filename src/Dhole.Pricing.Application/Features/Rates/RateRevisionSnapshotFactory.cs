@@ -31,7 +31,7 @@ internal static class RateRevisionSnapshotFactory
             rate.ContainerQuantity, rate.ShipmentMode, rate.OperationType, rate.CargoValue, rate.StorageDays, rate.TotalPackages, rate.TotalPallets,
             rate.TotalWeightKg, rate.TotalVolumeCbm, rate.KgPerCbm, rate.ChargeableQuantity, rate.CargoLinesJson,
             rate.FinalBackupStorageIds,
-            rate.Includes, rate.SubjectTo, rate.Excludes, rate.TransitTime, rate.RateType, rate.UseAllInPresentation,
+            rate.Includes, rate.SubjectTo, rate.Excludes, rate.TransitTime, rate.RateType, UseAllInPresentation = rate.IsAllInPresentationEffective(),
             rate.PendingReapproval, rate.ReapprovalReason, rate.SellerReceivedAtUtc, rate.SellerReceivedBy,
             rate.ClosedReason, rate.ClosedAtUtc, rate.ClosedBy,
             TotalCostAmount = ResolveHeaderAmount(rate, totals.CostUsd, totals.CostCrc),
