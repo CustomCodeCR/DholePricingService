@@ -150,8 +150,6 @@ internal static class RateModificationWizardSnapshot
                 ? (rate.RateContainers.Sum(x => x.UnitWeightsKg.Sum()) is > 0m and var equipmentWeight
                     ? equipmentWeight : rate.TotalWeightKg > 0m ? rate.TotalWeightKg : CargoDecimal(cargo, "weightKg"))
                 : CargoDecimal(cargo, "weightKg") is > 0m ? CargoDecimal(cargo, "weightKg") : rate.TotalWeightKg,
-            ["fclContainers"] = mode == "Fcl" ? rate.RateContainers.Select(x => new { containerTypeId = x.ContainerTypeId, quantity = x.Quantity, unitWeightsKg = x.UnitWeightsKg }).ToArray() : null,
-            ["landContainers"] = mode == "Ftl" ? rate.RateContainers.Select(x => new { containerTypeId = x.ContainerTypeId, quantity = x.Quantity, unitWeightsKg = x.UnitWeightsKg }).ToArray() : null,
             ["cargoPackages"] = CargoDecimal(cargo, "packages") is > 0m
                 ? CargoDecimal(cargo, "packages") : rate.TotalPackages,
             ["cargoPallets"] = CargoDecimal(cargo, "pallets") is > 0m
