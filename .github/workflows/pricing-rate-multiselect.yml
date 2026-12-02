@@ -9,6 +9,11 @@ on:
       - 'src/Dhole.Pricing.Application/Abstractions/Repositories/IRateHeaderRepository.cs'
       - 'src/Dhole.Pricing.Application/Abstractions/Repositories/RateMultiSelectFilters.cs'
       - 'src/Dhole.Pricing.Persistence/Repositories/RateHeaderRepository.cs'
+      - 'src/Dhole.Pricing.Domain/Rates/PanamaCostaRicaAllInPolicy.cs'
+      - 'src/Dhole.Pricing.Domain/Rates/Entities/RateHeader.cs'
+      - 'src/Dhole.Pricing.Application/Features/Rates/RateRevisionSnapshotFactory.cs'
+      - 'tests/Dhole.Pricing.UnitTests/PanamaCostaRicaAllInPolicyTests.cs'
+      - 'tests/Dhole.Pricing.UnitTests/RateCommercialQuoteSnapshotTests.cs'
       - '.github/workflows/pricing-rate-multiselect.yml'
 
 permissions:
@@ -30,4 +35,4 @@ jobs:
       - name: Build Pricing API
         run: dotnet build src/Dhole.Pricing.Api/Dhole.Pricing.Api.csproj --configuration Release
       - name: Regression tests for grouped quote identities and legacy PDF commercial terms
-        run: dotnet test tests/Dhole.Pricing.UnitTests/Dhole.Pricing.UnitTests.csproj --configuration Release --filter "FullyQualifiedName~QuoteAlternativeNumberingTests|FullyQualifiedName~RateReportCommercialTermsLegacyNewlinesTests"
+        run: dotnet test tests/Dhole.Pricing.UnitTests/Dhole.Pricing.UnitTests.csproj --configuration Release --filter "FullyQualifiedName~QuoteAlternativeNumberingTests|FullyQualifiedName~RateReportCommercialTermsLegacyNewlinesTests|FullyQualifiedName~PanamaCostaRicaAllInPolicyTests|FullyQualifiedName~RateCommercialQuoteSnapshotTests"
