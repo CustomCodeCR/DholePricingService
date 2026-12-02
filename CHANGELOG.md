@@ -1,3 +1,8 @@
+## [1.35.23] - 2026-12-02 · DH-20261202-PRICING-DIRECT-SELLER-PROJECTION
+
+- PATCH: separar ALL IN de la ruta real vía Panamá y proyectar campos comerciales autorizados de la revisión publicada del vendedor.
+- Promoción selectiva del candidato 1.172.2; validación CI y staging requerida.
+
 ## [1.35.22] - 2026-12-01
 
 - Selectively backport dedicated production runner, guarded host lease and SLO telemetry. Retain hosted image builds, add bounded download retry, preserve EF/Dynamics/readiness gates. Preserve existing master business baseline.
