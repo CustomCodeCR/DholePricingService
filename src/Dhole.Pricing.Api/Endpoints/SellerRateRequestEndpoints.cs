@@ -428,7 +428,7 @@ public static class SellerRateRequestEndpoints
             }
 
             var saved = JsonNode.Parse(previousPayload) as JsonObject;
-            if (saved?["modification"] is not JsonObject modification)
+            if (saved is null || saved["modification"] is not JsonObject modification)
                 return Results.Conflict(new { message = "No se pudo recuperar la revisión original de la solicitud." });
             var comparison = RateModificationWizardSnapshot.Compare(rate, request.Payload, originalSellerContext);
             if (modification["expiryRenewal"]?.GetValue<bool>() == true)
@@ -444,9 +444,15 @@ public static class SellerRateRequestEndpoints
             modification["changes"] = JsonSerializer.SerializeToNode(comparison.Select(change => new {
                 field = change.Field, action = change.Action, original = change.Original, requested = change.Requested
             }).ToArray());
+            // A repeated PUT with identical content must not publish another alert.
+            if (priority == entity.Priority && JsonNode.DeepEquals(saved, JsonNode.Parse(previousPayload)))
+                return Results.Ok(entity.Id);
             payloadJson = saved.ToJsonString();
         }
 
+        // The edit and its durable realtime notification must commit together.
+        await using var transaction = isModification
+            ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         entity.UpdateSubmission(
             priority,
             request.ClientName,
@@ -519,6 +525,7 @@ public static class SellerRateRequestEndpoints
                 entity, recipientProvider, outbox, cancellationToken, updated: isModification);
             await db.SaveChangesAsync(cancellationToken);
         }
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return Results.Ok(entity.Id);
     }
 
