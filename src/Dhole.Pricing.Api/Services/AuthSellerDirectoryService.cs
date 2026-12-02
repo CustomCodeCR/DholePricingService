@@ -13,6 +13,15 @@ public sealed class AuthSellerDirectoryService(
     IHttpClientFactory httpClientFactory,
     IConfiguration configuration)
 {
+    public Task<IReadOnlyList<SellerDirectoryUser>> GetPricingRecipientsByScopeAsync(
+        string requiredScope, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(requiredScope);
+        return GetUsersAsync(
+            "/api/internal/auth/pricing-notification-recipients?requiredScope="
+                + Uri.EscapeDataString(requiredScope), cancellationToken);
+    }
+
     public Task<IReadOnlyList<SellerDirectoryUser>> GetSellersAsync(
         CancellationToken cancellationToken)
     {
