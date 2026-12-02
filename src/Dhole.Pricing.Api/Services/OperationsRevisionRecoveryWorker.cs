@@ -2,6 +2,7 @@ using Dhole.Pricing.Api.Endpoints;
 using Dhole.Pricing.Application.Abstractions.Messaging;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Persistence.DbContexts;
+using Dhole.Pricing.Domain.Rates.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Dhole.Pricing.Api.Services;
@@ -36,9 +37,13 @@ public sealed class OperationsRevisionRecoveryWorker(
             join rate in db.RateHeaders.AsNoTracking() on review.AcceptedOptionId equals (Guid?)rate.Id
             where review.Status == "REVISION_REQUIRED" && review.ServiceCode == "QUOTE_DISCREPANCY" &&
                 review.DecidedBy.HasValue && review.DecisionReason != null &&
-                (review.DecisionReason.StartsWith("Revisión ") || review.DecisionReason.StartsWith("La revisión fue guardada")) &&
+                (review.DecisionReason.StartsWith("Revisión ") && (
+                    (review.PreparedRevisionNumber == rate.RevisionNumber && rate.Status == RateStatus.AcceptedByClient && !rate.PendingReapproval &&
+                        (review.DecisionReason.EndsWith("pendiente de envío y reaprobación.") || review.DecisionReason.EndsWith("reaprobada; conciliación operativa pendiente."))) ||
+                    (review.PreparedRevisionNumber == null && rate.PendingReapproval && rate.ReapprovalReason == "Solicitado por operativo" &&
+                        review.DecisionReason.EndsWith("guardada; conciliación operativa pendiente.")))) &&
                 (review.LockExpiresAtUtc == null || review.LockExpiresAtUtc <= now) &&
-                !rate.IsDeleted && rate.RevisionNumber >= 2 && rate.ReapprovalReason == "Solicitado por operativo"
+                !rate.IsDeleted && rate.RevisionNumber >= 2
             orderby review.RequestedAtUtc
             select new { review.Id, RateId = rate.Id, Revision = rate.RevisionNumber, Actor = review.DecidedBy!.Value })
             .Take(100).ToListAsync(ct);
@@ -46,14 +51,10 @@ public sealed class OperationsRevisionRecoveryWorker(
         {
             try
             {
-                var reviewId = candidate.Id.ToString("D");
                 // Separate scopes isolate a concurrency conflict from later candidates.
                 await using var attempt = scopeFactory.CreateAsyncScope();
                 var services = attempt.ServiceProvider;
                 var context = services.GetRequiredService<ServiceDbContext>();
-                if (await context.OutboxMessages.AsNoTracking().AnyAsync(x =>
-                    x.EventName == "pricing.operations-review.revision-saved.v1" &&
-                    x.PayloadJson.Contains(reviewId) && x.PayloadJson.Contains("savedSnapshotJson"), ct)) continue;
                 var review = await context.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == candidate.Id, ct);
                 if (review is null || review.Status != "REVISION_REQUIRED" ||
                     review.DecidedBy != candidate.Actor || review.LockExpiresAtUtc > DateTimeOffset.UtcNow) continue;

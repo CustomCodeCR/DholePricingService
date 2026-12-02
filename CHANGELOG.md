@@ -1,3 +1,7 @@
+## [1.35.30] - 2026-12-02 · DH-20261202-OPERATIONS-MODIFICATION-REAPPROVAL
+
+- PATCH candidate: persist exact prepared Operations quote revision; require normal commercial send and client acceptance before reconciliation. Reject stale/unsent approval, clear preparation on amended evidence, recover accepted revisions through durable Outbox. CI and authenticated staging pending.
+
 ## [1.35.29] - 2026-12-02 · DH-20261202-OPERATIONS-REVIEW-AMENDMENT
 
 - PATCH candidate: accept explicitly versioned Operations review amendments in the same work item, ignore older deliveries, revoke outdated leases and publish existing realtime invalidation. Include amendment version in decisions and reject recovery of pre-amendment quote revisions. Coordinated candidate only; CI and staging required.

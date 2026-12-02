@@ -25,6 +25,10 @@ public sealed class PricingOperationsReviewRequest
     public Guid? DecidedBy { get; set; }
     public DateTimeOffset? DecidedAtUtc { get; set; }
     public string? DecisionReason { get; set; }
+    public int? PreparedRevisionNumber { get; set; }
+
+    public static string PreparedMarker(int revision) => $"Revisión {revision} guardada; pendiente de envío y reaprobación.";
+    public static string ApprovedMarker(int revision) => $"Revisión {revision} reaprobada; conciliación operativa pendiente.";
     public long Version { get; set; } = 1;
     public long WorkVersion { get; set; }
     public Guid? LockedByUserId { get; set; }
