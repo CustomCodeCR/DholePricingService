@@ -273,7 +273,10 @@ public static class SellerRateEndpoints
             commercial = commercial with { QuoNumber = groupData[0], GroupQuoteNumber = groupData[0],
                 GroupAlternativeCount = count, RateName = name };
         }
-        var visible = await ToSellerViewAsync(commercial, db, cancellationToken);
+        // Only the authenticated detail endpoint returns the seller's own request context.
+        // Commercial amounts and conditions still come exclusively from the issued revision.
+        var logistics = await GetSellerLogisticsContextAsync(commercial, userId.Value, db, cancellationToken);
+        var visible = await ToSellerViewAsync(commercial, db, cancellationToken, logistics);
         return visible is not null ? Results.Ok(visible) : Results.NotFound();
     }
 
@@ -416,11 +419,11 @@ public static class SellerRateEndpoints
         "Open" or "PendingApproval" or "ApprovedByManagement" or "RejectedByManagement";
 
     private static async Task<object?> ToSellerViewAsync(
-        RateDto rate, ServiceDbContext db, CancellationToken cancellationToken)
+        RateDto rate, ServiceDbContext db, CancellationToken cancellationToken, object? logistics = null)
     {
         var decisionAfterReopen = rate.Status is "AcceptedByClient" or "RejectedByClient";
         if (!IsPricingDraft(rate.Status) && !decisionAfterReopen)
-            return ToSellerView(rate);
+            return ToSellerView(rate, logistics);
 
         // A new draft replaces the live header while its previous published
         // revision is stored in RateRevisions. Never disclose the new draft's
@@ -442,8 +445,8 @@ public static class SellerRateEndpoints
             // simply because the workflow transitioned to Accepted/Rejected.
             return published is not null && published.RevisionNumber < rate.RevisionNumber
                 ? ToHistoricalSellerView(rate, published, false,
-                    decisionStatus: rate.Status, revisionPending: false)
-                : ToSellerView(rate);
+                    decisionStatus: rate.Status, revisionPending: false, logistics: logistics)
+                : ToSellerView(rate, logistics);
         }
 
         if (published is null) return null; // Never reveal a quote never issued.
@@ -458,7 +461,125 @@ public static class SellerRateEndpoints
         var pricingModificationActive = openModificationPayloads
             .Any(RateModificationRequestPayload.IsModification);
 
-        return ToHistoricalSellerView(rate, published, pricingModificationActive);
+        return ToHistoricalSellerView(rate, published, pricingModificationActive, logistics: logistics);
+    }
+
+    internal static JsonElement SellerField(JsonElement json, string name)
+    {
+        if (json.ValueKind == JsonValueKind.Object)
+            foreach (var property in json.EnumerateObject())
+                if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase)) return property.Value;
+        return default;
+    }
+
+    internal static string? SellerText(JsonElement json, string name)
+    {
+        var value = SellerField(json, name);
+        return value.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(value.GetString())
+            ? value.GetString()!.Trim() : null;
+    }
+
+    internal static decimal? SellerNumber(JsonElement json, string name)
+    {
+        var value = SellerField(json, name);
+        if (value.ValueKind == JsonValueKind.Number && value.TryGetDecimal(out var amount)) return amount;
+        if (value.ValueKind == JsonValueKind.String && decimal.TryParse(value.GetString(),
+            System.Globalization.NumberStyles.Number, System.Globalization.CultureInfo.InvariantCulture, out amount)) return amount;
+        return null;
+    }
+
+    internal static JsonElement[] SellerCargoLines(JsonElement value)
+    {
+        if (value.ValueKind == JsonValueKind.String)
+        {
+            try { using var parsed = JsonDocument.Parse(value.GetString() ?? "[]"); return SellerCargoLines(parsed.RootElement); }
+            catch (JsonException) { return []; }
+        }
+        return value.ValueKind == JsonValueKind.Array
+            ? value.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.Object).Select(item => item.Clone()).ToArray()
+            : [];
+    }
+
+    internal static decimal? SellerEquipmentWeight(JsonElement value)
+    {
+        var units = SellerCargoLines(value).SelectMany(item =>
+            SellerField(item, "UnitWeightsKg").ValueKind == JsonValueKind.Array
+                ? SellerField(item, "UnitWeightsKg").EnumerateArray().Select(weight =>
+                    weight.ValueKind == JsonValueKind.Number && weight.TryGetDecimal(out var kg) ? kg : 0m).ToArray()
+                : Array.Empty<decimal>()).Sum();
+        return units > 0m ? units : null;
+    }
+
+    private static string[] SellerStrings(JsonElement value, string? objectField = null) =>
+        value.ValueKind == JsonValueKind.Array
+            ? value.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.String
+                ? item.GetString() : objectField is null ? null : SellerText(item, objectField))
+                .Where(item => !string.IsNullOrWhiteSpace(item)).Select(item => item!).Distinct().ToArray()
+            : [];
+
+    private static async Task<object> GetSellerLogisticsContextAsync(RateDto current, Guid sellerId,
+        ServiceDbContext db, CancellationToken ct)
+    {
+        var requests = await db.RateRequests.AsNoTracking()
+            .Where(request => request.RateId == current.Id && request.SellerUserId == sellerId)
+            .OrderByDescending(request => request.RequestedAtUtc)
+            .Select(request => new { request.Status, request.PayloadJson, request.RequestedAtUtc })
+            .ToListAsync(ct);
+        object? original = null, pending = null;
+        foreach (var request in requests)
+        {
+            var modification = RateModificationRequestPayload.IsModification(request.PayloadJson);
+            if ((modification && (pending is not null || request.Status != RateRequestStatus.Open))
+                || (!modification && original is not null)) continue;
+            try
+            {
+                using var document = JsonDocument.Parse(request.PayloadJson);
+                var root = document.RootElement;
+                var form = SellerField(root, "form");
+                var names = SellerField(root, "requestContext");
+                var context = SellerField(root, "sellerContext");
+                if (form.ValueKind != JsonValueKind.Object) continue;
+                // Never return raw JSON: it can contain internal pricing keys.
+                var projection = new {
+                    request.RequestedAtUtc,
+                    Incoterm = SellerText(names, "incotermName") ?? SellerText(form, "incotermCode")
+                        ?? SellerText(form, "incotermName"),
+                    WeightKg = SellerEquipmentWeight(SellerField(form, "fclContainers"))
+                        ?? SellerEquipmentWeight(SellerField(form, "landContainers")) ?? SellerNumber(form, "cargoWeightKg"),
+                    Packages = SellerNumber(form, "cargoPackages"),
+                    Pallets = SellerNumber(form, "cargoPallets"),
+                    VolumeCbm = SellerNumber(context, "physicalVolumeCbm") ?? SellerNumber(form, "cargoVolumeCbm"),
+                    CargoValue = SellerNumber(form, "cargoValue"),
+                    Description = SellerText(form, "cargoDescription"),
+                    Observations = SellerText(form, "cargoObservations"),
+                    PickupAddress = SellerText(form, "pickupAddress") ?? SellerText(SellerField(form, "inlandPickupLocation"), "address"),
+                    DeliveryAddress = SellerText(SellerField(form, "inlandDeliveryLocation"), "address"),
+                    CargoReadyDate = SellerText(context, "cargoReadyDate") ?? SellerText(form, "loadDate"),
+                    PortHandlingMode = SellerText(context, "portHandlingMode"),
+                    Services = SellerStrings(SellerField(names, "serviceNames"))
+                };
+                if (modification) pending = projection; else original = projection;
+            }
+            catch (JsonException) { /* A legacy malformed request must not hide the quote. */ }
+        }
+        return new {
+            OriginalRequest = original,
+            PendingRequest = pending,
+            // These are operational facts, never a published commercial revision.
+            // Keep this explicit context separate from the issued quote and its totals.
+            CurrentPricing = new {
+                current.RevisionNumber,
+                Incoterm = current.IncotermName ?? current.IncotermCode,
+                current.CarrierName, current.AgentName,
+                WeightKg = current.Containers.Sum(container => container.UnitWeightsKg?.Sum() ?? 0m) is > 0m and var weight ? weight : current.TotalWeightKg, Packages = current.TotalPackages,
+                Pallets = current.TotalPallets, VolumeCbm = current.TotalVolumeCbm,
+                current.CargoValue,
+                Description = string.Join("; ", current.CargoLines.Select(line => line.Description).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct()),
+                current.PickupAddress,
+                DeliveryAddress = current.InlandDeliveryLocation?.Address,
+                Services = current.Services.Select(service => service.Name).ToArray(),
+            }
+        };
     }
 
     private sealed record SellerPublishedRateDetail(
@@ -467,14 +588,12 @@ public static class SellerRateEndpoints
 
     private static object ToHistoricalSellerView(
         RateDto current, RateRevision published, bool pricingModificationActive,
-        string? decisionStatus = null, bool revisionPending = true)
+        string? decisionStatus = null, bool revisionPending = true, object? logistics = null)
     {
         using var document = JsonDocument.Parse(published.SnapshotJson);
         var previous = document.RootElement;
 
-        static JsonElement Field(JsonElement json, string name)
-            => json.ValueKind == JsonValueKind.Object && json.TryGetProperty(name, out var value)
-                ? value : default;
+        static JsonElement Field(JsonElement json, string name) => SellerField(json, name);
         static string? Text(JsonElement json, string name)
         {
             var value = Field(json, name);
@@ -519,6 +638,22 @@ public static class SellerRateEndpoints
                 )).ToArray()
             : Array.Empty<SellerPublishedRateDetail>();
 
+        var cargo = SellerCargoLines(Field(previous, "CargoLinesJson"));
+        if (cargo.Length == 0) cargo = SellerCargoLines(Field(previous, "CargoLines"));
+        decimal? CargoTotal(string header, string line)
+        {
+            var total = SellerNumber(previous, header);
+            if (header == "TotalWeightKg" && SellerEquipmentWeight(Field(previous, "Containers")) is { } units)
+                return units;
+            if (total is > 0m) return total;
+            var values = cargo.Select(item => SellerNumber(item, line)).Where(value => value.HasValue).ToArray();
+            return values.Length > 0 ? values.Sum() : total;
+        }
+        string? StableName(string name, string id, Guid? currentId, string? currentName) =>
+            SellerText(previous, name) ?? (currentId.HasValue
+                && Guid.TryParse(SellerText(previous, id), out var oldId)
+                && oldId == currentId.Value ? currentName : null);
+
         var historicalName = published.RateName;
         if (current.GroupQuoteNumber is not null &&
             !string.IsNullOrWhiteSpace(published.QuoNumber) &&
@@ -550,14 +685,19 @@ public static class SellerRateEndpoints
             SellerReceivedAtUtc = (DateTime?)null,
             SellerReceivedBy = (Guid?)null,
             ShipmentMode = shipmentMode,
-            IncotermName = Text(previous, "IncotermName"),
-            IncotermCode = Text(previous, "IncotermCode"),
-            CarrierName = Text(previous, "CarrierName"),
-            AgentName = Text(previous, "AgentName"),
-            TotalPackages = Field(previous, "TotalPackages").ValueKind == JsonValueKind.Number ? (int?)Number(previous, "TotalPackages") : null,
-            TotalWeightKg = Field(previous, "TotalWeightKg").ValueKind == JsonValueKind.Number ? (decimal?)Amount(previous, "TotalWeightKg") : null,
-            TotalVolumeCbm = Field(previous, "TotalVolumeCbm").ValueKind == JsonValueKind.Number ? (decimal?)Amount(previous, "TotalVolumeCbm") : null,
-            TotalPallets = Field(previous, "TotalPallets").ValueKind == JsonValueKind.Number ? (int?)Number(previous, "TotalPallets") : null,
+            IncotermName = StableName("IncotermName", "IncotermId", current.IncotermId, current.IncotermName),
+            IncotermCode = StableName("IncotermCode", "IncotermId", current.IncotermId, current.IncotermCode),
+            CarrierName = StableName("CarrierName", "CarrierId", current.CarrierId, current.CarrierName),
+            AgentName = StableName("AgentName", "AgentId", current.AgentId, current.AgentName),
+            TotalPackages = CargoTotal("TotalPackages", "packages"),
+            TotalWeightKg = CargoTotal("TotalWeightKg", "weightKg"),
+            TotalVolumeCbm = CargoTotal("TotalVolumeCbm", "volumeCbm"),
+            TotalPallets = CargoTotal("TotalPallets", "pallets"),
+            CargoValue = SellerNumber(previous, "CargoValue"),
+            PickupAddress = SellerText(previous, "PickupAddress"),
+            CommercialServiceNames = SellerStrings(Field(previous, "Services"), "ServiceName"),
+            CargoDescription = string.Join("; ", cargo.Select(item => SellerText(item, "description")).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct()),
+            SellerLogistics = logistics,
             FreeDays = Field(previous, "FreeDays").ValueKind == JsonValueKind.Number ? (int?)Number(previous, "FreeDays") : null,
             ContainerQuantity = Number(previous, "ContainerQuantity"),
             ContainerTypeName = Text(previous, "ContainerTypeName"),
@@ -581,7 +721,7 @@ public static class SellerRateEndpoints
 
     // Expose commercial provider names only; never expose Pricing costs, margins or internal supplier data.
     // Seller API returns only the commercial information found in their quotation.
-    private static object ToSellerView(RateDto rate) => new
+    private static object ToSellerView(RateDto rate, object? logistics = null) => new
     {
         rate.Id,
         rate.RateCode,
@@ -608,9 +748,14 @@ public static class SellerRateEndpoints
         rate.CarrierName,
         rate.AgentName,
         rate.TotalPackages,
-        rate.TotalWeightKg,
+        TotalWeightKg = rate.Containers.Sum(container => container.UnitWeightsKg?.Sum() ?? 0m) is > 0m and var weight ? weight : rate.TotalWeightKg,
         rate.TotalVolumeCbm,
         rate.TotalPallets,
+        rate.CargoValue,
+        rate.PickupAddress,
+        CommercialServiceNames = rate.Services.Select(service => service.Name).ToArray(),
+        CargoDescription = string.Join("; ", rate.CargoLines.Select(line => line.Description).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct()),
+        SellerLogistics = logistics,
         rate.FreeDays,
         rate.ContainerQuantity,
         rate.ContainerTypeName,
