@@ -2108,6 +2108,10 @@ namespace Dhole.Pricing.Persistence.Migrations
                         .HasColumnType("text")
                         .HasColumnName("evidence_json");
 
+                    b.Property<int?>("PreparedRevisionNumber")
+                        .HasColumnType("integer")
+                        .HasColumnName("prepared_revision_number");
+
                     b.Property<string>("Idtra")
                         .IsRequired()
                         .HasMaxLength(32)

@@ -2386,6 +2386,10 @@ public static class RateEndpoints
                 "Las observaciones de apertura no pueden superar 2000 caracteres.",
                 httpContext);
 
+        if (!await OperationsPricingReviewEndpoints.CanAdvanceOperationsRevisionAsync(rateId, status, db, cancellationToken))
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL",
+                message = "Verifique y envíe la revisión exacta de Operations antes de aceptar la cotización." });
+
         // Preparar el PDF y el correo en Outbox antes de persistir el cambio
         // de estado. El handler confirma ambos en la misma transacción.
         if (status == RateStatus.Sent)

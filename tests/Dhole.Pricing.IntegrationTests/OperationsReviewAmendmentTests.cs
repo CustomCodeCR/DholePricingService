@@ -34,4 +34,11 @@ public sealed class OperationsReviewAmendmentTests
         amended.CompanyId = Guid.NewGuid();
         Assert.IsFalse(original.MatchesRequest(amended, includeReason: false));
     }
+    [TestMethod]
+    public void PreparationAndApprovalHaveDifferentExplicitMarkers()
+    {
+        Assert.AreEqual("Revisión 2 guardada; pendiente de envío y reaprobación.", PricingOperationsReviewRequest.PreparedMarker(2));
+        Assert.AreEqual("Revisión 2 reaprobada; conciliación operativa pendiente.", PricingOperationsReviewRequest.ApprovedMarker(2));
+        Assert.AreNotEqual(PricingOperationsReviewRequest.PreparedMarker(2), PricingOperationsReviewRequest.ApprovedMarker(2));
+    }
 }

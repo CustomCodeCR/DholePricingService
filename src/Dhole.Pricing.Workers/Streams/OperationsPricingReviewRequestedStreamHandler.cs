@@ -94,6 +94,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 previous.DecidedBy = null;
                 previous.DecidedAtUtc = null;
                 previous.DecisionReason = null;
+                previous.PreparedRevisionNumber = null;
                 previous.ClearLease();
                 previous.WorkStatus = null;
                 previous.WorkVersion++;

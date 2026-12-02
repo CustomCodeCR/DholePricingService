@@ -250,6 +250,10 @@ public static class SellerRateStatusEndpoints
             return Results.Conflict(new { code = "Pricing.QuoteAlternativeDiscarded",
                 message = "La decisión comercial corresponde a la opción elegida del grupo." });
 
+        if (!await OperationsPricingReviewEndpoints.CanAdvanceOperationsRevisionAsync(rateId, status, db, cancellationToken))
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL",
+                message = "La revisión de Operations debe enviarse antes de registrar la nueva aceptación." });
+
         // Reintentos después de guardar correctamente deben ser idempotentes.
         // QueueAsync utiliza una clave estable para no duplicar correos de Apertura.
         if (currentRate.Status == status)
