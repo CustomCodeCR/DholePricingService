@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Dhole.Pricing.Application.Abstractions.Messaging;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Domain.Rates.Entities;
@@ -364,7 +365,11 @@ public static class SellerRateRequestEndpoints
         if (entity is null) return Results.NotFound();
 
         var wasReturned = entity.Status == RateRequestStatus.Returned;
-        if (entity.Status is not (RateRequestStatus.Open or RateRequestStatus.Returned) || entity.RateId.HasValue)
+        var linkedRateId = entity.RateId;
+        var isModification = linkedRateId.HasValue && RateModificationRequestPayload.IsModification(entity.PayloadJson);
+        var previousPayload = entity.PayloadJson;
+        if (entity.Status is not (RateRequestStatus.Open or RateRequestStatus.Returned)
+            || (linkedRateId.HasValue && (!isModification || wasReturned || entity.PreparedRevisionNumber.HasValue)))
             return Results.Conflict(new { message = "La solicitud ya está siendo procesada o fue completada y no puede editarse." });
 
         if (entity.LockExpiresAtUtc > DateTime.UtcNow)
@@ -395,6 +400,53 @@ public static class SellerRateRequestEndpoints
         if (poeSelectionError is not null)
             return Results.BadRequest(new { code = "Pricing.RateRequestInvalidPoeSelection", message = poeSelectionError });
 
+        var payloadJson = request.Payload.GetRawText();
+        int? sourceRevisionNumber = null;
+        if (isModification)
+        {
+            if (payloadJson.Length > 250000)
+                return Results.BadRequest(new { message = "La solicitud supera el tamaño permitido." });
+            var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateServices)
+                .FirstOrDefaultAsync(x => x.Id == linkedRateId && !x.IsDeleted, cancellationToken);
+            if (rate is null) return Results.NotFound();
+            sourceRevisionNumber = RateModificationRequestPayload.SourceRevisionNumber(previousPayload);
+            if (sourceRevisionNumber != rate.RevisionNumber
+                || SellerRateModificationPolicy.RequiresPricing(rate.Status, rate.AcceptedAtUtc.HasValue))
+                return Results.Conflict(new { code = "Pricing.RateModificationStaleSource",
+                    message = "La cotización cambió o ya no admite modificaciones de Ventas." });
+
+            JsonElement? originalSellerContext = null;
+            var related = await db.RateRequests.AsNoTracking().Where(x => x.RateId == linkedRateId)
+                .OrderBy(x => x.RequestedAtUtc).Select(x => x.PayloadJson).ToListAsync(cancellationToken);
+            foreach (var json in related)
+            {
+                if (RateModificationRequestPayload.IsModification(json)) continue;
+                using var originalDocument = JsonDocument.Parse(json);
+                if (originalDocument.RootElement.TryGetProperty("sellerContext", out var context)
+                    && context.ValueKind == JsonValueKind.Object)
+                { originalSellerContext = context.Clone(); break; }
+            }
+
+            var saved = JsonNode.Parse(previousPayload) as JsonObject;
+            if (saved?["modification"] is not JsonObject modification)
+                return Results.Conflict(new { message = "No se pudo recuperar la revisión original de la solicitud." });
+            var comparison = RateModificationWizardSnapshot.Compare(rate, request.Payload, originalSellerContext);
+            if (modification["expiryRenewal"]?.GetValue<bool>() == true)
+                comparison.Add(new RateModificationWizardSnapshot.Change("Vigencia", "Actualizar",
+                    rate.ValidTo.ToString("dd/MM/yyyy"), "Renovación autorizada por jefatura; Pricing debe confirmar la nueva vigencia."));
+            if (comparison.Count == 0)
+                return Results.BadRequest(new { message = "La modificación debe conservar al menos una diferencia con la cotización original." });
+            var incoming = JsonNode.Parse(payloadJson)!.AsObject();
+            foreach (var field in new[] { "form", "pickupLocations", "supportEntityId", "supportDocuments",
+                "sellerContext", "requestContext", "selectedPoeIds", "selectedPoeNames" })
+                if (incoming.TryGetPropertyValue(field, out var value))
+                    saved[field] = value?.DeepClone();
+            modification["changes"] = JsonSerializer.SerializeToNode(comparison.Select(change => new {
+                field = change.Field, action = change.Action, original = change.Original, requested = change.Requested
+            }).ToArray());
+            payloadJson = saved.ToJsonString();
+        }
+
         entity.UpdateSubmission(
             priority,
             request.ClientName,
@@ -402,7 +454,7 @@ public static class SellerRateRequestEndpoints
             request.ShipmentMode,
             request.OriginName,
             request.DestinationName,
-            request.Payload.GetRawText());
+            payloadJson);
         entity.SetRoute(request.PoeId, request.PoeName, request.PodId, request.PodName);
 
         // Both seller edits and Pricing claims must compete in the database, not
@@ -412,7 +464,10 @@ public static class SellerRateRequestEndpoints
         var updated = await db.RateRequests
             .Where(x => x.Id == id && x.SellerUserId == currentUserId.Value
                 && x.Status == (wasReturned ? RateRequestStatus.Returned : RateRequestStatus.Open)
-                && x.RateId == null
+                && x.RateId == linkedRateId && x.PayloadJson == previousPayload
+                && (!isModification || (x.PreparedRevisionNumber == null
+                    && db.RateHeaders.Any(rate => rate.Id == linkedRateId && !rate.IsDeleted
+                        && rate.RevisionNumber == sourceRevisionNumber)))
                 && (x.LockExpiresAtUtc == null || x.LockExpiresAtUtc <= now))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(x => x.Priority, entity.Priority)
@@ -458,10 +513,10 @@ public static class SellerRateRequestEndpoints
         // tracked entity before flushing notifications so no later SaveChanges
         // can overwrite a Pricing claim from another connection.
         db.Entry(entity).State = EntityState.Detached;
-        if (wasReturned)
+        if (wasReturned || isModification)
         {
             await RateRequestEndpoints.QueuePricingRealtimeNotificationAsync(
-                entity, recipientProvider, outbox, cancellationToken);
+                entity, recipientProvider, outbox, cancellationToken, updated: isModification);
             await db.SaveChangesAsync(cancellationToken);
         }
         return Results.Ok(entity.Id);
