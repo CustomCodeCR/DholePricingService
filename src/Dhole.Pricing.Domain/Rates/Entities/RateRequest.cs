@@ -117,8 +117,19 @@ public sealed class RateRequest : Entity<Guid>
         string payloadJson)
     {
         var resubmitting = Status == RateRequestStatus.Returned;
-        if (Status is not (RateRequestStatus.Open or RateRequestStatus.Returned) || RateId.HasValue)
+        var editableModification = Status == RateRequestStatus.Open && RateId.HasValue
+            && IsSellerModification() && PreparedRevisionNumber is null
+            && (LockExpiresAtUtc is null || LockExpiresAtUtc <= DateTime.UtcNow);
+        if (Status is not (RateRequestStatus.Open or RateRequestStatus.Returned)
+            || (RateId.HasValue && !editableModification))
             throw new InvalidOperationException("La solicitud ya no está disponible para edición.");
+        if (editableModification)
+        {
+            using var document = JsonDocument.Parse(payloadJson);
+            if (!document.RootElement.TryGetProperty("kind", out var kind)
+                || kind.ValueKind != JsonValueKind.String || kind.GetString() != "Modification")
+                throw new InvalidOperationException("La edición debe conservar el tipo de modificación.");
+        }
 
         if (Priority != priority)
         {
