@@ -254,7 +254,7 @@ public static class OperationsPricingReviewEndpoints
 
         // Validate each generic new charge against persisted Pricing amounts.
         // Client-side draft checks are not the authority for commercial approval.
-        if (!await VerifyAdditionalChargesAsync(review, rate, catalog, ct))
+        if (!await VerifyAdditionalChargesAsync(review, rate, db, catalog, ct))
             return Results.Conflict(new { code = "PRICING_OPERATIONS_ADDITIONAL_CHARGES_INCOMPLETE",
                 message = "Complete los rubros adicionales solicitados: costo, moneda, base y venta deben coincidir con la evidencia de Operations." });
 
@@ -344,7 +344,7 @@ public static class OperationsPricingReviewEndpoints
     }
 
     private static async Task<bool> VerifyAdditionalChargesAsync(PricingOperationsReviewRequest review,
-        RateHeader rate, IPricingConfigCatalogClient catalog, CancellationToken ct)
+        RateHeader rate, ServiceDbContext db, IPricingConfigCatalogClient catalog, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(review.EvidenceJson)) return true;
         try
@@ -373,6 +373,17 @@ public static class OperationsPricingReviewEndpoints
                     "destination_charges" => "DestinationCharge", _ => null
                 };
                 if (string.IsNullOrWhiteSpace(name) || expectedType is null || string.IsNullOrWhiteSpace(basis)) return false;
+                // The catalog provides identity and classification only. Amounts on the
+                // quote are independently supplied by Operations/Pricing.
+                if (extra.TryGetProperty("CatalogItemId", out var catalogItem) && catalogItem.ValueKind != JsonValueKind.Null)
+                {
+                    if (!catalogItem.TryGetGuid(out var catalogId) || catalogId == Guid.Empty) return false;
+                    var item = await db.Costs.AsNoTracking().SingleOrDefaultAsync(x => x.Id == catalogId && !x.IsDeleted, ct);
+                    if (item is null || !item.IsActive || !string.Equals(item.Name, name, StringComparison.Ordinal) ||
+                        item.ChargeBasis.ToString() != basis || !extra.TryGetProperty("DetailType", out var detailType) ||
+                        detailType.GetString() != item.CostDetailType.ToString()) return false;
+                    expectedType = item.CostDetailType.ToString();
+                }
                 var marker = "OperationsAdditional:" + id.ToString("D") + ":" + section;
                 var matches = rate.RateDetails.Where(line => line.Notes?.Contains(marker, StringComparison.OrdinalIgnoreCase) == true).ToArray();
                 if (matches.Length != 1) return false;

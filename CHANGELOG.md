@@ -1,6 +1,6 @@
 ## [1.36.0] - 2026-12-02
 
-- Candidate: verify generic Operations charge evidence against the persisted quote before preparation and after commercial acceptance; require explicit sale and a cost if pending. Preserve existing review and realtime workflow. CI and staging pending.
+- Candidate: Operations-only catalog projection of item identity and classification without price or cost fields; validate requested catalog identity on commercial handoff. Verify generic Operations charge evidence against the persisted quote before preparation and after commercial acceptance; require explicit sale and a cost if pending. Preserve existing review and realtime workflow. CI and staging pending.
 
 ## [1.35.30] - 2026-12-02 · DH-20261202-OPERATIONS-MODIFICATION-REAPPROVAL
 

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Dhole.Pricing.Persistence.DbContexts;
+using Microsoft.EntityFrameworkCore;
 using CustomCodeFramework.Core.Pagination;
 using CustomCodeFramework.Cqrs.Dispatching;
 using Dhole.Pricing.Api.Authorization;
@@ -38,6 +40,20 @@ public static class CostEndpoints
         group
             .MapGet("/select", GetCostsForSelectAsync)
             .RequireScope(PricingConstants.Scopes.WorkspaceAccess);
+
+        // Operations selects only an identity. Never return the configured cost, sale,
+        // currency, provider tariffs or other commercial values to this audience.
+        group.MapGet("/operations-items", async (HttpContext http, ServiceDbContext db, CancellationToken ct) =>
+        {
+            var scopes = http.User.Claims.Where(x => x.Type is "scope" or "scp" or "scopes")
+                .SelectMany(x => x.Value.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                .ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (!scopes.Contains("operations.cost.read") || !scopes.Contains("operations.cost.validate")) return Results.Forbid();
+            var items = await db.Costs.AsNoTracking().Where(x => !x.IsDeleted && x.IsActive)
+                .OrderBy(x => x.Name).ThenBy(x => x.Id)
+                .Select(x => new { x.Id, x.Name, x.CostDetailType, x.ChargeBasis }).ToListAsync(ct);
+            return Results.Ok(items.Select(x => new { x.Id, x.Name, costDetailType = x.CostDetailType.ToString(), chargeBasis = x.ChargeBasis.ToString() }));
+        });
 
         // One HTTP response contains the active catalog plus the route-specific costs.
         // The backend hydrates relations once and applies the same strict matcher as /select.
