@@ -256,9 +256,9 @@ public sealed class RateCommercialQuoteSnapshotTests
     }
 
     [TestMethod]
-    public void ExistingHondurasQuote_GroupsVisibleSalesWithoutChangingStoredLines()
+    public void ExistingMultimodalHondurasQuote_GroupsVisibleSalesWithoutChangingStoredLines()
     {
-        var rate = CreateRate("HNPCR", "Puerto Cortés, Honduras");
+        var rate = CreateRate("HNPCR", "Puerto Cortés, Honduras", "MULTIMODAL_VIA_PANAMA", "Multimodal Vía Panamá");
         Assert.IsFalse(rate.UseAllInPresentation);
         rate.AddRateDetail(rate.Id, null, "Flete", CostDetailType.Freight, CostType.Fixed,
             ChargeBasis.PerShipment, rate.CurrencyId, "USD", "USD", 80m, 100m, null, 1m, null);
@@ -271,6 +271,24 @@ public sealed class RateCommercialQuoteSnapshotTests
         using var document = JsonDocument.Parse(
             new RateReportDataFactory(new ConfigurationBuilder().Build()).CreateDataJson(rate));
         Assert.AreEqual(1, document.RootElement.GetProperty("items").GetArrayLength());
+    }
+
+    [TestMethod]
+    public void DirectFclWithHistoricalAllInFlag_RemainsItemizedInPdf()
+    {
+        var rate = CreateRate("CRSJO", "San José, Costa Rica", "CRCAL", "Caldera, Costa Rica");
+        typeof(RateHeader).GetProperty(nameof(RateHeader.UseAllInPresentation))!.SetValue(rate, true);
+        rate.AddRateDetail(rate.Id, null, "Flete", CostDetailType.Freight, CostType.Fixed,
+            ChargeBasis.PerShipment, rate.CurrencyId, "USD", "USD", 80m, 100m, null, 1m, null);
+        rate.AddRateDetail(rate.Id, null, "Documentación", CostDetailType.Documentation, CostType.Fixed,
+            ChargeBasis.PerShipment, rate.CurrencyId, "USD", "USD", 20m, 30m, null, 1m, null);
+        Assert.IsFalse(rate.IsAllInPresentationEffective());
+        Assert.IsFalse(RateCommercialQuoteSnapshot.Create(rate).UseAllIn);
+        using var doc = JsonDocument.Parse(
+            new RateReportDataFactory(new ConfigurationBuilder().Build()).CreateDataJson(rate));
+        Assert.AreEqual(2, doc.RootElement.GetProperty("items").GetArrayLength());
+        rate.ConfigureCommercialPresentation(true);
+        Assert.IsFalse(rate.UseAllInPresentation);
     }
 
     [DataTestMethod]
@@ -297,12 +315,12 @@ public sealed class RateCommercialQuoteSnapshotTests
         Assert.IsFalse(rate.UseAllInPresentation);
     }
 
-    private static RateHeader CreateRate(string? podCode = null, string? podName = null) => RateHeader.Create(
+    private static RateHeader CreateRate(string? podCode = null, string? podName = null, string poeCode = "DST", string poeName = "Destino") => RateHeader.Create(
         rateCode: "QUO-TEST1-PARITY", sourceImportFclRateId: null,
         agentId: Guid.NewGuid(), agentName: "Agente", agentCode: "AG",
         carrierId: Guid.NewGuid(), carrierName: "Proveedor", carrierCode: "PR",
         polId: Guid.NewGuid(), polName: "Origen", polCode: "ORG",
-        poeId: Guid.NewGuid(), poeName: "Destino", poeCode: "DST",
+        poeId: Guid.NewGuid(), poeName: poeName, poeCode: poeCode,
         podId: podCode is null && podName is null ? null : Guid.NewGuid(), podName: podName, podCode: podCode,
         containerTypeId: Guid.NewGuid(), containerTypeName: "40HC", containerTypeCode: "40HC",
         incotermId: Guid.NewGuid(), incotermName: "FOB", incotermCode: "FOB",
