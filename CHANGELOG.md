@@ -1,3 +1,8 @@
+## [1.35.25] - 2026-12-02 · DH-20261202-SELLER-COMMERCIAL-CONTEXT-UNIT-WEIGHTS
+
+- PATCH: recuperar información logística de Ventas sin alterar la revisión publicada y guardar pesos individuales y agregados de FCL/FTL en creación, edición y modificación.
+- Promoción selectiva 1.172.4; CI y staging requeridos.
+
 ## [1.35.24] - 2026-12-02 · DH-20261202-SELLER-EDIT-PENDING-MODIFICATION
 
 - PATCH: editar modificaciones pendientes de Ventas con el mismo ID, revisión, SLA y reserva protegida. Recalcular diferencias y notificar a Pricing.

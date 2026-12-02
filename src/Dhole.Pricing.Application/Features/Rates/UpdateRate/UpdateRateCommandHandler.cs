@@ -252,8 +252,18 @@ public sealed class UpdateRateCommandHandler(
                     return Result.Failure(PricingErrors.InvalidConfigCatalogReference(
                         equipmentCatalogLabel, equipmentCatalogSlug));
 
+                var unitWeights = requested.UnitWeightsKg;
+                if (command.ShipmentMode is ShipmentMode.Fcl or ShipmentMode.Ftl
+                    && command.ShipmentMode == rate.ShipmentMode
+                    && (unitWeights is null || unitWeights.Count == 0))
+                {
+                    var persisted = rate.RateContainers.FirstOrDefault(x =>
+                        x.ContainerTypeId == containerType.Id && x.Quantity == requested.Quantity);
+                    if (persisted is not null && persisted.UnitWeightsKg.Count == requested.Quantity)
+                        unitWeights = persisted.UnitWeightsKg;
+                }
                 normalizedContainers.Add(new UpdateRateContainerCommandItem(
-                    containerType.Id, containerType.SnapshotName(), containerType.Code, requested.Quantity, requested.UnitWeightsKg));
+                    containerType.Id, containerType.SnapshotName(), containerType.Code, requested.Quantity, unitWeights));
             }
 
             var normalizedPrimaryContainer = normalizedContainers[0];
