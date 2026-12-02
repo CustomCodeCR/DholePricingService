@@ -1,3 +1,8 @@
+## [1.35.24] - 2026-12-02 · DH-20261202-SELLER-EDIT-PENDING-MODIFICATION
+
+- PATCH: editar modificaciones pendientes de Ventas con el mismo ID, revisión, SLA y reserva protegida. Recalcular diferencias y notificar a Pricing.
+- Promoción selectiva del candidato 1.172.3.
+
 ## [1.35.23] - 2026-12-02 · DH-20261202-PRICING-DIRECT-SELLER-PROJECTION
 
 - PATCH: separar ALL IN de la ruta real vía Panamá y proyectar campos comerciales autorizados de la revisión publicada del vendedor.
