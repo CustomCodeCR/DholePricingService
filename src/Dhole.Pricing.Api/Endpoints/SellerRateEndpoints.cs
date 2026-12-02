@@ -629,10 +629,13 @@ public static class SellerRateEndpoints
 
         var cargo = SellerCargoLines(Field(previous, "CargoLinesJson"));
         if (cargo.Length == 0) cargo = SellerCargoLines(Field(previous, "CargoLines"));
-        decimal? CargoTotal(string header, string line) =>
-            SellerNumber(previous, header) is > 0m and var total ? total
-                : cargo.Length > 0 ? cargo.Sum(item => SellerNumber(item, line) ?? 0m)
-                : SellerNumber(previous, header);
+        decimal? CargoTotal(string header, string line)
+        {
+            var total = SellerNumber(previous, header);
+            if (total is > 0m) return total;
+            var values = cargo.Select(item => SellerNumber(item, line)).Where(value => value.HasValue).ToArray();
+            return values.Length > 0 ? values.Sum() : total;
+        }
         string? StableName(string name, string id, Guid? currentId, string? currentName) =>
             SellerText(previous, name) ?? (currentId.HasValue
                 && Guid.TryParse(SellerText(previous, id), out var oldId)
@@ -679,7 +682,7 @@ public static class SellerRateEndpoints
             TotalPallets = CargoTotal("TotalPallets", "pallets"),
             CargoValue = SellerNumber(previous, "CargoValue"),
             PickupAddress = SellerText(previous, "PickupAddress"),
-            Services = SellerStrings(Field(previous, "Services"), "ServiceName"),
+            CommercialServiceNames = SellerStrings(Field(previous, "Services"), "ServiceName"),
             CargoDescription = string.Join("; ", cargo.Select(item => SellerText(item, "description")).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct()),
             SellerLogistics = logistics,
             FreeDays = Field(previous, "FreeDays").ValueKind == JsonValueKind.Number ? (int?)Number(previous, "FreeDays") : null,
@@ -737,7 +740,7 @@ public static class SellerRateEndpoints
         rate.TotalPallets,
         rate.CargoValue,
         rate.PickupAddress,
-        Services = rate.Services.Select(service => service.Name).ToArray(),
+        CommercialServiceNames = rate.Services.Select(service => service.Name).ToArray(),
         CargoDescription = string.Join("; ", rate.CargoLines.Select(line => line.Description).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct()),
         SellerLogistics = logistics,
         rate.FreeDays,
