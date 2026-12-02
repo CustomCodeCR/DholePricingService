@@ -560,7 +560,7 @@ public static class SellerRateEndpoints
                 current.RevisionNumber,
                 Incoterm = current.IncotermName ?? current.IncotermCode,
                 current.CarrierName, current.AgentName,
-                WeightKg = current.TotalWeightKg, Packages = current.TotalPackages,
+                WeightKg = current.Containers.Sum(container => container.UnitWeightsKg?.Sum() ?? 0m) is > 0m and var weight ? weight : current.TotalWeightKg, Packages = current.TotalPackages,
                 Pallets = current.TotalPallets, VolumeCbm = current.TotalVolumeCbm,
                 current.CargoValue,
                 Description = string.Join("; ", current.CargoLines.Select(line => line.Description).Where(value => !string.IsNullOrWhiteSpace(value)).Distinct()),
@@ -632,6 +632,14 @@ public static class SellerRateEndpoints
         decimal? CargoTotal(string header, string line)
         {
             var total = SellerNumber(previous, header);
+            if (header == "TotalWeightKg")
+            {
+                var units = SellerCargoLines(Field(previous, "Containers"))
+                    .SelectMany(item => Field(item, "UnitWeightsKg").ValueKind == JsonValueKind.Array
+                        ? Field(item, "UnitWeightsKg").EnumerateArray().Select(weight => weight.ValueKind == JsonValueKind.Number && weight.TryGetDecimal(out var kg) ? kg : 0m).ToArray()
+                        : Array.Empty<decimal>()).Sum();
+                if (units > 0m) return units;
+            }
             if (total is > 0m) return total;
             var values = cargo.Select(item => SellerNumber(item, line)).Where(value => value.HasValue).ToArray();
             return values.Length > 0 ? values.Sum() : total;
