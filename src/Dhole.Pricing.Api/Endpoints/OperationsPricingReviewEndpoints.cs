@@ -168,7 +168,7 @@ public static class OperationsPricingReviewEndpoints
                     currentVersion = review.Version });
             if (review.Status is "NO_PRICE_CHANGE_REQUIRED" or "RESOLVED_MODIFIED" or "REJECTED")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED" });
-            if (review.ServiceCode == "QUOTE_DISCREPANCY" && review.PreparedRevisionNumber.HasValue)
+            if (review.ServiceCode == "QUOTE_DISCREPANCY" && decision == "NO_PRICE_CHANGE_REQUIRED")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
             review.Status = decision;
             if (!review.IsOpen) { review.ClearLease(); review.WorkStatus = null; review.WorkVersion++; }
@@ -255,20 +255,7 @@ public static class OperationsPricingReviewEndpoints
         // Save prepares the exact draft, but cannot approve it or reconcile Operations.
         if (rate.PendingReapproval && string.Equals(rate.ReapprovalReason, "Solicitado por operativo", StringComparison.Ordinal))
         {
-            var prepared = PricingOperationsReviewRequest.PreparedMarker(input.RevisionNumber);
-            if (review.PreparedRevisionNumber != input.RevisionNumber || review.DecisionReason != prepared)
-            {
-                review.PreparedRevisionNumber = input.RevisionNumber;
-                review.Status = "REVISION_REQUIRED";
-                review.DecisionReason = prepared;
-                review.DecidedAtUtc = DateTimeOffset.UtcNow;
-                review.DecidedBy = previous.CreatedBy;
-                review.Version++;
-                try { await db.SaveChangesAsync(ct); }
-                catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
-            }
-            return Results.Ok(new { review.Id, review.CaseId, review.Status, review.PreparedRevisionNumber,
-                awaitingApproval = true, rateStatus = rate.Status.ToString() });
+            return await PrepareRevisionAsync(review, input.RevisionNumber, previous.CreatedBy, rate.Status, db, ct);
         }
 
         // Acceptance clears ReapprovalReason. The persisted preparation, not a stale
@@ -341,7 +328,10 @@ public static class OperationsPricingReviewEndpoints
         if (target is not (RateStatus.Sent or RateStatus.AcceptedByClient)) return true;
         var rate = await db.RateHeaders.AsNoTracking().Where(x => x.Id == rateId && !x.IsDeleted)
             .Select(x => new { x.Status, x.PendingReapproval, x.ReapprovalReason, x.RevisionNumber }).SingleOrDefaultAsync(ct);
-        if (rate is null || !rate.PendingReapproval || rate.ReapprovalReason != "Solicitado por operativo") return true;
+        if (rate is null || !rate.PendingReapproval) return true;
+        var active = db.OperationsReviewRequests.AsNoTracking().Where(x => x.AcceptedOptionId == rateId &&
+            x.ServiceCode == "QUOTE_DISCREPANCY" && (x.Status == "REVISION_REQUIRED" || x.Status == "PENDING_REVIEW"));
+        if (rate.ReapprovalReason != "Solicitado por operativo" && !await active.AnyAsync(x => x.PreparedRevisionNumber.HasValue, ct)) return true;
         if (target == RateStatus.AcceptedByClient && rate.Status is not (RateStatus.Sent or RateStatus.RequestedByClient or RateStatus.Expired)) return false;
         return await db.OperationsReviewRequests.AsNoTracking().AnyAsync(x => x.AcceptedOptionId == rateId &&
             x.ServiceCode == "QUOTE_DISCREPANCY" && x.Status == "REVISION_REQUIRED" && x.PreparedRevisionNumber == rate.RevisionNumber, ct);
@@ -351,6 +341,25 @@ public static class OperationsPricingReviewEndpoints
         principal.Claims.Where(x => x.Type is "scope" or "scp" or "scopes")
             .SelectMany(x => x.Value.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
             .Any(scope => scope.Equals("pricing.rate.update", StringComparison.OrdinalIgnoreCase));
+
+    private static async Task<IResult> PrepareRevisionAsync(PricingOperationsReviewRequest review, int revisionNumber,
+        Guid? createdBy, RateStatus rateStatus, ServiceDbContext db, CancellationToken ct)
+    {
+        var prepared = PricingOperationsReviewRequest.PreparedMarker(revisionNumber);
+        if (review.PreparedRevisionNumber != revisionNumber || review.DecisionReason != prepared)
+        {
+            review.PreparedRevisionNumber = revisionNumber;
+            review.Status = "REVISION_REQUIRED";
+            review.DecisionReason = prepared;
+            review.DecidedAtUtc = DateTimeOffset.UtcNow;
+            review.DecidedBy = createdBy;
+            review.Version++;
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
+        }
+        return Results.Ok(new { review.Id, review.CaseId, review.Status, review.PreparedRevisionNumber,
+            awaitingApproval = true, rateStatus = rateStatus.ToString() });
+    }
 
     private static Guid UserId(ClaimsPrincipal principal)
     {
