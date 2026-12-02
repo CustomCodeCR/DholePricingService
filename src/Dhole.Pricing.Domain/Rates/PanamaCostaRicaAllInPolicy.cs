@@ -19,13 +19,12 @@ public static class PanamaCostaRicaAllInPolicy
     {
         if (!string.Equals(shipmentMode, "Fcl", StringComparison.OrdinalIgnoreCase)) return false;
 
+        // The legacy synthetic POE represents Panama. Neither a generic
+        // multimodal label nor a stale flag overrides the country pair.
         var poe = Normalize($"{poeCode} {poeName}").Replace('_', ' ');
-        if (Regex.IsMatch(poe, @"\bMULTIMODAL\b"))
-            return true;
-
-        // A foreign final POD is not evidence of multimodal transport by itself.
-        // A real Panama POE followed by a non-Panama POD is the legacy multimodal route.
-        if (!IsPanama(poeCode, poeName)) return false;
+        var panamaPoe = IsPanama(poeCode, poeName)
+            || Regex.IsMatch(poe, @"\bMULTIMODAL VIA PANAMA\b");
+        if (!panamaPoe) return false;
         var code = Normalize(podCode).Trim();
         var name = Normalize(podName).Trim();
         if (code.Length == 0 && name.Length == 0) return false;
