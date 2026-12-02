@@ -69,4 +69,23 @@ public sealed class SellerRateModificationPolicyTests
         Assert.AreEqual("Maquinaria", Invoke("SellerText", line, "Description"));
         Assert.IsNull(Invoke("SellerEquipmentWeight", default(System.Text.Json.JsonElement)));
     }
+
+    [TestMethod]
+    public void HistoricalSellerCargo_ReadsCaseInsensitiveJsonAndNumericStrings()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse("""{"cargoLinesJson":"[{\"weightKg\":\"7900\"},{\"WeightKg\":8000}]","incotermName":"FOB"}""");
+        Assert.AreEqual("FOB", SellerRateEndpoints.SellerText(doc.RootElement, "IncotermName"));
+        var rows = SellerRateEndpoints.SellerCargoLines(SellerRateEndpoints.SellerField(doc.RootElement, "CargoLinesJson"));
+        Assert.AreEqual(2, rows.Length);
+        Assert.AreEqual(15900m, rows.Sum(row => SellerRateEndpoints.SellerNumber(row, "weightKg") ?? 0m));
+    }
+
+    [TestMethod]
+    public void SellerModification_WeightRedistributionWithSameTotalIsDetected()
+    {
+        using var before = System.Text.Json.JsonDocument.Parse("""[{"containerTypeId":"A","unitWeightsKg":[7000,9000]}]""");
+        using var after = System.Text.Json.JsonDocument.Parse("""[{"containerTypeId":"A","unitWeightsKg":[8000,8000]}]""");
+        Assert.AreNotEqual(RateModificationWizardSnapshot.EquipmentWeights(before.RootElement),
+            RateModificationWizardSnapshot.EquipmentWeights(after.RootElement));
+    }
 }
