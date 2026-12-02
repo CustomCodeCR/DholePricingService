@@ -168,4 +168,29 @@ public sealed class SellerRateRequestEditingTests
         Assert.ThrowsExactly<InvalidOperationException>(() => request.UpdateSubmission(
             RateRequestPriority.Yellow, "Cliente", "Vendedor", "Ftl", "Origen", "Destino", "{}"));
     }
+
+    [TestMethod]
+    public void UpdateSubmission_OpenModificationRetainsQuoteSlaAndWorkStatus()
+    {
+        var request = RateRequest.Create(RateRequestPriority.Red, Guid.NewGuid(),
+            "Vendedor", "sales@example.com", "Cliente", "Vendedor", "Fcl", "Taiwan", "Caldera",
+            "{\"kind\":\"Modification\",\"modification\":{\"sourceRevisionNumber\":10},\"form\":{\"cargoWeightKg\":1}}");
+        var rate = Guid.NewGuid();
+        request.AttachRate(rate);
+        request.SetWorkStatus("RequestedFromProvider", DateTime.UtcNow);
+        var requestedAt = request.RequestedAtUtc;
+        var dueAt = request.DueAtUtc;
+        var id = request.Id;
+        request.UpdateSubmission(RateRequestPriority.Red, "Cliente", "Vendedor", "Fcl", "Taiwan", "Caldera",
+            "{\"kind\":\"Modification\",\"modification\":{\"sourceRevisionNumber\":10},\"form\":{\"cargoWeightKg\":47496}}");
+        Assert.AreEqual(id, request.Id);
+        Assert.AreEqual(rate, request.RateId);
+        Assert.AreEqual(requestedAt, request.RequestedAtUtc);
+        Assert.AreEqual(dueAt, request.DueAtUtc);
+        Assert.AreEqual("RequestedFromProvider", request.WorkStatus);
+        StringAssert.Contains(request.PayloadJson, "47496");
+        request.PrepareModification(11);
+        Assert.ThrowsExactly<InvalidOperationException>(() => request.UpdateSubmission(
+            RateRequestPriority.Red, "Cliente", "Vendedor", "Fcl", "Taiwan", "Caldera", request.PayloadJson));
+    }
 }
