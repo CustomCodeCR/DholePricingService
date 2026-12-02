@@ -1,3 +1,9 @@
+## [1.35.25] - 2026-12-02 · DH-20261202-SELLER-COMMERCIAL-CONTEXT-UNIT-WEIGHTS
+
+- PATCH: recuperar información logística para Ventas, distinguir fuentes y mantener intactos los importes de la revisión publicada.
+- Persistir y restaurar pesos individuales FCL/FTL al crear, editar, duplicar y modificar solicitudes; comparar redistribuciones con igual peso total.
+- Candidato 1.172.4; CI y staging pendientes.
+
 ## [1.35.25] - 2026-12-02 · DH-20261202-SELLER-COMMERCIAL-CONTEXT-WEIGHTS
 
 - PATCH: recuperar datos logísticos del vendedor identificando su fuente, preservar la revisión comercial publicada y guardar los pesos por contenedor y totales en FCL/FTL desde creación, edición y modificación.
