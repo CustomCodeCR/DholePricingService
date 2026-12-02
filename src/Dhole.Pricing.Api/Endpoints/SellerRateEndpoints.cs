@@ -500,6 +500,16 @@ public static class SellerRateEndpoints
             : [];
     }
 
+    internal static decimal? SellerEquipmentWeight(JsonElement value)
+    {
+        var units = SellerCargoLines(value).SelectMany(item =>
+            SellerField(item, "UnitWeightsKg").ValueKind == JsonValueKind.Array
+                ? SellerField(item, "UnitWeightsKg").EnumerateArray().Select(weight =>
+                    weight.ValueKind == JsonValueKind.Number && weight.TryGetDecimal(out var kg) ? kg : 0m).ToArray()
+                : Array.Empty<decimal>()).Sum();
+        return units > 0m ? units : null;
+    }
+
     private static string[] SellerStrings(JsonElement value, string? objectField = null) =>
         value.ValueKind == JsonValueKind.Array
             ? value.EnumerateArray().Select(item => item.ValueKind == JsonValueKind.String
@@ -534,7 +544,8 @@ public static class SellerRateEndpoints
                     request.RequestedAtUtc,
                     Incoterm = SellerText(names, "incotermName") ?? SellerText(form, "incotermCode")
                         ?? SellerText(form, "incotermName"),
-                    WeightKg = SellerNumber(form, "cargoWeightKg"),
+                    WeightKg = SellerEquipmentWeight(SellerField(form, "fclContainers"))
+                        ?? SellerEquipmentWeight(SellerField(form, "landContainers")) ?? SellerNumber(form, "cargoWeightKg"),
                     Packages = SellerNumber(form, "cargoPackages"),
                     Pallets = SellerNumber(form, "cargoPallets"),
                     VolumeCbm = SellerNumber(context, "physicalVolumeCbm") ?? SellerNumber(form, "cargoVolumeCbm"),
@@ -632,14 +643,8 @@ public static class SellerRateEndpoints
         decimal? CargoTotal(string header, string line)
         {
             var total = SellerNumber(previous, header);
-            if (header == "TotalWeightKg")
-            {
-                var units = SellerCargoLines(Field(previous, "Containers"))
-                    .SelectMany(item => Field(item, "UnitWeightsKg").ValueKind == JsonValueKind.Array
-                        ? Field(item, "UnitWeightsKg").EnumerateArray().Select(weight => weight.ValueKind == JsonValueKind.Number && weight.TryGetDecimal(out var kg) ? kg : 0m).ToArray()
-                        : Array.Empty<decimal>()).Sum();
-                if (units > 0m) return units;
-            }
+            if (header == "TotalWeightKg" && SellerEquipmentWeight(Field(previous, "Containers")) is { } units)
+                return units;
             if (total is > 0m) return total;
             var values = cargo.Select(item => SellerNumber(item, line)).Where(value => value.HasValue).ToArray();
             return values.Length > 0 ? values.Sum() : total;
@@ -743,7 +748,7 @@ public static class SellerRateEndpoints
         rate.CarrierName,
         rate.AgentName,
         rate.TotalPackages,
-        rate.TotalWeightKg,
+        TotalWeightKg = rate.Containers.Sum(container => container.UnitWeightsKg?.Sum() ?? 0m) is > 0m and var weight ? weight : rate.TotalWeightKg,
         rate.TotalVolumeCbm,
         rate.TotalPallets,
         rate.CargoValue,
