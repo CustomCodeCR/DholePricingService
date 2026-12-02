@@ -45,4 +45,21 @@ public sealed class SellerRateModificationPolicyTests
         Assert.IsFalse(SellerRateModificationPolicy.CanSellerRequest(
             RateStatus.Sent, sellerReceived: true, previouslyAccepted: false, isDeleted: true));
     }
+
+    [TestMethod]
+    public void HistoricalSellerSnapshot_RecoversCaseInsensitiveCargoAndPhysicalWeights()
+    {
+        using var document = System.Text.Json.JsonDocument.Parse("""
+            {"incotermName":"FOB","containers":[{"unitWeightsKg":[7900,7900,7900,7900,7900,7996]}],
+             "cargoLinesJson":"[{\"weightKg\":47496,\"description\":\"Maquinaria\"}]",
+             "TotalWeightKg":0}
+            """);
+        var root = document.RootElement;
+        Assert.AreEqual("FOB", SellerRateEndpoints.SellerText(root, "IncotermName"));
+        Assert.AreEqual(47496m, SellerRateEndpoints.SellerEquipmentWeight(SellerRateEndpoints.SellerField(root, "Containers")));
+        var line = SellerRateEndpoints.SellerCargoLines(SellerRateEndpoints.SellerField(root, "CargoLinesJson")).Single();
+        Assert.AreEqual(47496m, SellerRateEndpoints.SellerNumber(line, "WeightKg"));
+        Assert.AreEqual("Maquinaria", SellerRateEndpoints.SellerText(line, "Description"));
+        Assert.IsNull(SellerRateEndpoints.SellerEquipmentWeight(default));
+    }
 }
