@@ -1,3 +1,7 @@
+## [1.35.28] - 2026-12-02 · DH-20261202-PRICING-LOW-MARGIN-NOTIFICATION-ACL
+
+- PATCH: restringir el correo y la notificación interna de margen bajo a usuarios activos con permiso explícito de aprobación; excluir el rol Vendedor y sus direcciones compartidas, sin fallback a solicitante o creador. Mantener entrega comercial independiente y correlación Outbox. Pruebas de regresión incorporadas; CI/staging pendientes.
+
 ## [1.35.27] - 2026-12-02 · DH-20261202-ALL-IN-MULTIMODAL-ONLY
 
 - PATCH: exigir POE Panamá y POD distinto de Panamá para ALL IN FCL, sin excepción por modalidad o etiqueta histórica; POE sintético de Panamá conserva la misma condición. CI y staging pendientes.

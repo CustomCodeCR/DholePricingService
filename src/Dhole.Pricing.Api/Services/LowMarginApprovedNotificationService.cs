@@ -13,6 +13,7 @@ public sealed class LowMarginApprovedNotificationService(
 {
     private const string NotificationEventName = "notifications.notification.requested";
     private const string NotificationType = "pricing.rate.low-margin-approved";
+    public const string RequiredScope = "pricing.rate.approve-low-margin";
 
     public async Task QueueAsync(
         Guid rateId,
@@ -43,20 +44,15 @@ public sealed class LowMarginApprovedNotificationService(
                 .OrderByDescending(x => x.RequestedAtUtc)
                 .FirstOrDefaultAsync(cancellationToken);
 
-            var recipient = await ResolveRecipientAsync(
-                request?.SellerUserId,
-                request?.SellerEmail,
-                request?.SellerName,
-                rate.CreatedBy,
-                cancellationToken
-            );
-
-            if (recipient is null)
+            // Fail closed: both directories must resolve successfully. Never fall back to the
+            // requesting seller, the quote creator or an email stored on the request.
+            var authorized = await authDirectory.GetPricingRecipientsByScopeAsync(
+                RequiredScope, cancellationToken);
+            var sellers = await authDirectory.GetSalesExecutivesAsync(cancellationToken);
+            var recipients = SelectAuthorizedRecipients(authorized, sellers);
+            if (recipients.Count == 0)
             {
-                logger.LogWarning(
-                    "La tarifa {RateId} fue aprobada con margen bajo, pero no fue posible resolver al usuario que debe recibir la notificación.",
-                    rateId
-                );
+                logger.LogWarning("No hay destinatarios autorizados de Pricing para la tarifa {RateId}.", rateId);
                 return;
             }
 
@@ -93,8 +89,11 @@ public sealed class LowMarginApprovedNotificationService(
 
             var queued = false;
 
-            if (recipient.UserId.HasValue && recipient.UserId.Value != Guid.Empty)
+            var deliveredEmails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var authorizedRecipient in recipients)
             {
+                var recipient = new NotificationRecipient(authorizedRecipient.UserId,
+                    Normalize(authorizedRecipient.Email), DisplayName(authorizedRecipient));
                 await QueueAsync(
                     channel: "System",
                     recipient,
@@ -106,9 +105,9 @@ public sealed class LowMarginApprovedNotificationService(
                     cancellationToken
                 );
                 queued = true;
-            }
 
             if (!string.IsNullOrWhiteSpace(recipient.Email)
+                && deliveredEmails.Add(recipient.Email)
                 && CastroFallasRateEmailRecipientPolicy.CanReceive(
                     string.IsNullOrWhiteSpace(rate.ExecutiveName)
                         ? request?.ExecutiveName
@@ -126,6 +125,8 @@ public sealed class LowMarginApprovedNotificationService(
                     cancellationToken
                 );
                 queued = true;
+            }
+
             }
 
             if (!queued)
@@ -155,93 +156,21 @@ public sealed class LowMarginApprovedNotificationService(
         }
     }
 
-    private async Task<NotificationRecipient?> ResolveRecipientAsync(
-        Guid? sellerUserId,
-        string? sellerEmail,
-        string? sellerName,
-        string? createdBy,
-        CancellationToken cancellationToken)
+    public static IReadOnlyList<SellerDirectoryUser> SelectAuthorizedRecipients(
+        IEnumerable<SellerDirectoryUser> authorized,
+        IEnumerable<SellerDirectoryUser> sellers)
     {
-        if (sellerUserId.HasValue && sellerUserId.Value != Guid.Empty)
-        {
-            var resolvedEmail = Normalize(sellerEmail);
-            var resolvedName = Normalize(sellerName);
-
-            if (resolvedEmail is null || resolvedName is null)
-            {
-                try
-                {
-                    var seller = await authDirectory.GetSellerAsync(
-                        sellerUserId.Value,
-                        cancellationToken
-                    );
-                    resolvedEmail ??= Normalize(seller?.Email);
-                    resolvedName ??= DisplayName(seller);
-                }
-                catch (Exception exception) when (exception is not OperationCanceledException)
-                {
-                    logger.LogWarning(
-                        exception,
-                        "No se pudieron completar los datos del vendedor {UserId} desde Auth.",
-                        sellerUserId.Value
-                    );
-                }
-            }
-
-            return new NotificationRecipient(
-                sellerUserId.Value,
-                resolvedEmail,
-                resolvedName
-            );
-        }
-
-        if (!string.IsNullOrWhiteSpace(sellerEmail))
-        {
-            return new NotificationRecipient(
-                null,
-                sellerEmail.Trim(),
-                Normalize(sellerName)
-            );
-        }
-
-        if (!Guid.TryParse(createdBy, out var creatorUserId) || creatorUserId == Guid.Empty)
-            return null;
-
-        var creator = await ResolveDirectoryUserAsync(creatorUserId, cancellationToken);
-
-        return new NotificationRecipient(
-            creatorUserId,
-            Normalize(creator?.Email),
-            DisplayName(creator)
-        );
-    }
-
-    private async Task<SellerDirectoryUser?> ResolveDirectoryUserAsync(
-        Guid userId,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var pricingUsers = await authDirectory.GetPricingUsersAsync(cancellationToken);
-            var user = pricingUsers.FirstOrDefault(x => x.UserId == userId);
-            if (user is not null) return user;
-
-            var sellers = await authDirectory.GetSellersAsync(cancellationToken);
-            user = sellers.FirstOrDefault(x => x.UserId == userId);
-            if (user is not null) return user;
-
-            var executives = await authDirectory.GetSalesExecutivesAsync(cancellationToken);
-            return executives.FirstOrDefault(x => x.UserId == userId);
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
-        {
-            logger.LogWarning(
-                exception,
-                "No se pudieron resolver los datos del usuario {UserId} desde Auth.",
-                userId
-            );
-            return null;
-        }
+        var sellerList = sellers.ToArray();
+        var sellerIds = sellerList.Select(x => x.UserId).ToHashSet();
+        var sellerEmails = sellerList.Select(x => Normalize(x.Email))
+            .OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return authorized
+            .Where(x => x.UserId != Guid.Empty && !sellerIds.Contains(x.UserId))
+            .Select(x => Normalize(x.Email) is { } email && sellerEmails.Contains(email)
+                ? x with { Email = null }
+                : x)
+            .DistinctBy(x => x.UserId)
+            .ToArray();
     }
 
     private Task QueueAsync(
