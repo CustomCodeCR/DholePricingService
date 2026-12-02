@@ -1,3 +1,8 @@
+## [1.35.23] - 2026-12-02 · DH-20261202-PRICING-DIRECT-SELLER-PROJECTION
+
+- PATCH: separar presentación ALL IN de la ruta real vía Panamá; restaurar campos comerciales autorizados del vendedor sin mezclar revisiones ni exponer costos internos.
+- Candidato 1.172.2; CI, staging y promoción pendientes.
+
 ## [1.35.21] - 2026-12-01
 
 - Route staging/production jobs to dedicated runner pools, coordinate shared host deployment leases and remove per-deploy image pruning. Preserve health checks, migrations and runtime contracts.
