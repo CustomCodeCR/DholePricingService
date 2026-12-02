@@ -511,13 +511,16 @@ public sealed class CreateRateCommandHandler(
                 command.CreatedBy
             );
 
+            var equipmentWeightKg = command.Containers.Sum(x => x.UnitWeightsKg?.Sum() ?? 0m);
+            var effectiveDeclaredWeightKg = command.ShipmentMode is ShipmentMode.Fcl or ShipmentMode.Ftl && equipmentWeightKg > 0m
+                ? equipmentWeightKg : command.TotalWeightKg;
             var cargoProfile = RateCargoProfileFactory.Create(
                 command.ShipmentMode,
                 command.KgPerCbm,
                 command.CargoLines,
                 command.TotalPackages,
                 command.TotalPallets,
-                command.TotalWeightKg,
+                effectiveDeclaredWeightKg,
                 command.TotalVolumeCbm,
                 command.ContainerTypeCode
             );
