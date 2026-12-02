@@ -550,6 +550,15 @@ public static class SellerRateEndpoints
             SellerReceivedAtUtc = (DateTime?)null,
             SellerReceivedBy = (Guid?)null,
             ShipmentMode = shipmentMode,
+            IncotermName = Text(previous, "IncotermName"),
+            IncotermCode = Text(previous, "IncotermCode"),
+            CarrierName = Text(previous, "CarrierName"),
+            AgentName = Text(previous, "AgentName"),
+            TotalPackages = Field(previous, "TotalPackages").ValueKind == JsonValueKind.Number ? (int?)Number(previous, "TotalPackages") : null,
+            TotalWeightKg = Field(previous, "TotalWeightKg").ValueKind == JsonValueKind.Number ? (decimal?)Amount(previous, "TotalWeightKg") : null,
+            TotalVolumeCbm = Field(previous, "TotalVolumeCbm").ValueKind == JsonValueKind.Number ? (decimal?)Amount(previous, "TotalVolumeCbm") : null,
+            TotalPallets = Field(previous, "TotalPallets").ValueKind == JsonValueKind.Number ? (int?)Number(previous, "TotalPallets") : null,
+            FreeDays = Field(previous, "FreeDays").ValueKind == JsonValueKind.Number ? (int?)Number(previous, "FreeDays") : null,
             ContainerQuantity = Number(previous, "ContainerQuantity"),
             ContainerTypeName = Text(previous, "ContainerTypeName"),
             PolName = Text(previous, "PolName"),
@@ -570,7 +579,7 @@ public static class SellerRateEndpoints
         };
     }
 
-    // Never expose Pricing costs, margins or internal supplier data to a seller.
+    // Expose commercial provider names only; never expose Pricing costs, margins or internal supplier data.
     // Seller API returns only the commercial information found in their quotation.
     private static object ToSellerView(RateDto rate) => new
     {
@@ -594,6 +603,15 @@ public static class SellerRateEndpoints
         rate.SellerReceivedAtUtc,
         rate.SellerReceivedBy,
         rate.ShipmentMode,
+        rate.IncotermName,
+        rate.IncotermCode,
+        rate.CarrierName,
+        rate.AgentName,
+        rate.TotalPackages,
+        rate.TotalWeightKg,
+        rate.TotalVolumeCbm,
+        rate.TotalPallets,
+        rate.FreeDays,
         rate.ContainerQuantity,
         rate.ContainerTypeName,
         rate.PolName,
