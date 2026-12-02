@@ -552,7 +552,8 @@ public static class RateRequestEndpoints
         RateRequest request,
         IPricingNotificationRecipientProvider recipientProvider,
         IIntegrationEventOutboxWriter outbox,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        bool updated = false
     )
     {
         var recipients = await recipientProvider.GetPricingRecipientsAsync(cancellationToken);
@@ -568,8 +569,12 @@ public static class RateRequestEndpoints
         var client = request.ClientName ?? "Cliente sin definir";
         var equipmentText = equipmentType ?? request.ShipmentMode ?? "Equipo sin definir";
         var modification = RateModificationRequestPayload.IsModification(request.PayloadJson);
-        var subject = modification ? "Nueva solicitud de modificación de tarifa" : "Nueva solicitud de tarifa de Ventas";
-        var body = modification
+        var subject = updated ? "Solicitud de modificación actualizada por Ventas"
+            : modification ? "Nueva solicitud de modificación de tarifa" : "Nueva solicitud de tarifa de Ventas";
+        var editSuffix = updated ? ":" + Guid.NewGuid().ToString("N") : "";
+        var body = updated
+            ? $"{seller} actualizó los cambios solicitados para {client}. Revise la misma solicitud antes de continuar."
+            : modification
             ? $"{seller} solicitó cambios en la tarifa de {client}. Ruta: {route}. Revise los cambios y genere una nueva revisión."
             : $"{seller} envió una solicitud para {client}. Ruta: {route}. Contenedor/equipo: {equipmentText}.";
 
@@ -626,7 +631,7 @@ public static class RateRequestEndpoints
                 NotificationEventName,
                 NotificationEventName,
                 systemNotificationRequest,
-                correlationId: $"pricing-rate-request:{request.Id:N}:system:{recipient.UserId:N}",
+                correlationId: $"pricing-rate-request:{request.Id:N}:system:{recipient.UserId:N}{editSuffix}",
                 cancellationToken: cancellationToken
             );
 
@@ -659,7 +664,7 @@ public static class RateRequestEndpoints
                 NotificationEventName,
                 NotificationEventName,
                 emailNotificationRequest,
-                correlationId: $"pricing-rate-request:{request.Id:N}:email:{recipient.UserId:N}",
+                correlationId: $"pricing-rate-request:{request.Id:N}:email:{recipient.UserId:N}{editSuffix}",
                 cancellationToken: cancellationToken
             );
         }
