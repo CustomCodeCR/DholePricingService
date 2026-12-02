@@ -1,3 +1,8 @@
+## [1.35.26] - 2026-12-02 · DH-20261202-ALL-IN-MULTIMODAL-ONLY
+
+- PATCH: ALL IN exclusivo de FCL multimodal; las rutas marítimas directas conservan el desglose comercial, incluso con indicadores históricos erróneos. No cambia importes, rutas ni contratos REST/realtime.
+- CI y staging pendientes; sin autorización de producción.
+
 ## [1.35.25] - 2026-12-02 · DH-20261202-SELLER-COMMERCIAL-CONTEXT-UNIT-WEIGHTS
 
 - PATCH: recuperar información logística para Ventas, distinguir fuentes y mantener intactos los importes de la revisión publicada.
