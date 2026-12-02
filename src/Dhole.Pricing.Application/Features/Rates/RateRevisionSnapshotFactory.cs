@@ -40,7 +40,7 @@ internal static class RateRevisionSnapshotFactory
             TotalCostUsd = totals.CostUsd, TotalSaleUsd = totals.SaleUsd, TotalUtilityUsd = totals.UtilityUsd,
             TotalCostCrc = totals.CostCrc, TotalSaleCrc = totals.SaleCrc, TotalUtilityCrc = totals.UtilityCrc,
             MarginPercentage = totals.MarginPercentage, rate.RequiredApproval,
-            Containers = rate.RateContainers.Select(x => new { x.ContainerTypeId, x.ContainerTypeName, x.ContainerTypeCode, x.Quantity }),
+            Containers = rate.RateContainers.Select(x => new { x.ContainerTypeId, x.ContainerTypeName, x.ContainerTypeCode, x.Quantity, x.UnitWeightsKg }),
             Services = rate.RateServices.Select(x => new { x.ServiceId, x.ServiceName, x.ServiceCode }),
             Details = rate.RateDetails.Select(x => new { x.Id, x.CostId, x.Name, x.CostDetailType, x.CostType, x.ChargeBasis,
                 x.CurrencyId, x.CurrencyName, x.CurrencyCode, x.CostAmount, x.SaleAmount, x.UtilityAmount, x.Quantity, x.Notes, x.BillToClient, x.ApplyDestinationTax, x.DestinationTaxRate, x.DestinationTaxAmount })
