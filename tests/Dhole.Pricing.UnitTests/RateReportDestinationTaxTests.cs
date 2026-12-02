@@ -62,7 +62,7 @@ public sealed class RateReportDestinationTaxTests
     [TestMethod]
     public void QuoteAllIn_PreservesSubtotalAndAddsSelectedVatToPayableTotal()
     {
-        var rate = CreateRate();
+        var rate = CreateRate(multimodal: true);
         rate.ConfigureCommercialPresentation(true);
         var taxed = AddLine(rate, "Cargos destino", 125m);
         taxed.ConfigureDestinationTax(true, 13m);
@@ -150,7 +150,7 @@ public sealed class RateReportDestinationTaxTests
     [TestMethod]
     public void AllInWithoutExchangeRate_RendersSeparateCurrencies()
     {
-        var rate = CreateRate();
+        var rate = CreateRate(multimodal: true);
         rate.ConfigureCommercialPresentation(true);
         AddLine(rate, "Flete USD", 100m);
         rate.AddRateDetail(rate.Id, null, "Cargos destino CRC",
@@ -171,7 +171,7 @@ public sealed class RateReportDestinationTaxTests
     [TestMethod]
     public void AllInWithExchangeRate_ConvertsAndKeepsSingleLine()
     {
-        var rate = CreateRate();
+        var rate = CreateRate(multimodal: true);
         rate.ConfigureCommercialPresentation(true);
         rate.ConfigureExchangeRateSnapshot(
             purchase: 495m, sale: 500m, applied: 500m, rateDate: DateTime.UtcNow.Date,
@@ -193,7 +193,7 @@ public sealed class RateReportDestinationTaxTests
     [TestMethod]
     public void AllInWithHistoricalCurrencyCode_UsesCurrencyName()
     {
-        var rate = CreateRate();
+        var rate = CreateRate(multimodal: true);
         rate.ConfigureCommercialPresentation(true);
         rate.AddRateDetail(rate.Id, null, "Flete código histórico",
             CostDetailType.Freight, CostType.Variable, ChargeBasis.PerShipment,
@@ -243,7 +243,7 @@ public sealed class RateReportDestinationTaxTests
     [TestMethod]
     public void AllInQuote_ExcludesZeroSaleChargesWithoutChangingPayableAmount()
     {
-        var rate = CreateRate();
+        var rate = CreateRate(multimodal: true);
         rate.ConfigureCommercialPresentation(true);
         AddLine(rate, "AWB sin venta", 0m);
         AddLine(rate, "Manejos", 75m);
@@ -266,13 +266,16 @@ public sealed class RateReportDestinationTaxTests
     private static JsonDocument Report(RateHeader rate) =>
         JsonDocument.Parse(new RateReportDataFactory(new ConfigurationBuilder().Build()).CreateDataJson(rate));
 
-    private static RateHeader CreateRate() => RateHeader.Create(
+    private static RateHeader CreateRate(bool multimodal = false) => RateHeader.Create(
         rateCode: "QUO-VAT01-000001", sourceImportFclRateId: null,
         agentId: Guid.NewGuid(), agentName: "Grupo Castro Fallas", agentCode: "GCF",
         carrierId: Guid.NewGuid(), carrierName: "Naviera", carrierCode: "CAR",
         polId: Guid.NewGuid(), polName: "Ningbo, China", polCode: "CNNGB",
-        poeId: Guid.NewGuid(), poeName: "Caldera, Costa Rica", poeCode: "CRCAL",
-        podId: null, podName: null, podCode: null,
+        poeId: Guid.NewGuid(), poeName: multimodal ? "Balboa, Panamá" : "Caldera, Costa Rica",
+        poeCode: multimodal ? "PABLB" : "CRCAL",
+        podId: multimodal ? Guid.NewGuid() : null,
+        podName: multimodal ? "San José, Costa Rica" : null,
+        podCode: multimodal ? "CRSJO" : null,
         containerTypeId: Guid.NewGuid(), containerTypeName: "40 High Cube", containerTypeCode: "40HC",
         incotermId: Guid.NewGuid(), incotermName: "FOB", incotermCode: "FOB",
         currencyId: Guid.NewGuid(), currencyName: "USD", currencyCode: "USD",
