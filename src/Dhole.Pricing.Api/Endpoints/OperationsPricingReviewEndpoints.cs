@@ -373,7 +373,7 @@ public static class OperationsPricingReviewEndpoints
                     "destination_charges" => "DestinationCharge", _ => null
                 };
                 if (string.IsNullOrWhiteSpace(name) || expectedType is null || string.IsNullOrWhiteSpace(basis)) return false;
-                var marker = "OperationsAdditional:" + id.ToString("D");
+                var marker = "OperationsAdditional:" + id.ToString("D") + ":" + section;
                 var matches = rate.RateDetails.Where(line => line.Notes?.Contains(marker, StringComparison.OrdinalIgnoreCase) == true).ToArray();
                 if (matches.Length != 1) return false;
                 var line = matches[0];
