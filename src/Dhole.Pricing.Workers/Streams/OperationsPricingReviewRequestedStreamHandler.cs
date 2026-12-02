@@ -34,6 +34,11 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             !root.TryGetProperty("commercialRevision", out var revision) || !revision.TryGetInt32(out var revisionNumber) || revisionNumber < 1 ||
             !root.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array)
             throw new InvalidOperationException("Operations review evidence is invalid.");
+        if (root.TryGetProperty("amendmentVersion", out var amendment) &&
+            (!amendment.TryGetInt64(out var amendmentNumber) || amendmentNumber < 0 ||
+            (amendmentNumber > 0 && (!root.TryGetProperty("amendedAtUtc", out var amendedAt) ||
+                amendedAt.ValueKind != JsonValueKind.String || !amendedAt.TryGetDateTimeOffset(out _)))))
+            throw new InvalidOperationException("Invalid Operations review amendment version.");
         foreach (var row in rows.EnumerateArray())
             if (row.ValueKind != JsonValueKind.Object ||
                 !row.TryGetProperty("Field", out var field) || field.ValueKind != JsonValueKind.String ||
@@ -68,12 +73,37 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             Reason = message.Reason.Trim(), EvidenceJson = message.EvidenceJson, RequestedBy = message.RequestedBy,
             RequestedAtUtc = message.RequestedAtUtc ?? DateTimeOffset.UtcNow
         };
-        var previous = await db.OperationsReviewRequests.AsNoTracking()
+        var amendmentVersion = review.EvidenceAmendmentVersion();
+        if (amendmentVersion > 0 && (review.ServiceCode != "QUOTE_DISCREPANCY" || review.ServiceId != review.OperationsRequestId ||
+            review.QuoteId is null || review.AcceptedOptionId is null))
+            throw new InvalidOperationException("Only a linked quote discrepancy can be amended.");
+        var previous = await db.OperationsReviewRequests
             .SingleOrDefaultAsync(x => x.OperationsRequestId == message.ReviewRequestId, cancellationToken);
         if (previous is not null)
         {
-            if (!previous.MatchesRequest(review))
+            var persistedVersion = previous.EvidenceAmendmentVersion();
+            if (!previous.MatchesRequest(review, includeReason: amendmentVersion == 0 && persistedVersion == 0))
                 throw new InvalidOperationException("Conflicting Operations commercial review request identity.");
+            // Ignore old deliveries and apply a newer explicit amendment exactly once.
+            if (amendmentVersion < persistedVersion) return;
+            if (amendmentVersion > persistedVersion)
+            {
+                previous.Reason = review.Reason;
+                previous.EvidenceJson = review.EvidenceJson;
+                previous.Status = "PENDING_REVIEW";
+                previous.DecidedBy = null;
+                previous.DecidedAtUtc = null;
+                previous.DecisionReason = null;
+                previous.ClearLease();
+                previous.WorkStatus = null;
+                previous.WorkVersion++;
+                previous.Version++;
+                // Existing DbContext enqueues the Pricing realtime collection invalidation atomically.
+                await db.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            if (amendmentVersion > 0 && !previous.MatchesRequest(review))
+                throw new InvalidOperationException("Conflicting evidence for the same amendment version.");
             if (review.EvidenceJson is not null)
             {
                 if (previous.EvidenceJson is not null && previous.EvidenceJson != review.EvidenceJson)
@@ -110,8 +140,9 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             db.ChangeTracker.Clear();
             var concurrent = await db.OperationsReviewRequests.AsNoTracking()
                 .SingleOrDefaultAsync(x => x.OperationsRequestId == message.ReviewRequestId, cancellationToken);
-            if (concurrent is not null && concurrent.MatchesRequest(review) &&
-                (review.EvidenceJson is null || concurrent.EvidenceJson == review.EvidenceJson))
+            if (concurrent is not null && concurrent.MatchesRequest(review, includeReason: false) &&
+                (concurrent.EvidenceAmendmentVersion() > amendmentVersion ||
+                (concurrent.MatchesRequest(review) && (review.EvidenceJson is null || concurrent.EvidenceJson == review.EvidenceJson))))
                 return;
             throw;
         }

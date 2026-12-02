@@ -1,3 +1,7 @@
+## [1.35.29] - 2026-12-02 · DH-20261202-OPERATIONS-REVIEW-AMENDMENT
+
+- PATCH candidate: accept explicitly versioned Operations review amendments in the same work item, ignore older deliveries, revoke outdated leases and publish existing realtime invalidation. Include amendment version in decisions and reject recovery of pre-amendment quote revisions. Coordinated candidate only; CI and staging required.
+
 ## [1.35.28] - 2026-12-02 · DH-20261202-PRICING-LOW-MARGIN-NOTIFICATION-ACL
 
 - PATCH: restringir el correo y la notificación interna de margen bajo a usuarios activos con permiso explícito de aprobación; excluir el rol Vendedor y sus direcciones compartidas, sin fallback a solicitante o creador. Mantener entrega comercial independiente y correlación Outbox. Pruebas de regresión incorporadas; CI/staging pendientes.

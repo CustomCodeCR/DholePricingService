@@ -181,7 +181,7 @@ public static class OperationsPricingReviewEndpoints
                     review.OperationsRequestId, review.CaseId, review.CompanyId,
                     review.ServiceId, review.QuoteId, review.AcceptedOptionId,
                     review.Status, review.DecidedBy, review.DecidedAtUtc,
-                    review.DecisionReason, review.Version
+                    review.DecisionReason, review.Version, amendmentVersion = review.EvidenceAmendmentVersion()
                 },
                 correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
                 cancellationToken: ct);
@@ -246,7 +246,7 @@ public static class OperationsPricingReviewEndpoints
         if (rate is null || rate.RevisionNumber != input.RevisionNumber ||
             !string.Equals(rate.ReapprovalReason, "Solicitado por operativo", StringComparison.Ordinal) ||
             previous is null || (previous.CreatedBy != actor && previous.CreatedBy != review.DecidedBy) ||
-            previous.CreatedAtUtc < review.RequestedAtUtc.UtcDateTime)
+            previous.CreatedAtUtc < (review.EvidenceAmendedAtUtc() ?? review.RequestedAtUtc).UtcDateTime)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_SAVED_REVISION_NOT_VERIFIED" });
 
         var marker = $"Revisión {input.RevisionNumber} guardada; conciliación operativa pendiente.";
@@ -290,7 +290,7 @@ public static class OperationsPricingReviewEndpoints
             new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId,
                 review.CompanyId, review.ServiceId, review.QuoteId, review.AcceptedOptionId,
                 status = review.Status, review.DecidedBy, review.DecidedAtUtc, review.DecisionReason,
-                review.Version, savedRevision = rate.RevisionNumber, costs, savedSnapshotJson },
+                review.Version, amendmentVersion = review.EvidenceAmendmentVersion(), savedRevision = rate.RevisionNumber, costs, savedSnapshotJson },
             correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
             cancellationToken: ct);
         try { await db.SaveChangesAsync(ct); }
