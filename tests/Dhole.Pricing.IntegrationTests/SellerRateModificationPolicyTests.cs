@@ -55,11 +55,18 @@ public sealed class SellerRateModificationPolicyTests
              "TotalWeightKg":0}
             """);
         var root = document.RootElement;
-        Assert.AreEqual("FOB", SellerRateEndpoints.SellerText(root, "IncotermName"));
-        Assert.AreEqual(47496m, SellerRateEndpoints.SellerEquipmentWeight(SellerRateEndpoints.SellerField(root, "Containers")));
-        var line = SellerRateEndpoints.SellerCargoLines(SellerRateEndpoints.SellerField(root, "CargoLinesJson")).Single();
-        Assert.AreEqual(47496m, SellerRateEndpoints.SellerNumber(line, "WeightKg"));
-        Assert.AreEqual("Maquinaria", SellerRateEndpoints.SellerText(line, "Description"));
-        Assert.IsNull(SellerRateEndpoints.SellerEquipmentWeight(default));
+        // These helpers are intentionally internal to the API. Exercise them without
+        // broadening the production API surface merely for this test.
+        object? Invoke(string name, params object[] args) =>
+            typeof(SellerRateEndpoints).GetMethod(name, System.Reflection.BindingFlags.Static |
+                System.Reflection.BindingFlags.NonPublic)!.Invoke(null, args);
+        var containers = (System.Text.Json.JsonElement)Invoke("SellerField", root, "Containers")!;
+        var cargo = (System.Text.Json.JsonElement)Invoke("SellerField", root, "CargoLinesJson")!;
+        Assert.AreEqual("FOB", Invoke("SellerText", root, "IncotermName"));
+        Assert.AreEqual(47496m, Invoke("SellerEquipmentWeight", containers));
+        var line = ((System.Text.Json.JsonElement[])Invoke("SellerCargoLines", cargo)!).Single();
+        Assert.AreEqual(47496m, Invoke("SellerNumber", line, "WeightKg"));
+        Assert.AreEqual("Maquinaria", Invoke("SellerText", line, "Description"));
+        Assert.IsNull(Invoke("SellerEquipmentWeight", default(System.Text.Json.JsonElement)));
     }
 }
