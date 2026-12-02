@@ -1,3 +1,8 @@
+## [1.35.25] - 2026-12-02 · DH-20261202-SELLER-COMMERCIAL-CONTEXT-WEIGHTS
+
+- PATCH: recuperar datos logísticos del vendedor identificando su fuente, preservar la revisión comercial publicada y guardar los pesos por contenedor y totales en FCL/FTL desde creación, edición y modificación.
+- Candidato 1.172.4; CI, staging y promoción pendientes.
+
 ## [1.35.24] - 2026-12-02 · DH-20261202-SELLER-EDIT-PENDING-MODIFICATION
 
 - PATCH: editar solicitudes de modificación pendientes desde el dashboard y detalle del vendedor reutilizando el wizard y la API PUT. Conservar QUO, ID, revisión original, SLA y estado de trabajo; validar titularidad y reserva de Pricing, recalcular diferencias y notificar por outbox.
