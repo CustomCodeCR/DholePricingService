@@ -65,7 +65,7 @@ public static class SellerRateRequestEndpoints
     {
         var userId = context.GetCurrentUserId();
         if (userId is null || userId == Guid.Empty) return Results.Unauthorized();
-        var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateServices)
+        var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateServices).Include(x => x.RateContainers)
             .FirstOrDefaultAsync(x => x.Id == rateId && !x.IsDeleted, ct);
         if (rate is null) return Results.NotFound();
         if (!visibility.CanManageAllCommercialRates(context.User, rate)
@@ -156,7 +156,7 @@ public static class SellerRateRequestEndpoints
     {
         var sellerId = httpContext.GetCurrentUserId();
         if (sellerId is null || sellerId == Guid.Empty) return Results.Unauthorized();
-        var rate = await db.RateHeaders.Include(x => x.RateServices)
+        var rate = await db.RateHeaders.Include(x => x.RateServices).Include(x => x.RateContainers)
             .FirstOrDefaultAsync(x => x.Id == rateId && !x.IsDeleted, cancellationToken);
         if (rate is null) return Results.NotFound();
         var ownsRate = await sellerAccess.CanReadAsync(rate, sellerId.Value, cancellationToken);
@@ -406,7 +406,7 @@ public static class SellerRateRequestEndpoints
         {
             if (payloadJson.Length > 250000)
                 return Results.BadRequest(new { message = "La solicitud supera el tamaño permitido." });
-            var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateServices)
+            var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateServices).Include(x => x.RateContainers)
                 .FirstOrDefaultAsync(x => x.Id == linkedRateId && !x.IsDeleted, cancellationToken);
             if (rate is null) return Results.NotFound();
             sourceRevisionNumber = RateModificationRequestPayload.SourceRevisionNumber(previousPayload);
