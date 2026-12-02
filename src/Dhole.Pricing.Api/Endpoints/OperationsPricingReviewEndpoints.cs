@@ -252,6 +252,12 @@ public static class OperationsPricingReviewEndpoints
             previous.CreatedAtUtc < (review.EvidenceAmendedAtUtc() ?? review.RequestedAtUtc).UtcDateTime)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_SAVED_REVISION_NOT_VERIFIED" });
 
+        // Validate each generic new charge against persisted Pricing amounts.
+        // Client-side draft checks are not the authority for commercial approval.
+        if (!await VerifyAdditionalChargesAsync(review, rate, catalog, ct))
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_ADDITIONAL_CHARGES_INCOMPLETE",
+                message = "Complete los rubros adicionales solicitados: costo, moneda, base y venta deben coincidir con la evidencia de Operations." });
+
         // Save prepares the exact draft, but cannot approve it or reconcile Operations.
         if (rate.PendingReapproval && string.Equals(rate.ReapprovalReason, "Solicitado por operativo", StringComparison.Ordinal))
         {
@@ -335,6 +341,63 @@ public static class OperationsPricingReviewEndpoints
         if (target == RateStatus.AcceptedByClient && rate.Status is not (RateStatus.Sent or RateStatus.RequestedByClient or RateStatus.Expired)) return false;
         return await db.OperationsReviewRequests.AsNoTracking().AnyAsync(x => x.AcceptedOptionId == rateId &&
             x.ServiceCode == "QUOTE_DISCREPANCY" && x.Status == "REVISION_REQUIRED" && x.PreparedRevisionNumber == rate.RevisionNumber, ct);
+    }
+
+    private static async Task<bool> VerifyAdditionalChargesAsync(PricingOperationsReviewRequest review,
+        RateHeader rate, IPricingConfigCatalogClient catalog, CancellationToken ct)
+    {
+        if (string.IsNullOrWhiteSpace(review.EvidenceJson)) return true;
+        try
+        {
+            using var evidence = JsonDocument.Parse(review.EvidenceJson);
+            if (!evidence.RootElement.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array) return false;
+            var additions = rows.EnumerateArray().Where(row => row.TryGetProperty("Additional", out var data) &&
+                data.ValueKind != JsonValueKind.Null).ToArray();
+            if (additions.Length == 0) return true;
+            var currencies = await catalog.GetActiveByGroupAsync(PricingConstants.CatalogSlugs.Currencies, ct);
+            var commercial = RateCommercialQuoteSnapshot.Create(rate);
+            var seen = new HashSet<Guid>();
+            foreach (var row in additions)
+            {
+                var field = row.GetProperty("Field").GetString() ?? "";
+                if (!field.StartsWith("cost:", StringComparison.Ordinal) || !Guid.TryParse(field[5..], out var id) ||
+                    id == Guid.Empty || !seen.Add(id)) return false;
+                var extra = row.GetProperty("Additional");
+                var name = extra.GetProperty("Name").GetString();
+                var section = extra.GetProperty("Section").GetString();
+                var basis = extra.GetProperty("ChargeBasis").GetString();
+                var pending = extra.GetProperty("PendingCost").GetBoolean();
+                var expectedType = section switch {
+                    "pickup_origin" or "delivery_destination" => "InlandTransport",
+                    "origin_charges" => "OriginCharge", "international_freight" => "Freight",
+                    "destination_charges" => "DestinationCharge", _ => null
+                };
+                if (string.IsNullOrWhiteSpace(name) || expectedType is null || string.IsNullOrWhiteSpace(basis)) return false;
+                var marker = "OperationsAdditional:" + id.ToString("D");
+                var matches = rate.RateDetails.Where(line => line.Notes?.Contains(marker, StringComparison.OrdinalIgnoreCase) == true).ToArray();
+                if (matches.Length != 1) return false;
+                var line = matches[0];
+                var amount = commercial.For(line);
+                if (!string.Equals(name, line.Name, StringComparison.Ordinal) || line.CostDetailType.ToString() != expectedType ||
+                    line.ChargeBasis.ToString() != basis || amount.Quantity <= 0 || amount.SaleSubtotal <= 0) return false;
+                var currency = currencies.SingleOrDefault(item => item.Id == line.CurrencyId);
+                var iso = currency?.Value?.Trim().ToUpperInvariant();
+                if (iso is not { Length: 3 } || !iso.All(c => c is >= 'A' and <= 'Z')) return false;
+                if (pending)
+                {
+                    if (extra.GetProperty("TotalCost").ValueKind != JsonValueKind.Null ||
+                        extra.GetProperty("CurrencyCode").ValueKind != JsonValueKind.Null || amount.CostSubtotal <= 0) return false;
+                }
+                else if (!extra.GetProperty("TotalCost").TryGetDecimal(out var total) || total <= 0 ||
+                    !string.Equals(extra.GetProperty("CurrencyCode").GetString(), iso, StringComparison.Ordinal) ||
+                    Math.Abs(amount.CostSubtotal - total) > 0.01m) return false;
+            }
+            return true;
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            return false;
+        }
     }
 
     private static bool CanUpdateRate(ClaimsPrincipal principal) =>
