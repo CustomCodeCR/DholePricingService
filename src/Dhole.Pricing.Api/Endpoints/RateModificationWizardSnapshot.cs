@@ -95,6 +95,27 @@ internal static class RateModificationWizardSnapshot
         return "";
     }
 
+    private static object[] EquipmentRows(RateHeader rate)
+        => rate.RateContainers.Select(row => (object)new {
+            containerTypeId = row.ContainerTypeId,
+            containerTypeName = row.ContainerTypeName,
+            containerTypeCode = row.ContainerTypeCode,
+            quantity = row.Quantity,
+            unitWeightsKg = row.UnitWeightsKg
+        }).ToArray();
+
+    internal static string EquipmentWeights(JsonElement rows)
+    {
+        if (rows.ValueKind != JsonValueKind.Array) return "";
+        return string.Join("; ", rows.EnumerateArray().Where(row => row.ValueKind == JsonValueKind.Object)
+            .Select(row => {
+                var weights = Property(row, "unitWeightsKg");
+                return (Property(row, "containerTypeId")?.ToString() ?? "") + ": "
+                    + (weights is { ValueKind: JsonValueKind.Array } values
+                        ? string.Join(", ", values.EnumerateArray().Select(value => Comparable(value))) : "");
+            }).OrderBy(value => value, StringComparer.Ordinal));
+    }
+
     public static Dictionary<string, object?> OriginalForm(RateHeader rate)
     {
         var cargo = FirstCargo(rate);
@@ -109,6 +130,8 @@ internal static class RateModificationWizardSnapshot
             ["podId"] = rate.PodId?.ToString() ?? "",
             ["equipmentId"] = rate.ContainerTypeId.ToString(),
             ["equipmentQuantity"] = rate.ContainerQuantity,
+            ["fclContainers"] = mode == "Fcl" ? EquipmentRows(rate) : Array.Empty<object>(),
+            ["landContainers"] = mode == "Ftl" ? EquipmentRows(rate) : Array.Empty<object>(),
             ["incotermId"] = rate.IncotermId?.ToString() ?? "",
             ["serviceIds"] = rate.RateServices.Select(x => x.ServiceId.ToString()).OrderBy(x => x).ToArray(),
             ["loadDate"] = rate.ValidFrom.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -123,8 +146,10 @@ internal static class RateModificationWizardSnapshot
             ["nonStackable"] = false,
             ["overweight"] = false,
             ["cargoValue"] = rate.CargoValue,
-            ["cargoWeightKg"] = CargoDecimal(cargo, "weightKg") is > 0m
-                ? CargoDecimal(cargo, "weightKg") : rate.TotalWeightKg,
+            ["cargoWeightKg"] = mode is "Fcl" or "Ftl"
+                ? (rate.RateContainers.Sum(x => x.UnitWeightsKg.Sum()) is > 0m and var equipmentWeight
+                    ? equipmentWeight : rate.TotalWeightKg > 0m ? rate.TotalWeightKg : CargoDecimal(cargo, "weightKg"))
+                : CargoDecimal(cargo, "weightKg") is > 0m ? CargoDecimal(cargo, "weightKg") : rate.TotalWeightKg,
             ["cargoPackages"] = CargoDecimal(cargo, "packages") is > 0m
                 ? CargoDecimal(cargo, "packages") : rate.TotalPackages,
             ["cargoPallets"] = CargoDecimal(cargo, "pallets") is > 0m
@@ -318,6 +343,14 @@ internal static class RateModificationWizardSnapshot
             var isEmpty = string.IsNullOrWhiteSpace(Comparable(requested));
             changes.Add(new Change(label, wasEmpty ? "Agregar" : isEmpty ? "Eliminar" : "Modificar",
                 Friendly(key, originalValue, oldNames), Friendly(key, requested, display)));
+        }
+        foreach (var key in new[] { "fclContainers", "landContainers" })
+        {
+            if (!current.TryGetProperty(key, out var requestedRows)) continue;
+            var before = EquipmentWeights(original.GetProperty(key));
+            var after = EquipmentWeights(requestedRows);
+            if (before != after)
+                changes.Add(new Change("Pesos individuales (kg)", "Modificar", before, after));
         }
         if (payload.TryGetProperty("sellerContext", out var requestedSellerContext)
             && requestedSellerContext.ValueKind == JsonValueKind.Object)
