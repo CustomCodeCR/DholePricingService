@@ -1,3 +1,8 @@
+## [1.35.24] - 2026-12-02 · DH-20261202-SELLER-EDIT-PENDING-MODIFICATION
+
+- PATCH: editar solicitudes de modificación pendientes desde el dashboard y detalle del vendedor reutilizando el wizard y la API PUT. Conservar QUO, ID, revisión original, SLA y estado de trabajo; validar titularidad y reserva de Pricing, recalcular diferencias y notificar por outbox.
+- Candidato 1.172.3; CI, staging y promoción pendientes.
+
 ## [1.35.23] - 2026-12-02 · DH-20261202-PRICING-DIRECT-SELLER-PROJECTION
 
 - PATCH: separar presentación ALL IN de la ruta real vía Panamá; restaurar campos comerciales autorizados del vendedor sin mezclar revisiones ni exponer costos internos.
