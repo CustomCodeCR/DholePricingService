@@ -87,15 +87,21 @@ print("PASS: Seller modification uses retry-compatible transaction, original CAS
 assert edit.index("db.Entry(entity).State = EntityState.Detached;") < edit.index("ExecuteUpdateAsync(")
 assert "RateModificationRequestPayload.ReadOriginalSellerContext(json)" in edit
 assert "RateModificationRequestPayload.HasApprovedExpiryRenewal(modification)" in edit
-assert "Pricing.ExpiredUpdateApprovalRequired" in edit
+assert "Pricing.ExpiredUpdateApprovalRequired" not in edit
 assert "Pricing.RateRequestNotificationUnavailable" in edit
 assert "StatusCodes.Status503ServiceUnavailable" in edit
 assert "logger.LogError(exception" in edit and "TraceId={TraceId}" in edit
 print("PASS: seller edits preserve renewal approval, reject stale writes and expose actionable dependency errors.")
 
-# Existing modifications use the server submission date, not current expiry status.
-assert "ExpiredRateUpdateApprovalPolicy.RequiresApprovalForExistingModification(" in edit
-assert "entity.RequestedAtUtc" in edit
-assert "ExpiredRateUpdateApprovalPolicy.RequiresApproval(rate, DateTimeOffset.UtcNow)" not in edit
+# The edit endpoint must not re-authorize an existing request. Creation still
+# enforces expiry approval and the generic creation endpoint rejects modifications.
+assert "ExpiredRateUpdateApprovalPolicy." not in edit
+assert 'modification["expiryRenewal"] =' not in edit
+assert "RateModificationRequestPayload.HasApprovedExpiryRenewal(modification)" in edit
+assert "sourceRevisionNumber != rate.RevisionNumber" in edit
+assert "x.SellerUserId == currentUserId.Value" in edit
 assert seller[:start].count("ExpiredRateUpdateApprovalPolicy.RequiresApproval(rate, DateTimeOffset.UtcNow)") >= 2
-print("PASS: existing seller edits use the original submission date; new requests retain approval gates.")
+assert seller[:start].count("ExpiredRateUpdateApprovalPolicy.IsApprovedAsync(") >= 2
+general = Path("src/Dhole.Pricing.Api/Endpoints/RateRequestEndpoints.cs").read_text(encoding="utf-8")
+assert "if (RateModificationRequestPayload.IsModification(payloadJson))" in general
+print("PASS: existing seller edits cannot reauthorize or bypass new-request approval; ownership and revision checks remain.")
