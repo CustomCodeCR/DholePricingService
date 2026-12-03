@@ -353,8 +353,10 @@ public static class SellerRateRequestEndpoints
         HttpContext httpContext,
         IPricingNotificationRecipientProvider recipientProvider,
         IIntegrationEventOutboxWriter outbox,
+        ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
+        var logger = loggerFactory.CreateLogger("Pricing.SellerRateRequestEdit");
         var currentUserId = httpContext.GetCurrentUserId();
         if (!currentUserId.HasValue || currentUserId.Value == Guid.Empty)
             return Results.Unauthorized();
@@ -400,6 +402,13 @@ public static class SellerRateRequestEndpoints
         if (poeSelectionError is not null)
             return Results.BadRequest(new { code = "Pricing.RateRequestInvalidPoeSelection", message = poeSelectionError });
 
+        if (request.Payload.TryGetProperty("supportDocuments", out var documents)
+            && documents.ValueKind != JsonValueKind.Null
+            && (documents.ValueKind != JsonValueKind.Array
+                || documents.EnumerateArray().Any(document => document.ValueKind != JsonValueKind.Object)))
+            return Results.BadRequest(new { code = "Pricing.RateRequestInvalidSupportDocuments",
+                message = "Los documentos de respaldo deben ser una lista de archivos válidos." });
+
         var payloadJson = request.Payload.GetRawText();
         int? sourceRevisionNumber = null;
         if (isModification)
@@ -420,18 +429,29 @@ public static class SellerRateRequestEndpoints
                 .OrderBy(x => x.RequestedAtUtc).Select(x => x.PayloadJson).ToListAsync(cancellationToken);
             foreach (var json in related)
             {
-                if (RateModificationRequestPayload.IsModification(json)) continue;
-                using var originalDocument = JsonDocument.Parse(json);
-                if (originalDocument.RootElement.TryGetProperty("sellerContext", out var context)
-                    && context.ValueKind == JsonValueKind.Object)
-                { originalSellerContext = context.Clone(); break; }
+                var context = RateModificationRequestPayload.ReadOriginalSellerContext(json);
+                if (context.HasValue)
+                { originalSellerContext = context.Value; break; }
             }
 
             var saved = JsonNode.Parse(previousPayload) as JsonObject;
             if (saved is null || saved["modification"] is not JsonObject modification)
                 return Results.Conflict(new { message = "No se pudo recuperar la revisión original de la solicitud." });
+            // Authorization already recorded by the server remains valid for this
+            // unchanged source revision. Legacy or newly expired requests must
+            // obtain the authoritative approval, never cast arbitrary JSON to bool.
+            var expiryRenewal = RateModificationRequestPayload.HasApprovedExpiryRenewal(modification);
+            if (!expiryRenewal && ExpiredRateUpdateApprovalPolicy.RequiresApproval(rate, DateTimeOffset.UtcNow))
+            {
+                if (!await ExpiredRateUpdateApprovalPolicy.IsApprovedAsync(db, rate.Id, rate.RevisionNumber, cancellationToken))
+                    return Results.Conflict(new { code = "Pricing.ExpiredUpdateApprovalRequired",
+                        message = "Solicite autorización a jefatura para renovar esta tarifa vencida. La solicitud existente se conserva." });
+                expiryRenewal = true;
+                modification["expiryRenewal"] = true;
+            }
+
             var comparison = RateModificationWizardSnapshot.Compare(rate, request.Payload, originalSellerContext);
-            if (modification["expiryRenewal"]?.GetValue<bool>() == true)
+            if (expiryRenewal)
                 comparison.Add(new RateModificationWizardSnapshot.Change("Vigencia", "Actualizar",
                     rate.ValidTo.ToString("dd/MM/yyyy"), "Renovación autorizada por jefatura; Pricing debe confirmar la nueva vigencia."));
             if (comparison.Count == 0)
@@ -459,6 +479,10 @@ public static class SellerRateRequestEndpoints
             request.DestinationName,
             payloadJson);
         entity.SetRoute(request.PoeId, request.PoeName, request.PodId, request.PodName);
+
+        // ExecuteUpdate is the only writer of the request. Detach BEFORE the CAS:
+        // on a conflict, endpoint auditing must not flush the rejected tracked edit.
+        db.Entry(entity).State = EntityState.Detached;
 
         async Task<IResult> PersistAsync(bool isRetry)
         {
@@ -536,10 +560,6 @@ public static class SellerRateRequestEndpoints
                 });
             }
 
-            // ExecuteUpdate wrote the corrected request atomically; detach the stale
-            // tracked entity before flushing notifications so no later SaveChanges
-            // can overwrite a Pricing claim from another connection.
-            db.Entry(entity).State = EntityState.Detached;
             if (wasReturned || isModification)
             {
                 await RateRequestEndpoints.QueuePricingRealtimeNotificationAsync(
@@ -556,8 +576,29 @@ public static class SellerRateRequestEndpoints
         // Npgsql enables retry-on-failure; explicit transactions must execute
         // inside the provider strategy, including their queries and commit.
         var attempt = 0;
-        return await db.Database.CreateExecutionStrategy().ExecuteAsync(
-            () => PersistAsync(attempt++ > 0));
+        try
+        {
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync(
+                () => PersistAsync(attempt++ > 0));
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested
+            && exception is HttpRequestException or TaskCanceledException)
+        {
+            // The transaction was rolled back during disposal. Do not let endpoint
+            // audit SaveChanges persist any rolled-back notification entities.
+            db.ChangeTracker.Clear();
+            logger.LogError(exception, "Seller modification notification dependency failed. RequestId={RequestId} TraceId={TraceId}",
+                id, httpContext.TraceIdentifier);
+            return Results.Json(new { code = "Pricing.RateRequestNotificationUnavailable",
+                message = "No se pudo confirmar la notificación a Pricing. No se guardaron los cambios; vuelva a intentar." },
+                statusCode: StatusCodes.Status503ServiceUnavailable);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            logger.LogError(exception, "Seller modification persistence failed. RequestId={RequestId} TraceId={TraceId}",
+                id, httpContext.TraceIdentifier);
+            throw;
+        }
     }
 
     private sealed record UpdateSellerRateRequest(
