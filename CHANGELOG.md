@@ -1,3 +1,7 @@
+## [1.35.31] - 2026-12-02 · DH-20261202-SELLER-MODIFICATION-RETRY
+
+- PATCH: execute seller modification writes and durable realtime Outbox within the Npgsql retry strategy. Keep original compare-and-swap, ownership, QUO revision, SLA, and Pricing lease safeguards; discard rolled-back Outbox entries and reconcile ambiguous commits without republishing. CI and authenticated staging pending.
+
 ## [1.35.28] - 2026-12-02 · DH-20261202-PRICING-LOW-MARGIN-NOTIFICATION-ACL
 
 - PATCH: restringir el correo y la notificación interna de margen bajo a usuarios activos con permiso explícito de aprobación; excluir el rol Vendedor y sus direcciones compartidas, sin fallback a solicitante o creador. Mantener entrega comercial independiente y correlación Outbox. Pruebas de regresión incorporadas; CI/staging pendientes.
