@@ -53,6 +53,12 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         // immutable Pricing revision. Never generates a Dynamics write.
         group.MapPost("/{rateId:guid}/dynamics-sync/reconcile-existing",
             ReconcileConfirmedAsync);
+        // Dedicated version-aware routes fail closed on older deployments;
+        // legacy clients retain the current-revision contract.
+        group.MapPost("/{rateId:guid}/dynamics-sync/reconcile-confirmed-revision",
+            ReconcileConfirmedAsync);
+        group.MapPost("/{rateId:guid}/dynamics-sync/reconcile-existing-revision",
+            ReconcileConfirmedAsync);
         // Recover the missing sale line on a confirmed, existing UPSERT header.
         // Never use this for CREATE, ambiguous line writes or stale revisions.
         group.MapPost("/{rateId:guid}/dynamics-sync/resume-partial",
@@ -1022,8 +1028,10 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         IHttpClientFactory clients, IConfiguration configuration, CancellationToken ct)
     {
         if (!CanApproveRecovery(http.User)) return Results.Forbid();
-        var reconcileExisting = http.Request.Path.Value?.EndsWith(
-            "/reconcile-existing", StringComparison.Ordinal) == true;
+        var path = http.Request.Path.Value ?? "";
+        var explicitRevision = path.EndsWith("-revision", StringComparison.Ordinal);
+        var reconcileExisting = path.EndsWith("/reconcile-existing", StringComparison.Ordinal) ||
+            path.EndsWith("/reconcile-existing-revision", StringComparison.Ordinal);
         var rate = await db.RateHeaders.AsNoTracking()
             .Where(x => x.Id == rateId && !x.IsDeleted)
             .Select(x => new { x.Status, x.RevisionNumber })
@@ -1035,9 +1043,10 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         // evidence even when a newer revision is pending commercial approval.
         // This never authorizes a retry or a Dataverse write.
         var targetRevision = rate.RevisionNumber;
-        if (http.Request.Query.TryGetValue("revisionNumber", out var requestedRevision))
+        if (explicitRevision)
         {
-            if (requestedRevision.Count != 1 ||
+            if (!http.Request.Query.TryGetValue("revisionNumber", out var requestedRevision) ||
+                requestedRevision.Count != 1 ||
                 !int.TryParse(requestedRevision[0], out targetRevision) ||
                 targetRevision < 1 || targetRevision > rate.RevisionNumber)
                 return Results.BadRequest(new { code = "invalid_reconciliation_revision" });
