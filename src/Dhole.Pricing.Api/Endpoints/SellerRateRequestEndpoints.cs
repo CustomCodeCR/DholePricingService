@@ -450,9 +450,6 @@ public static class SellerRateRequestEndpoints
             payloadJson = saved.ToJsonString();
         }
 
-        // The edit and its durable realtime notification must commit together.
-        await using var transaction = isModification
-            ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
         entity.UpdateSubmission(
             priority,
             request.ClientName,
@@ -463,70 +460,104 @@ public static class SellerRateRequestEndpoints
             payloadJson);
         entity.SetRoute(request.PoeId, request.PoeName, request.PodId, request.PodName);
 
-        // Both seller edits and Pricing claims must compete in the database, not
-        // against an earlier in-memory snapshot. A claim between the GET above
-        // and this write must win: stale seller tabs cannot overwrite Pricing work.
-        var now = DateTime.UtcNow;
-        var updated = await db.RateRequests
-            .Where(x => x.Id == id && x.SellerUserId == currentUserId.Value
-                && x.Status == (wasReturned ? RateRequestStatus.Returned : RateRequestStatus.Open)
-                && x.RateId == linkedRateId && x.PayloadJson == previousPayload
-                && (!isModification || (x.PreparedRevisionNumber == null
-                    && db.RateHeaders.Any(rate => rate.Id == linkedRateId && !rate.IsDeleted
-                        && rate.RevisionNumber == sourceRevisionNumber)))
-                && (x.LockExpiresAtUtc == null || x.LockExpiresAtUtc <= now))
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(x => x.Priority, entity.Priority)
-                .SetProperty(x => x.Status, entity.Status)
-                .SetProperty(x => x.RequestedAtUtc, entity.RequestedAtUtc)
-                .SetProperty(x => x.DueAtUtc, entity.DueAtUtc)
-                .SetProperty(x => x.SlaReminderSentAtUtc, entity.SlaReminderSentAtUtc)
-                .SetProperty(x => x.ClientName, entity.ClientName)
-                .SetProperty(x => x.ExecutiveName, entity.ExecutiveName)
-                .SetProperty(x => x.ShipmentMode, entity.ShipmentMode)
-                .SetProperty(x => x.OriginName, entity.OriginName)
-                .SetProperty(x => x.DestinationName, entity.DestinationName)
-                .SetProperty(x => x.PayloadJson, entity.PayloadJson)
-                .SetProperty(x => x.PoeId, entity.PoeId)
-                .SetProperty(x => x.PoeName, entity.PoeName)
-                .SetProperty(x => x.PodId, entity.PodId)
-                .SetProperty(x => x.PodName, entity.PodName),
-                cancellationToken);
-
-        if (updated != 1)
+        async Task<IResult> PersistAsync(bool isRetry)
         {
-            var latest = await db.RateRequests.AsNoTracking()
-                .Where(x => x.Id == id && x.SellerUserId == currentUserId.Value)
-                .Select(x => new { x.LockExpiresAtUtc, x.LockedByName })
-                .FirstOrDefaultAsync(cancellationToken);
-            if (latest is null) return Results.NotFound();
-            if (latest.LockExpiresAtUtc > DateTime.UtcNow)
+            if (isRetry)
+            {
+                // Discard pending Outbox entities from a rolled-back attempt. Keep the
+                // original compare-and-swap snapshot, never overwrite a newer edit.
+                db.ChangeTracker.Clear();
+                // A connection loss during Commit may mean the first attempt succeeded.
+                // The payload and route are committed together with the Outbox.
+                var alreadyCommitted = await db.RateRequests.AsNoTracking().AnyAsync(x =>
+                    x.Id == id && x.SellerUserId == currentUserId.Value
+                    && x.RateId == linkedRateId && x.PayloadJson == entity.PayloadJson
+                    && x.Priority == entity.Priority && x.Status == entity.Status
+                    && x.ClientName == entity.ClientName && x.ExecutiveName == entity.ExecutiveName
+                    && x.ShipmentMode == entity.ShipmentMode && x.OriginName == entity.OriginName
+                    && x.DestinationName == entity.DestinationName && x.PoeId == entity.PoeId
+                    && x.PoeName == entity.PoeName && x.PodId == entity.PodId
+                    && x.PodName == entity.PodName, cancellationToken);
+                if (alreadyCommitted) return Results.Ok(entity.Id);
+            }
+
+            // The edit and its durable realtime notification must commit together.
+            await using var transaction = isModification
+                ? await db.Database.BeginTransactionAsync(cancellationToken) : null;
+            // Both seller edits and Pricing claims must compete in the database, not
+            // against an earlier in-memory snapshot. A claim between the GET above
+            // and this write must win: stale seller tabs cannot overwrite Pricing work.
+            var now = DateTime.UtcNow;
+            var updated = await db.RateRequests
+                .Where(x => x.Id == id && x.SellerUserId == currentUserId.Value
+                    && x.Status == (wasReturned ? RateRequestStatus.Returned : RateRequestStatus.Open)
+                    && x.RateId == linkedRateId && x.PayloadJson == previousPayload
+                    && (!isModification || (x.PreparedRevisionNumber == null
+                        && db.RateHeaders.Any(rate => rate.Id == linkedRateId && !rate.IsDeleted
+                            && rate.RevisionNumber == sourceRevisionNumber)))
+                    && (x.LockExpiresAtUtc == null || x.LockExpiresAtUtc <= now))
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(x => x.Priority, entity.Priority)
+                    .SetProperty(x => x.Status, entity.Status)
+                    .SetProperty(x => x.RequestedAtUtc, entity.RequestedAtUtc)
+                    .SetProperty(x => x.DueAtUtc, entity.DueAtUtc)
+                    .SetProperty(x => x.SlaReminderSentAtUtc, entity.SlaReminderSentAtUtc)
+                    .SetProperty(x => x.ClientName, entity.ClientName)
+                    .SetProperty(x => x.ExecutiveName, entity.ExecutiveName)
+                    .SetProperty(x => x.ShipmentMode, entity.ShipmentMode)
+                    .SetProperty(x => x.OriginName, entity.OriginName)
+                    .SetProperty(x => x.DestinationName, entity.DestinationName)
+                    .SetProperty(x => x.PayloadJson, entity.PayloadJson)
+                    .SetProperty(x => x.PoeId, entity.PoeId)
+                    .SetProperty(x => x.PoeName, entity.PoeName)
+                    .SetProperty(x => x.PodId, entity.PodId)
+                    .SetProperty(x => x.PodName, entity.PodName),
+                    cancellationToken);
+
+            if (updated != 1)
+            {
+                var latest = await db.RateRequests.AsNoTracking()
+                    .Where(x => x.Id == id && x.SellerUserId == currentUserId.Value)
+                    .Select(x => new { x.LockExpiresAtUtc, x.LockedByName })
+                    .FirstOrDefaultAsync(cancellationToken);
+                if (latest is null) return Results.NotFound();
+                if (latest.LockExpiresAtUtc > DateTime.UtcNow)
+                    return Results.Conflict(new
+                    {
+                        code = "Pricing.RateRequestAlreadyClaimed",
+                        message = $"La solicitud está siendo atendida por {latest.LockedByName ?? "Pricing"}. No se guardaron los cambios.",
+                        ownerName = latest.LockedByName,
+                        expiresAtUtc = latest.LockExpiresAtUtc,
+                    });
                 return Results.Conflict(new
                 {
-                    code = "Pricing.RateRequestAlreadyClaimed",
-                    message = $"La solicitud está siendo atendida por {latest.LockedByName ?? "Pricing"}. No se guardaron los cambios.",
-                    ownerName = latest.LockedByName,
-                    expiresAtUtc = latest.LockExpiresAtUtc,
+                    code = "Pricing.RateRequestEditConflict",
+                    message = "La solicitud cambió de estado o fue vinculada a una tarifa. No se guardaron los cambios.",
                 });
-            return Results.Conflict(new
+            }
+
+            // ExecuteUpdate wrote the corrected request atomically; detach the stale
+            // tracked entity before flushing notifications so no later SaveChanges
+            // can overwrite a Pricing claim from another connection.
+            db.Entry(entity).State = EntityState.Detached;
+            if (wasReturned || isModification)
             {
-                code = "Pricing.RateRequestEditConflict",
-                message = "La solicitud cambió de estado o fue vinculada a una tarifa. No se guardaron los cambios.",
-            });
+                await RateRequestEndpoints.QueuePricingRealtimeNotificationAsync(
+                    entity, recipientProvider, outbox, cancellationToken, updated: isModification);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            if (transaction is not null) await transaction.CommitAsync(cancellationToken);
+            return Results.Ok(entity.Id);
+
         }
 
-        // ExecuteUpdate wrote the corrected request atomically; detach the stale
-        // tracked entity before flushing notifications so no later SaveChanges
-        // can overwrite a Pricing claim from another connection.
-        db.Entry(entity).State = EntityState.Detached;
-        if (wasReturned || isModification)
-        {
-            await RateRequestEndpoints.QueuePricingRealtimeNotificationAsync(
-                entity, recipientProvider, outbox, cancellationToken, updated: isModification);
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
-        return Results.Ok(entity.Id);
+        if (!isModification) return await PersistAsync(false);
+
+        // Npgsql enables retry-on-failure; explicit transactions must execute
+        // inside the provider strategy, including their queries and commit.
+        var attempt = 0;
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync(
+            () => PersistAsync(attempt++ > 0));
     }
 
     private sealed record UpdateSellerRateRequest(
