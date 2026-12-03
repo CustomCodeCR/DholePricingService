@@ -1023,6 +1023,19 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             : Results.Conflict(new { code = "partial_resume_state_changed" });
     }
 
+    internal static bool TrySelectReconciliationRevision(
+        int currentRevision, bool explicitRevision, int requestedCount,
+        string? requestedRevision, out int targetRevision)
+    {
+        targetRevision = currentRevision;
+        if (currentRevision < 1) return false;
+        if (!explicitRevision) return true;
+        return requestedCount == 1 &&
+            int.TryParse(requestedRevision, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out targetRevision) &&
+            targetRevision >= 1 && targetRevision <= currentRevision;
+    }
+
     private static async Task<IResult> ReconcileConfirmedAsync(
         Guid rateId, HttpContext http, ServiceDbContext db,
         IHttpClientFactory clients, IConfiguration configuration, CancellationToken ct)
@@ -1042,15 +1055,11 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         // An explicit historical revision may be reconciled by read-only
         // evidence even when a newer revision is pending commercial approval.
         // This never authorizes a retry or a Dataverse write.
-        var targetRevision = rate.RevisionNumber;
-        if (explicitRevision)
-        {
-            if (!http.Request.Query.TryGetValue("revisionNumber", out var requestedRevision) ||
-                requestedRevision.Count != 1 ||
-                !int.TryParse(requestedRevision[0], out targetRevision) ||
-                targetRevision < 1 || targetRevision > rate.RevisionNumber)
-                return Results.BadRequest(new { code = "invalid_reconciliation_revision" });
-        }
+        var requestedRevision = http.Request.Query["revisionNumber"];
+        if (!TrySelectReconciliationRevision(rate.RevisionNumber, explicitRevision,
+                requestedRevision.Count, requestedRevision.Count == 1 ? requestedRevision[0] : null,
+                out var targetRevision))
+            return Results.BadRequest(new { code = "invalid_reconciliation_revision" });
         if (targetRevision == rate.RevisionNumber &&
             rate.Status != RateStatus.AcceptedByClient)
             return Results.Conflict(new { code = "sync_rate_not_eligible" });
