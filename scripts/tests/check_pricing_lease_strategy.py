@@ -64,3 +64,20 @@ writer = Path("src/Dhole.Pricing.Persistence/Messaging/IntegrationEventOutboxWri
 assert "dbContext.OutboxMessages.AddAsync(message, cancellationToken)" in writer
 assert "SaveChanges" not in writer
 print("PASS: Operations review decisions and saved revision use a single retry-compatible atomic SaveChanges.")
+
+
+# Regression: editing an existing seller modification must enter the provider
+# execution strategy before beginning its explicit transaction.
+seller = Path("src/Dhole.Pricing.Api/Endpoints/SellerRateRequestEndpoints.cs").read_text(encoding="utf-8")
+start = seller.index("private static async Task<IResult> UpdateMineAsync(")
+end = seller.index("private sealed record UpdateSellerRateRequest", start)
+edit = seller[start:end]
+assert edit.count("BeginTransactionAsync(cancellationToken)") == 1
+assert "async Task<IResult> PersistAsync(bool isRetry)" in edit
+assert "if (!isModification) return await PersistAsync(false);" in edit
+assert re.search(r"CreateExecutionStrategy\(\)\.ExecuteAsync\(\s*\(\) => PersistAsync\(attempt\+\+ > 0\)\)", edit)
+assert edit.index("db.ChangeTracker.Clear()") < edit.index("if (alreadyCommitted) return Results.Ok(entity.Id)") < edit.index("BeginTransactionAsync(cancellationToken)")
+assert "x.PayloadJson == previousPayload" in edit and "rate.RevisionNumber == sourceRevisionNumber" in edit
+assert "x.LockExpiresAtUtc == null || x.LockExpiresAtUtc <= now" in edit
+assert edit.index("BeginTransactionAsync(cancellationToken)") < edit.index("ExecuteUpdateAsync(") < edit.index("QueuePricingRealtimeNotificationAsync(") < edit.index("await db.SaveChangesAsync(cancellationToken)") < edit.index("await transaction.CommitAsync(cancellationToken)")
+print("PASS: Seller modification uses retry-compatible transaction, original CAS and atomic Outbox.")
