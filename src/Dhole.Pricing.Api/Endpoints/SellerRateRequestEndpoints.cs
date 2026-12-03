@@ -437,19 +437,11 @@ public static class SellerRateRequestEndpoints
             var saved = JsonNode.Parse(previousPayload) as JsonObject;
             if (saved is null || saved["modification"] is not JsonObject modification)
                 return Results.Conflict(new { message = "No se pudo recuperar la revisión original de la solicitud." });
-            // Evaluate expiry at the immutable server-side submission time, not
-            // today's status: an open request does not become a new renewal when
-            // its unchanged source quote expires while waiting for Pricing.
+            // Creation already enforces expired-quote approval. Editing this
+            // owned, open request is not a new renewal or a direct quote edit.
+            // Preserve only server-stored approval metadata; never infer a new
+            // approval from the current validity or historical timestamps.
             var expiryRenewal = RateModificationRequestPayload.HasApprovedExpiryRenewal(modification);
-            if (!expiryRenewal && ExpiredRateUpdateApprovalPolicy.RequiresApprovalForExistingModification(
-                    rate.ValidTo, new DateTimeOffset(DateTime.SpecifyKind(entity.RequestedAtUtc, DateTimeKind.Utc))))
-            {
-                if (!await ExpiredRateUpdateApprovalPolicy.IsApprovedAsync(db, rate.Id, rate.RevisionNumber, cancellationToken))
-                    return Results.Conflict(new { code = "Pricing.ExpiredUpdateApprovalRequired",
-                        message = "Solicite autorización a jefatura para renovar esta tarifa vencida. La solicitud existente se conserva." });
-                expiryRenewal = true;
-                modification["expiryRenewal"] = true;
-            }
 
             var comparison = RateModificationWizardSnapshot.Compare(rate, request.Payload, originalSellerContext);
             if (expiryRenewal)
