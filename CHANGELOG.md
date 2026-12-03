@@ -1,3 +1,7 @@
+## [1.35.33] - 2026-12-02 · DH-20261202-SELLER-MODIFICATION-HISTORICAL-EXPIRY
+
+- PATCH: evaluar el vencimiento de solicitudes de modificación existentes según RequestedAtUtc y la vigencia de la revisión original, sin aprobación retroactiva. Mantener autorización para nuevas solicitudes vencidas y las protecciones CAS/Outbox. Pruebas de regresión añadidas; CI y staging pendientes.
+
 ## [1.35.32] - 2026-12-02 · DH-20261202-SELLER-EXPIRED-MODIFICATION-500
 
 - PATCH: validar metadatos históricos, conservar la autorización de renovación por revisión, evitar escrituras rechazadas por CAS y devolver 503 si Auth/Notificaciones no están disponibles. Pruebas de regresión incorporadas; CI/staging pendientes.
