@@ -207,6 +207,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                     x.LastError, error = Diagnostic(x.ResponseJson),
                     x.CreatedAtUtc, x.NextAttemptAtUtc, x.CompletedAtUtc,
                     currentRateRevision = rate?.RevisionNumber,
+                    currentRateStatus = rate?.Status.ToString(),
                     retryBlockReason,
                     retryableWithoutDuplicateRisk =
                         retryBlockReason is null && CanRetry(x.Status, x.ResponseJson)
@@ -1027,14 +1028,29 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             .Where(x => x.Id == rateId && !x.IsDeleted)
             .Select(x => new { x.Status, x.RevisionNumber })
             .SingleOrDefaultAsync(ct);
-        if (rate is null || rate.Status != RateStatus.AcceptedByClient)
+        if (rate is null)
+            return Results.Conflict(new { code = "sync_rate_not_eligible" });
+
+        // An explicit historical revision may be reconciled by read-only
+        // evidence even when a newer revision is pending commercial approval.
+        // This never authorizes a retry or a Dataverse write.
+        var targetRevision = rate.RevisionNumber;
+        if (http.Request.Query.TryGetValue("revisionNumber", out var requestedRevision))
+        {
+            if (requestedRevision.Count != 1 ||
+                !int.TryParse(requestedRevision[0], out targetRevision) ||
+                targetRevision < 1 || targetRevision > rate.RevisionNumber)
+                return Results.BadRequest(new { code = "invalid_reconciliation_revision" });
+        }
+        if (targetRevision == rate.RevisionNumber &&
+            rate.Status != RateStatus.AcceptedByClient)
             return Results.Conflict(new { code = "sync_rate_not_eligible" });
         var job = await db.DynamicsQuoteSyncJobs.AsNoTracking()
-            .Where(x => x.RateId == rateId && x.RevisionNumber == rate.RevisionNumber)
+            .Where(x => x.RateId == rateId && x.RevisionNumber == targetRevision)
             .SingleOrDefaultAsync(ct);
         if (job is null) return Results.NotFound(new { code = "sync_job_not_found" });
         if (job.Status == "Completed")
-            return Results.Ok(new { status = "Completed", alreadyReconciled = true });
+            return Results.Ok(new { status = "Completed", revisionNumber = job.RevisionNumber, alreadyReconciled = true });
         if (job.Status != "NeedsAttention")
             return Results.Conflict(new { code = "sync_job_not_ready_for_reconciliation" });
         // The comparison amount comes exclusively from the persisted immutable
@@ -1062,7 +1078,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             "https://api.logisticacastrofallas.com/api/dynamics-connector/keyed/templates/crear_oferta";
         var url = prefix + "/write-result?connectionCode=principal&dholeRateId=" +
             Uri.EscapeDataString(rateId.ToString("D")) +
-            "&revisionNumber=" + rate.RevisionNumber.ToString(
+            "&revisionNumber=" + job.RevisionNumber.ToString(
                 System.Globalization.CultureInfo.InvariantCulture) +
             "&expectedSaleAmount=" + Uri.EscapeDataString(expectedSale.ToString(
                 System.Globalization.CultureInfo.InvariantCulture));
@@ -1132,7 +1148,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                 ct);
         return affected == 1
             ? Results.Ok(new {
-                status = "Completed", quoteId, lineId,
+                status = "Completed", revisionNumber = job.RevisionNumber, quoteId, lineId,
                 message = reconcileExisting
                     ? "La única línea existente ya coincide con la venta de la revisión. Conciliada sin escribir en Dynamics."
                     : "QUO y línea de venta conciliadas sin otro POST a Dataverse."
