@@ -92,3 +92,10 @@ assert "Pricing.RateRequestNotificationUnavailable" in edit
 assert "StatusCodes.Status503ServiceUnavailable" in edit
 assert "logger.LogError(exception" in edit and "TraceId={TraceId}" in edit
 print("PASS: seller edits preserve renewal approval, reject stale writes and expose actionable dependency errors.")
+
+# Existing modifications use the server submission date, not current expiry status.
+assert "ExpiredRateUpdateApprovalPolicy.RequiresApprovalForExistingModification(" in edit
+assert "entity.RequestedAtUtc" in edit
+assert "ExpiredRateUpdateApprovalPolicy.RequiresApproval(rate, DateTimeOffset.UtcNow)" not in edit
+assert seller[:start].count("ExpiredRateUpdateApprovalPolicy.RequiresApproval(rate, DateTimeOffset.UtcNow)") >= 2
+print("PASS: existing seller edits use the original submission date; new requests retain approval gates.")
