@@ -45,6 +45,31 @@ public sealed class ExpiredRateUpdateApprovalPolicyTests
         Assert.IsFalse(ExpiredRateUpdateApprovalPolicy.RequiresApproval(
             RateStatus.Sent, new DateTime(2026, 11, 19), lateCostaRica));
     }
+    [TestMethod]
+    public void ExistingModification_SubmittedBeforeExpiry_DoesNotRequireRetroactiveApproval()
+    {
+        var validUntil = new DateTime(2026, 11, 30);
+        var submitted = new DateTimeOffset(2026, 11, 29, 18, 0, 0, TimeSpan.Zero);
+        Assert.IsTrue(ExpiredRateUpdateApprovalPolicy.RequiresApproval(
+            RateStatus.Expired, validUntil, new DateTimeOffset(2026, 12, 2, 18, 0, 0, TimeSpan.Zero)));
+        Assert.IsFalse(ExpiredRateUpdateApprovalPolicy.RequiresApprovalForExistingModification(
+            validUntil, submitted));
+    }
+
+    [TestMethod]
+    public void ExistingModification_SubmittedOnExpiryDayInCostaRica_DoesNotRequireApproval()
+    {
+        Assert.IsFalse(ExpiredRateUpdateApprovalPolicy.RequiresApprovalForExistingModification(
+            new DateTime(2026, 11, 30), new DateTimeOffset(2026, 12, 1, 5, 59, 0, TimeSpan.Zero)));
+    }
+
+    [TestMethod]
+    public void ExistingModification_SubmittedAfterExpiry_StillRequiresApproval()
+    {
+        Assert.IsTrue(ExpiredRateUpdateApprovalPolicy.RequiresApprovalForExistingModification(
+            new DateTime(2026, 11, 30), new DateTimeOffset(2026, 12, 1, 6, 0, 0, TimeSpan.Zero)));
+    }
+
     private static ClaimsPrincipal Principal(params Claim[] claims)
         => new(new ClaimsIdentity(claims, authenticationType: "unit-test"));
 
