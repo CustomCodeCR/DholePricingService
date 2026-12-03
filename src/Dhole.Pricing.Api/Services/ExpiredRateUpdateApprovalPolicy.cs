@@ -28,14 +28,6 @@ public static class ExpiredRateUpdateApprovalPolicy
             || DateOnly.FromDateTime(validUntil) < todayInCostaRica;
     }
 
-    // The current Expired status cannot tell whether the same revision was
-    // expired when an existing seller modification was originally submitted.
-    // New submissions still use RequiresApproval, including the status guard.
-    public static bool RequiresApprovalForExistingModification(
-        DateTime validUntil, DateTimeOffset requestedAtUtc)
-        => DateOnly.FromDateTime(validUntil) < DateOnly.FromDateTime(
-            TimeZoneInfo.ConvertTime(requestedAtUtc, CostaRica).DateTime);
-
     /// <summary>
     /// La aprobación por vencimiento aplica a vendedores, no a Pricing o Superadmin.
     /// Los permisos normales del endpoint PUT y las restricciones de estado se mantienen.
