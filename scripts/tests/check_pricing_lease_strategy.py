@@ -48,3 +48,14 @@ assert "x.PayloadJson == previousPayload" in edit and "rate.RevisionNumber == so
 assert "x.LockExpiresAtUtc == null || x.LockExpiresAtUtc <= now" in edit
 assert edit.index("BeginTransactionAsync(cancellationToken)") < edit.index("ExecuteUpdateAsync(") < edit.index("QueuePricingRealtimeNotificationAsync(") < edit.index("await db.SaveChangesAsync(cancellationToken)") < edit.index("await transaction.CommitAsync(cancellationToken)")
 print("PASS: Seller modification uses retry-compatible transaction, original CAS and atomic Outbox.")
+
+# Rejected compare-and-swap edits must not stay tracked for the endpoint
+# audit's later SaveChanges. Notification failure must roll back the edit.
+assert edit.index("db.Entry(entity).State = EntityState.Detached;") < edit.index("ExecuteUpdateAsync(")
+assert "RateModificationRequestPayload.ReadOriginalSellerContext(json)" in edit
+assert "RateModificationRequestPayload.HasApprovedExpiryRenewal(modification)" in edit
+assert "Pricing.ExpiredUpdateApprovalRequired" in edit
+assert "Pricing.RateRequestNotificationUnavailable" in edit
+assert "StatusCodes.Status503ServiceUnavailable" in edit
+assert "logger.LogError(exception" in edit and "TraceId={TraceId}" in edit
+print("PASS: seller edits preserve renewal approval, reject stale writes and expose actionable dependency errors.")

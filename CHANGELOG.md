@@ -1,3 +1,7 @@
+## [1.35.32] - 2026-12-02 · DH-20261202-SELLER-EXPIRED-MODIFICATION-500
+
+- PATCH: conservar autorización de vencimiento por revisión, validar metadatos históricos, impedir escrituras rechazadas por CAS y mantener Outbox atómico. Pruebas incorporadas. CI/staging pendientes.
+
 ## [1.35.31] - 2026-12-02 · DH-20261202-SELLER-MODIFICATION-RETRY
 
 - PATCH: execute seller modification writes and durable realtime Outbox within the Npgsql retry strategy. Keep original compare-and-swap, ownership, QUO revision, SLA, and Pricing lease safeguards; discard rolled-back Outbox entries and reconcile ambiguous commits without republishing. CI and authenticated staging pending.
