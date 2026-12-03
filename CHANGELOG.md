@@ -1,3 +1,7 @@
+## [1.35.34] - 2026-12-02 · DH-20261202-SELLER-MODIFICATION-EDIT-NO-REAUTH
+
+- PATCH: eliminar la reautorización de vencimiento en PUT de una modificación existente; conservar exclusivamente la autorización registrada al crearla. El POST de nueva modificación conserva la autorización obligatoria. No altera revisión, propietario, CAS, Outbox ni SLA. Guardas de regresión actualizadas; CI y staging pendientes.
+
 ## [1.35.33] - 2026-12-02 · DH-20261202-SELLER-MODIFICATION-HISTORICAL-EXPIRY
 
 - PATCH: evaluar el vencimiento de solicitudes de modificación existentes según RequestedAtUtc y la vigencia de la revisión original, sin aprobación retroactiva. Mantener autorización para nuevas solicitudes vencidas y las protecciones CAS/Outbox. Pruebas de regresión añadidas; CI y staging pendientes.
