@@ -1,3 +1,7 @@
+## [1.35.35] - 2026-12-03 · DH-20261203-DYNAMICS-REVISION-RECONCILIATION-1886
+
+- PATCH: conciliar explícitamente una revisión histórica de Dynamics mediante evidencia de solo lectura, sin reenviar ni cambiar la aceptación actual. Exponer estado comercial actual y revisión conciliada. CI y staging pendientes.
+
 ## [1.35.34] - 2026-12-02 · DH-20261202-SELLER-MODIFICATION-EDIT-NO-REAUTH
 
 - PATCH: eliminar la reautorización de vencimiento en PUT de una modificación existente; conservar exclusivamente la autorización registrada al crearla. El POST de nueva modificación conserva la autorización obligatoria. No altera revisión, propietario, CAS, Outbox ni SLA. Guardas de regresión actualizadas; CI y staging pendientes.
