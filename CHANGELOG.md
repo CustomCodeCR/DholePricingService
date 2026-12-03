@@ -1,3 +1,7 @@
+## [1.35.31] - 2026-12-02 · DH-20261202-SELLER-MODIFICATION-RETRY
+
+- PATCH: execute seller modification writes and durable realtime Outbox within the Npgsql retry strategy. Keep original compare-and-swap, ownership, QUO revision, SLA, and Pricing lease safeguards; discard rolled-back Outbox entries and reconcile ambiguous commits without republishing. CI and authenticated staging pending.
+
 ## [1.35.30] - 2026-12-02 · DH-20261202-OPERATIONS-MODIFICATION-REAPPROVAL
 
 - PATCH candidate: persist exact prepared Operations quote revision; require normal commercial send and client acceptance before reconciliation. Reject stale/unsent approval, clear preparation on amended evidence, recover accepted revisions through durable Outbox. CI and authenticated staging pending.
