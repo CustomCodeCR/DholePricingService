@@ -88,4 +88,42 @@ public sealed class SellerRateModificationPolicyTests
         Assert.AreNotEqual(RateModificationWizardSnapshot.EquipmentWeights(before.RootElement),
             RateModificationWizardSnapshot.EquipmentWeights(after.RootElement));
     }
+
+    [TestMethod]
+    public void HistoricalModificationMetadata_RejectsInvalidJsonTypesWithoutThrowing()
+    {
+        foreach (var payload in new[]
+        {
+            """{"kind":"Modification","modification":[]}""",
+            """{"kind":"Modification","modification":{"sourceRevisionNumber":"invalid"}}""",
+            """{"kind":"Modification","modification":{"sourceRevisionNumber":null}}"""
+        })
+            Assert.AreEqual(int.MaxValue, RateModificationRequestPayload.SourceRevisionNumber(payload));
+
+        Assert.AreEqual(7, RateModificationRequestPayload.SourceRevisionNumber(
+            """{"kind":"Modification","modification":{"sourceRevisionNumber":7}}"""));
+    }
+
+    [TestMethod]
+    public void HistoricalSellerContext_SkipsScalarMalformedAndModificationPayloads()
+    {
+        foreach (var payload in new[] { "null", "[]", "42", "{", """{"sellerContext":[]}""",
+            """{"kind":"Modification","sellerContext":{"cargoWeightKg":1}}""" })
+            Assert.IsNull(RateModificationRequestPayload.ReadOriginalSellerContext(payload));
+        var original = RateModificationRequestPayload.ReadOriginalSellerContext(
+            """{"sellerContext":{"cargoWeightKg":47502}}""");
+        Assert.IsTrue(original.HasValue);
+        Assert.AreEqual(47502, original.Value.GetProperty("cargoWeightKg").GetInt32());
+    }
+
+    [TestMethod]
+    public void HistoricalExpiryRenewal_OnlyAcceptsServerStoredBoolean()
+    {
+        foreach (var payload in new[] { "{}", """{"expiryRenewal":null}""", """{"expiryRenewal":"true"}""",
+            """{"expiryRenewal":[]}""", """{"expiryRenewal":false}""" })
+            Assert.IsFalse(RateModificationRequestPayload.HasApprovedExpiryRenewal(
+                System.Text.Json.Nodes.JsonNode.Parse(payload)!.AsObject()));
+        Assert.IsTrue(RateModificationRequestPayload.HasApprovedExpiryRenewal(
+            System.Text.Json.Nodes.JsonNode.Parse("""{"expiryRenewal":true}""")!.AsObject()));
+    }
 }
