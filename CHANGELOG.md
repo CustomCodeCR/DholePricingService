@@ -1,3 +1,8 @@
+## [1.35.37] - 2026-12-03 · DH-20261204-DYNAMICS-HISTORICAL-CLOSE-DB-1891
+
+- PATCH: evitar materialización EF de registros históricos en cierre de revisiones Dynamics; leer solo autoridad y estado de trabajo, revalidar bajo bloqueo transaccional y conservar evidencia previa. Diagnóstico de fallo por etapa y traceId. No reenvía ni encola cotizaciones. Pruebas de autoridad añadidas; CI, PostgreSQL real y staging pendientes.
+
+
 ## [1.35.36] - 2026-12-03 · DH-20261203-DYNAMICS-CLOSE-SUPERSEDED-1888
 
 - PATCH: cerrar una revisión histórica como Superseded exclusivamente con prueba de no aplicación de todas sus generaciones en Dynamics Connector. Conserva auditoría y no reenvía, no encola ni simula éxito de venta. CI y staging pendientes.
