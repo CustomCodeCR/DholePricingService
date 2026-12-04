@@ -139,6 +139,19 @@ public sealed class OwnLclOriginScopeTests
     }
 
     [TestMethod]
+    public void FcaChinaFallback_UsesGuangzhouReferenceOnlyWithExplicitChinaScope()
+    {
+        Assert.IsTrue(OwnLclOriginScope.TryMatchShanghaiFcaFallback("Wuhan, China", "FCA", true,
+            out var commercialPol, out var matrixPol, out var surcharge));
+        Assert.AreEqual("WUHAN", commercialPol);
+        Assert.AreEqual("GUANGZHOU", matrixPol);
+        Assert.AreEqual(62m, surcharge);
+        Assert.IsFalse(OwnLclOriginScope.TryMatchShanghaiFcaFallback("Wuhan, China", "EXW", true, out _, out _, out _));
+        Assert.IsFalse(OwnLclOriginScope.TryMatchShanghaiFcaFallback("Wuhan, China", "FCA", false, out _, out _, out _));
+        Assert.IsFalse(OwnLclOriginScope.TryMatchShanghaiFcaFallback("Tokyo, Japan", "FCA", true, out _, out _, out _));
+    }
+
+    [TestMethod]
     public void ShanghaiMatrix_RejectsUnknownPorts_InsteadOfChargingShanghaiZero()
     {
         Assert.IsFalse(OwnLclOriginScope.TryMatchShanghaiRate(
