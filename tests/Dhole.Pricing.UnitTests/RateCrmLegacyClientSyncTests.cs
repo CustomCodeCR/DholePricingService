@@ -113,6 +113,50 @@ public sealed class RateCrmLegacyClientSyncTests
         Assert.IsNull(rate.ClientLeadId);
     }
 
+    [TestMethod]
+    public void AuthorizedRevision_CanReplaceAccountAndSwitchBetweenCrmIdentityTypes()
+    {
+        var rate = NewRate();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var lead = Guid.NewGuid();
+        rate.ConfigureClientAccount(first);
+        var originalNumber = rate.QuoNumber;
+        var originalRevision = rate.RevisionNumber;
+        rate.ReassignClientForRevision(second, null, null);
+        Assert.AreEqual(second, rate.ClientAccountId);
+        Assert.IsNull(rate.ClientLeadId);
+        rate.ReassignClientForRevision(null, lead, null);
+        Assert.IsNull(rate.ClientAccountId);
+        Assert.AreEqual(lead, rate.ClientLeadId);
+        var otherLead = Guid.NewGuid();
+        rate.ReassignClientForRevision(null, otherLead, null);
+        Assert.AreEqual(otherLead, rate.ClientLeadId);
+        rate.ReassignClientForRevision(first, null, null);
+        Assert.AreEqual(first, rate.ClientAccountId);
+        Assert.IsNull(rate.ClientLeadId);
+        Assert.AreEqual(originalNumber, rate.QuoNumber);
+        Assert.AreEqual(originalRevision, rate.RevisionNumber);
+    }
+
+    [TestMethod]
+    public void AuthorizedRevision_PreservesOmittedIdentityAndRejectsInvalidSelection()
+    {
+        var rate = NewRate();
+        var account = Guid.NewGuid();
+        rate.ConfigureClientAccount(account);
+        rate.ReassignClientForRevision(null, null, null);
+        Assert.AreEqual(account, rate.ClientAccountId);
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            rate.ReassignClientForRevision(account, Guid.NewGuid(), null));
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            rate.ReassignClientForRevision(Guid.Empty, null, null));
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            rate.ReassignClientForRevision(null, Guid.Empty, null));
+        Assert.AreEqual(account, rate.ClientAccountId);
+        Assert.IsNull(rate.ClientLeadId);
+    }
+
     private static RateHeader NewRate()
     {
         var today = DateTime.UtcNow.Date;

@@ -200,6 +200,8 @@ public static class PricingAuditSnapshots
             rateHeader.FreeDays,
             rateHeader.ValidFrom,
             rateHeader.ValidTo,
+            rateHeader.ClientAccountId,
+            rateHeader.ClientLeadId,
             rateHeader.ClientName,
             rateHeader.ExecutiveName,
             rateHeader.IdtraNumber,
