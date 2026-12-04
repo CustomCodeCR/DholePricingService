@@ -1,3 +1,7 @@
+## [1.35.36] - 2026-12-03 · DH-20261203-DYNAMICS-CLOSE-SUPERSEDED-1888
+
+- PATCH: cerrar una revisión histórica como Superseded exclusivamente con prueba de no aplicación de todas sus generaciones en Dynamics Connector. Conserva auditoría y no reenvía, no encola ni simula éxito de venta. CI y staging pendientes.
+
 ## [1.35.35] - 2026-12-03 · DH-20261203-DYNAMICS-REVISION-RECONCILIATION-1886
 
 - PATCH: conciliar explícitamente una revisión histórica de Dynamics mediante evidencia de solo lectura, sin reenviar ni cambiar la aceptación actual. Exponer estado comercial actual y revisión conciliada. CI y staging pendientes.
