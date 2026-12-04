@@ -73,7 +73,7 @@ public sealed class DynamicsQuoteHistoricalReconciliationTests
     [TestMethod]
     public void HistoricalClosureFailsClosedOnMissingAuthority()
     {
-        Assert.ThrowsException<System.IO.InvalidDataException>(() =>
+        Assert.ThrowsExactly<System.IO.InvalidDataException>(() =>
             DynamicsQuoteDiagnosticsEndpoints.ParseHistoricalClosureRate(
                 """{"revision_number":3,"status":"AcceptedByClient"}"""));
         var rate = DynamicsQuoteDiagnosticsEndpoints.ParseHistoricalClosureRate(
