@@ -59,6 +59,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             ReconcileConfirmedAsync);
         group.MapPost("/{rateId:guid}/dynamics-sync/reconcile-existing-revision",
             ReconcileConfirmedAsync);
+        group.MapPost("/{rateId:guid}/dynamics-sync/close-superseded-revision", CloseSupersededAsync);
         // Recover the missing sale line on a confirmed, existing UPSERT header.
         // Never use this for CREATE, ambiguous line writes or stale revisions.
         group.MapPost("/{rateId:guid}/dynamics-sync/resume-partial",
@@ -127,7 +128,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             .Take(150)
             .ToListAsync(cancellationToken);
         var completed = await db.DynamicsQuoteSyncJobs.AsNoTracking()
-            .Where(x => x.Status == "Completed")
+            .Where(x => x.Status == "Completed" || x.Status == "Superseded")
             .OrderByDescending(x => x.CompletedAtUtc)
             .Take(25)
             .ToListAsync(cancellationToken);
@@ -189,7 +190,8 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                 processing = Count("Processing"),
                 retry = Count("Retry"),
                 needsAttention = Count("NeedsAttention"),
-                completed = Count("Completed")
+                completed = Count("Completed"),
+                superseded = Count("Superseded")
             },
             issues = jobs.Select(x =>
             {
@@ -1172,6 +1174,103 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                     : "QUO y línea de venta conciliadas sin otro POST a Dataverse."
             })
             : Results.Conflict(new { code = "sync_reconciliation_state_changed" });
+    }
+
+    // Close only a superseded job whose entire attempted write history is
+    // proven to have had no effect. Never call execute, retry or enqueue here.
+    internal static bool CanCloseSuperseded(int currentRevision, int targetRevision,
+        string currentStatus, string jobStatus, int recoveryAttempt) =>
+        targetRevision >= 1 && targetRevision < currentRevision &&
+        currentStatus == nameof(RateStatus.AcceptedByClient) &&
+        jobStatus == "NeedsAttention" && recoveryAttempt is >= 0 and < 3;
+
+    internal static bool IsNoEffectProof(JsonElement root, int expectedAttempt) =>
+        root.ValueKind == JsonValueKind.Object &&
+        root.TryGetProperty("eligible", out var eligible) && eligible.ValueKind == JsonValueKind.True &&
+        root.TryGetProperty("noPostExecuted", out var readOnly) && readOnly.ValueKind == JsonValueKind.True &&
+        root.TryGetProperty("nextAttempt", out var attempt) && attempt.ValueKind == JsonValueKind.Number &&
+        attempt.TryGetInt32(out var actualAttempt) && actualAttempt == expectedAttempt &&
+        root.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String &&
+        code.GetString() == "confirmed_header_rejected";
+
+    private static async Task<IResult> CloseSupersededAsync(Guid rateId,
+        HttpContext http, ServiceDbContext db, IHttpClientFactory clients,
+        IConfiguration configuration, CancellationToken ct)
+    {
+        if (!CanApproveRecovery(http.User)) return Results.Forbid();
+        var rate = await db.RateHeaders.AsNoTracking()
+            .Where(r => r.Id == rateId && !r.IsDeleted)
+            .Select(r => new { r.RevisionNumber, r.Status, r.IdtraNumber })
+            .SingleOrDefaultAsync(ct);
+        if (rate is null || rate.Status != RateStatus.AcceptedByClient ||
+            string.IsNullOrWhiteSpace(rate.IdtraNumber))
+            return Results.Conflict(new { code = "sync_rate_not_eligible" });
+        var requested = http.Request.Query["revisionNumber"];
+        if (!TrySelectReconciliationRevision(rate.RevisionNumber, true, requested.Count,
+            requested.Count == 1 ? requested[0] : null, out var target) ||
+            target >= rate.RevisionNumber)
+            return Results.BadRequest(new { code = "invalid_historical_revision" });
+        var job = await db.DynamicsQuoteSyncJobs.AsNoTracking()
+            .SingleOrDefaultAsync(j => j.RateId == rateId && j.RevisionNumber == target, ct);
+        if (job is null) return Results.NotFound(new { code = "sync_job_not_found" });
+        if (job.Status == "Superseded")
+            return Results.Ok(new { status = "Superseded", revisionNumber = target,
+                currentRevision = rate.RevisionNumber, noPostExecuted = true, alreadyClosed = true });
+        if (!CanCloseSuperseded(rate.RevisionNumber, target, rate.Status.ToString(),
+            job.Status, job.RecoveryAttempt))
+            return Results.Conflict(new { code = "historical_job_not_eligible" });
+        var apiKey = configuration["DynamicsQuoteSync:ApiKey"];
+        if (string.IsNullOrWhiteSpace(apiKey))
+            return Results.Conflict(new { code = "dynamics_key_missing" });
+        var attempt = job.RecoveryAttempt + 1;
+        // Connector eligibility checks ALL generations through the stored attempt:
+        // each header must be rejected before write or manually reconciled with
+        // no record ID; neither a create nor update sale line may have been sent.
+        var url = "https://api.logisticacastrofallas.com/api/dynamics-connector/keyed/templates/crear_oferta/recovery-eligibility?connectionCode=principal" +
+            "&dholeRateId=" + rateId.ToString("D") +
+            "&revisionNumber=" + target.ToString(System.Globalization.CultureInfo.InvariantCulture) +
+            "&nextAttempt=" + attempt.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.TryAddWithoutValidation("X-Dhole-Api-Key", apiKey);
+            using var response = await clients.CreateClient("DynamicsQuoteSync").SendAsync(request, ct);
+            if (!response.IsSuccessStatusCode)
+                return Results.Conflict(new { code = "historical_ledger_unavailable", noPostExecuted = true });
+            using var proof = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct));
+            if (!IsNoEffectProof(proof.RootElement, attempt))
+                return Results.Conflict(new { code = "historical_no_effect_not_proven", noPostExecuted = true });
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception)
+        {
+            return Results.Conflict(new { code = "historical_ledger_unavailable", noPostExecuted = true });
+        }
+        var actor = http.User.Claims.FirstOrDefault(c =>
+            c.Type is ClaimTypes.NameIdentifier or "sub")?.Value ?? "dynamics-admin";
+        if (actor.Length > 128) actor = actor[..128];
+        var now = DateTime.UtcNow;
+        var evidence = JsonSerializer.Serialize(new { state = "superseded",
+            stage = "historical_no_effect_confirmed", revisionNumber = target,
+            currentRevision = rate.RevisionNumber, recoveryAttempt = job.RecoveryAttempt,
+            verifiedAtUtc = now, actor, noPostExecuted = true,
+            previousError = job.LastError, previousResponse = job.ResponseJson });
+        var affected = await db.DynamicsQuoteSyncJobs
+            .Where(j => j.Id == job.Id && j.Status == "NeedsAttention" &&
+                j.RecoveryAttempt == job.RecoveryAttempt &&
+                db.RateHeaders.Any(r => r.Id == rateId && !r.IsDeleted &&
+                    r.RevisionNumber == rate.RevisionNumber &&
+                    r.Status == RateStatus.AcceptedByClient && r.IdtraNumber != null && r.IdtraNumber != ""))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(j => j.Status, "Superseded")
+                .SetProperty(j => j.ResponseJson, evidence)
+                .SetProperty(j => j.LastError, (string?)null)
+                .SetProperty(j => j.CompletedAtUtc, now)
+                .SetProperty(j => j.LeaseExpiresAtUtc, (DateTime?)null), ct);
+        return affected == 1
+            ? Results.Ok(new { status = "Superseded", revisionNumber = target,
+                currentRevision = rate.RevisionNumber, noPostExecuted = true })
+            : Results.Conflict(new { code = "historical_job_state_changed", noPostExecuted = true });
     }
 
     private static bool CanApproveRecovery(ClaimsPrincipal principal)
