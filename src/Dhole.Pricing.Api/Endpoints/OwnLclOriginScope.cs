@@ -40,6 +40,21 @@ public static class OwnLclOriginScope
         return ShanghaiOriginSurcharges.TryGetValue(matrixPol, out surcharge);
     }
 
+    // FCA uses the Guangzhou tariff reference for an unlisted China POL,
+    // without adding a separate pickup charge.
+    public static bool TryMatchShanghaiFcaFallback(
+        string? selectedPol, string incoterm, bool requested,
+        out string commercialPol, out string matrixPol, out decimal surcharge)
+    {
+        commercialPol = Normalize(selectedPol) ?? string.Empty;
+        matrixPol = "GUANGZHOU";
+        surcharge = 0m;
+        if (!requested || !string.Equals(incoterm, "FCA", StringComparison.OrdinalIgnoreCase)
+            || !IsChinaPol(selectedPol)) return false;
+        surcharge = ShanghaiOriginSurcharges[matrixPol];
+        return true;
+    }
+
     private static readonly IReadOnlyDictionary<string, string> Aliases =
         new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
         {
