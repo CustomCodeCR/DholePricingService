@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "1.35.36",
-  "ecosystemVersion": "1.188.8",
-  "releaseId": "DH-20261203-DYNAMICS-CLOSE-SUPERSEDED-1888",
+  "version": "1.35.37",
+  "ecosystemVersion": "1.189.1",
+  "releaseId": "DH-20261204-DYNAMICS-HISTORICAL-CLOSE-DB-1891",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261203-DYNAMICS-CLOSE-SUPERSEDED-1888"
+  "businessReleaseId": "DH-20261204-DYNAMICS-HISTORICAL-CLOSE-DB-1891"
 }
