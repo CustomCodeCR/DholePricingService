@@ -72,6 +72,11 @@ public sealed class UpdateRateCommandHandler(
             return Result.Failure(PricingErrors.RateUpdateValidationFailed(
                 "La cotización cambió desde que inició esta edición. Recargue la revisión actual antes de guardar."));
 
+        if ((command.ClientAccountId.HasValue && command.ClientLeadId.HasValue) ||
+            command.ClientAccountId == Guid.Empty || command.ClientLeadId == Guid.Empty)
+            return Result.Failure(PricingErrors.RateUpdateValidationFailed(
+                "Seleccione una cuenta o un prospecto CRM válido, no ambos."));
+
         // Conservar la versión anterior en el historial para CADA edición guardada,
         // no solo para cotizaciones previamente aceptadas.
         var previousRevision = RateRevisionSnapshotFactory.Capture(rate);
@@ -665,8 +670,7 @@ public sealed class UpdateRateCommandHandler(
                 command.UpdatedBy
             );
             rate.ConfigureLclGroupAgent(command.LclGroupAgentId, command.LclGroupAgentName, command.LclGroupAgentCode);
-            if (command.ClientAccountId.HasValue) rate.ConfigureClientAccount(command.ClientAccountId.Value);
-            if (command.ClientLeadId.HasValue) rate.ConfigureClientLead(command.ClientLeadId.Value);
+            rate.ReassignClientForRevision(command.ClientAccountId, command.ClientLeadId, command.UpdatedBy);
             rate.ConfigureExecutive(command.ExecutiveName);
             rate.ConfigureCarrierDetails(command.CarrierRoute, command.CarrierComments, command.UpdatedBy);
             // Null conserva referencias existentes de clientes que aún usan el contrato anterior.

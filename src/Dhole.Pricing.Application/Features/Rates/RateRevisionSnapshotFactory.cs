@@ -20,7 +20,7 @@ internal static class RateRevisionSnapshotFactory
         var json = JsonSerializer.Serialize(new
         {
             rate.Id, rate.RateCode, rate.RateName, rate.RevisionNumber, rate.Status,
-            rate.ClientName, rate.ExecutiveName, rate.IdtraNumber, rate.OtherReferences, rate.QuoNumber,
+            rate.ClientAccountId, rate.ClientLeadId, rate.ClientName, rate.ExecutiveName, rate.IdtraNumber, rate.OtherReferences, rate.QuoNumber,
             rate.AgentId, rate.AgentName, rate.AgentCode,
             rate.LclGroupAgentId, rate.LclGroupAgentName, rate.LclGroupAgentCode, rate.CarrierId, rate.CarrierName, rate.CarrierCode,
             rate.PolId, rate.PolName, rate.PolCode, rate.PoeId, rate.PoeName, rate.PoeCode,

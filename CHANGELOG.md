@@ -1,3 +1,7 @@
+## [1.35.39] - 2026-12-04
+
+- PATCH DH-20261204-PRICING-CLIENT-REASSIGNMENT-306: permitir cambiar cuenta/prospecto CRM en edición autorizada, preservar protecciones históricas y auditoría. Promoción aislada, CI y staging requeridos.
+
 ## [1.35.38] - 2026-12-04
 
 - PATCH DH-20261204-PRICING-FCA-PICKUP-1952: FCA LCL sin recolecta automática; promoción condicionada a staging y CI.
