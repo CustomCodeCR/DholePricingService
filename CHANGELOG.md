@@ -1,3 +1,7 @@
+## [1.35.38] - 2026-12-04
+
+- PATCH DH-20261204-PRICING-FCA-PICKUP-1952: FCA LCL sin recolecta automática; promoción condicionada a staging y CI.
+
 ## [1.35.37] - 2026-12-03 · DH-20261204-DYNAMICS-HISTORICAL-CLOSE-DB-1891
 
 - PATCH: evitar materialización EF de registros históricos en cierre de revisiones Dynamics; leer solo autoridad y estado de trabajo, revalidar bajo bloqueo transaccional y conservar evidencia previa. Diagnóstico de fallo por etapa y traceId. No reenvía ni encola cotizaciones. Pruebas de autoridad añadidas; CI, PostgreSQL real y staging pendientes.

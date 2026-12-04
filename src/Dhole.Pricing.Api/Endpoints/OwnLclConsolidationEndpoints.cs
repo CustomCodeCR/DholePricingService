@@ -305,6 +305,9 @@ public static class OwnLclConsolidationEndpoints
             // de su matriz, no necesariamente el POL comercial del embarque.
             if (!OwnLclOriginScope.TryMatchShanghaiRate(
                     request.PolCode ?? consolidation.PolName ?? consolidation.PolCode,
+                    out commercialPol, out originPort, out originSurcharge)
+                && !OwnLclOriginScope.TryMatchShanghaiFcaFallback(
+                    request.PolCode, incoterm, request.UseShanghaiPickupFallback || request.UseUnlistedChinaOriginFallback,
                     out commercialPol, out originPort, out originSurcharge))
                 return Results.BadRequest(new { code = "Pricing.OwnLclPolInvalid", message = "El POL no tiene tarifa configurada en la matriz Shanghai. Revise el puerto seleccionado." });
         }
