@@ -57,4 +57,28 @@ public sealed class DynamicsQuoteHistoricalReconciliationTests
         using var missing = System.Text.Json.JsonDocument.Parse("""{"eligible":true,"nextAttempt":1,"code":"confirmed_header_rejected"}""");
         Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.IsNoEffectProof(missing.RootElement, 1));
     }
+    [TestMethod]
+    public void HistoricalClosureReadsOnlyAuthorityNotUnrelatedLegacyFields()
+    {
+        var rate = DynamicsQuoteDiagnosticsEndpoints.ParseHistoricalClosureRate(
+            """{"revision_number":3,"status":"AcceptedByClient","is_deleted":false,"idtra_number":"IDTRA999.12969","total_sale_amount":null,"shipment_mode":"legacy-unknown"}""");
+        Assert.AreEqual(3, rate.Revision);
+        Assert.AreEqual("AcceptedByClient", rate.Status);
+        Assert.IsFalse(rate.Deleted);
+        Assert.AreEqual("IDTRA999.12969", rate.Idtra);
+        Assert.AreEqual(rate, DynamicsQuoteDiagnosticsEndpoints.ParseHistoricalClosureRate(
+            """{"RevisionNumber":3,"Status":"AcceptedByClient","IsDeleted":false,"IdtraNumber":"IDTRA999.12969"}"""));
+    }
+
+    [TestMethod]
+    public void HistoricalClosureFailsClosedOnMissingAuthority()
+    {
+        Assert.ThrowsException<System.IO.InvalidDataException>(() =>
+            DynamicsQuoteDiagnosticsEndpoints.ParseHistoricalClosureRate(
+                """{"revision_number":3,"status":"AcceptedByClient"}"""));
+        var rate = DynamicsQuoteDiagnosticsEndpoints.ParseHistoricalClosureRate(
+            """{"revision_number":3,"status":"AcceptedByClient","is_deleted":true,"idtra_number":null}""");
+        Assert.IsTrue(rate.Deleted);
+        Assert.IsNull(rate.Idtra);
+    }
 }
