@@ -1,3 +1,7 @@
+## [1.35.39] - 2026-12-04
+
+- PATCH DH-20261204-PRICING-CLIENT-REASSIGNMENT-306: permitir cambiar la cuenta/prospecto CRM desde una edición autorizada de QUO, conservar protecciones de vinculación histórica y registrar identidades anterior/nueva en historial y auditoría. Pruebas de dominio incorporadas; CI y staging pendientes.
+
 ## [1.35.38] - 2026-12-04
 
 - PATCH DH-20261204-PRICING-FCA-PICKUP-1952: FCA LCL permite referencia Guangzhou para POL chino sin matriz con fallback explícito, sin recolecta automática. CI y staging pendientes.

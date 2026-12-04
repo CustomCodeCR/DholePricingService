@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "1.35.38",
-  "ecosystemVersion": "1.195.2",
-  "releaseId": "DH-20261204-PRICING-FCA-PICKUP-1952",
+  "version": "1.35.39",
+  "ecosystemVersion": "3.0.6",
+  "releaseId": "DH-20261204-PRICING-CLIENT-REASSIGNMENT-306",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261204-PRICING-FCA-PICKUP-1952"
+  "businessReleaseId": "DH-20261204-PRICING-CLIENT-REASSIGNMENT-306"
 }
