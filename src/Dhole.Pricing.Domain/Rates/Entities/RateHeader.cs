@@ -345,7 +345,7 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
 
         ClientAccountId = accountId;
         ClientLeadId = leadId;
-        MarkAsUpdated(DateTime.UtcNow, updatedBy);
+        MarkAsUpdated(DateTime.UtcNow, updatedBy?.ToString());
         AddDomainEvent(new RateHeaderUpdatedDomainEvent(Id, updatedBy));
     }
 
