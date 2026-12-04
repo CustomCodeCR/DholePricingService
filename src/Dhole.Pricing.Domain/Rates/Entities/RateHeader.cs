@@ -331,6 +331,24 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
         AddDomainEvent(new RateHeaderUpdatedDomainEvent(Id, null));
     }
 
+    /// <summary>Change CRM identity only as part of an authorized commercial revision.
+    /// Historical linking retains its stricter ownership protections.</summary>
+    public void ReassignClientForRevision(Guid? accountId, Guid? leadId, Guid? updatedBy)
+    {
+        if ((accountId.HasValue && leadId.HasValue) ||
+            accountId == Guid.Empty || leadId == Guid.Empty)
+            throw new InvalidOperationException("Seleccione una cuenta o un prospecto CRM válido, no ambos.");
+
+        // Older callers may omit both identifiers; do not erase existing identity.
+        if (!accountId.HasValue && !leadId.HasValue) return;
+        if (ClientAccountId == accountId && ClientLeadId == leadId) return;
+
+        ClientAccountId = accountId;
+        ClientLeadId = leadId;
+        MarkAsUpdated(DateTime.UtcNow, updatedBy);
+        AddDomainEvent(new RateHeaderUpdatedDomainEvent(Id, updatedBy));
+    }
+
     public string? ClientName { get; private set; }
     public string? ExecutiveName { get; private set; }
     public string? IdtraNumber { get; private set; }
