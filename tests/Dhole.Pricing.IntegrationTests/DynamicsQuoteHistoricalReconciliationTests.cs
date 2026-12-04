@@ -36,4 +36,25 @@ public sealed class DynamicsQuoteHistoricalReconciliationTests
         Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.TrySelectReconciliationRevision(
             3, true, 2, "2", out _));
     }
+    [TestMethod]
+    public void OnlyOlderAcceptedAttentionJobCanClose()
+    {
+        Assert.IsTrue(DynamicsQuoteDiagnosticsEndpoints.CanCloseSuperseded(3, 2, "AcceptedByClient", "NeedsAttention", 0));
+        Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.CanCloseSuperseded(3, 3, "AcceptedByClient", "NeedsAttention", 0));
+        Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.CanCloseSuperseded(3, 2, "Open", "NeedsAttention", 0));
+        Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.CanCloseSuperseded(3, 2, "AcceptedByClient", "Processing", 0));
+        Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.CanCloseSuperseded(3, 2, "AcceptedByClient", "NeedsAttention", 3));
+    }
+
+    [TestMethod]
+    public void ClosingRequiresExactReadOnlyConnectorProof()
+    {
+        using var confirmed = System.Text.Json.JsonDocument.Parse("""{"eligible":true,"noPostExecuted":true,"nextAttempt":1,"code":"confirmed_header_rejected"}""");
+        Assert.IsTrue(DynamicsQuoteDiagnosticsEndpoints.IsNoEffectProof(confirmed.RootElement, 1));
+        Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.IsNoEffectProof(confirmed.RootElement, 2));
+        using var uncertain = System.Text.Json.JsonDocument.Parse("""{"eligible":false,"noPostExecuted":true,"nextAttempt":1,"code":"recovery_not_safe"}""");
+        Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.IsNoEffectProof(uncertain.RootElement, 1));
+        using var missing = System.Text.Json.JsonDocument.Parse("""{"eligible":true,"nextAttempt":1,"code":"confirmed_header_rejected"}""");
+        Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.IsNoEffectProof(missing.RootElement, 1));
+    }
 }
