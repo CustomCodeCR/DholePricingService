@@ -295,6 +295,50 @@ public sealed class RateCommercialQuoteSnapshotTests
         Assert.IsFalse(rate.UseAllInPresentation);
     }
 
+    [DataTestMethod]
+    [DataRow(ShipmentMode.Ltl)]
+    [DataRow(ShipmentMode.Ftl)]
+    [DataRow(ShipmentMode.Lcl)]
+    [DataRow(ShipmentMode.Fcl)]
+    [DataRow(ShipmentMode.Air)]
+    public void ManualAllIn_GroupsVisibleSalesAndCanBeDisabled(ShipmentMode mode)
+    {
+        var rate = CreateRate("CRSJO", "San José, Costa Rica");
+        rate.ConfigureShipment(mode, 1, 1, 20m, 1m, 500m, null, null);
+        rate.AddRateDetail(rate.Id, null, "Flete", CostDetailType.Freight, CostType.Fixed,
+            ChargeBasis.PerShipment, rate.CurrencyId, "USD", "USD", 80m, 100m, null, 1m, null);
+        rate.AddRateDetail(rate.Id, null, "Documentación", CostDetailType.Documentation, CostType.Fixed,
+            ChargeBasis.PerShipment, rate.CurrencyId, "USD", "USD", 20m, 30m, null, 1m, null);
+        rate.ConfigureManualCommercialPresentation(true);
+        rate.ConfigureCommercialPresentation(false);
+        Assert.IsTrue(rate.IsAllInPresentationEffective());
+        var grouped = RateCommercialQuoteSnapshot.Create(rate);
+        Assert.IsTrue(grouped.UseAllIn);
+        Assert.AreEqual(130m, grouped.AllInSubtotal);
+        Assert.AreEqual(2, rate.RateDetails.Count);
+        using var document = JsonDocument.Parse(
+            new RateReportDataFactory(new ConfigurationBuilder().Build()).CreateDataJson(rate));
+        Assert.AreEqual(1, document.RootElement.GetProperty("items").GetArrayLength());
+        rate.ConfigureManualCommercialPresentation(null);
+        Assert.IsTrue(rate.IsAllInPresentationEffective());
+        rate.ConfigureManualCommercialPresentation(false);
+        rate.ConfigureCommercialPresentation(true);
+        Assert.IsFalse(rate.IsAllInPresentationEffective());
+        Assert.IsFalse(RateCommercialQuoteSnapshot.Create(rate).UseAllIn);
+        Assert.AreEqual(2, rate.RateDetails.Count);
+    }
+
+    [TestMethod]
+    public void ManualFalse_OverridesAutomaticRouteWithoutChangingLegacyDefault()
+    {
+        var rate = CreateRate("CRSJO", "San José, Costa Rica", "PABLB", "Balboa, Panamá");
+        Assert.IsTrue(rate.IsAllInPresentationEffective());
+        rate.ConfigureManualCommercialPresentation(false);
+        Assert.IsFalse(rate.IsAllInPresentationEffective());
+        rate.ConfigureManualCommercialPresentation(null);
+        Assert.IsFalse(rate.IsAllInPresentationEffective());
+    }
+
     private static RateHeader CreateRate(string? podCode = null, string? podName = null, string poeCode = "DST", string poeName = "Destino") => RateHeader.Create(
         rateCode: "QUO-TEST1-PARITY", sourceImportFclRateId: null,
         agentId: Guid.NewGuid(), agentName: "Agente", agentCode: "AG",

@@ -496,6 +496,7 @@ public sealed class CreateRateCommandHandler(
             rate.ConfigureCarrierDetails(command.CarrierRoute, command.CarrierComments, command.CreatedBy);
             if (command.OtherReferences is not null)
                 rate.SetOtherReferences(command.OtherReferences, command.CreatedBy);
+            rate.ConfigureManualCommercialPresentation(command.ManualAllInPresentation, command.CreatedBy);
             rate.ConfigureCommercialPresentation(command.UseAllInPresentation, command.CreatedBy);
             rate.ConfigureFinalBackupStorageIds(command.FinalBackupStorageIds);
             rate.SetOperationType(command.OperationType, command.CreatedBy);

@@ -1,3 +1,7 @@
+## [1.36.0] - 2026-12-07
+
+- Selección manual persistente ALL IN por cotización y alternativa, conservando las reglas automáticas y el desglose interno. Release DH-20261207-PRICING-MANUAL-ALLIN-380.
+
 ## [1.35.40] - 2026-12-07
 
 - PATCH DH-20261207-DYNAMICS-REVISION-ORDER-353: ordenar entregas Dynamics por revisión de RateId, impedir reintentos históricos después de que una revisión posterior inicia entrega y conservar evidencia de conciliación. Mantiene aceptación, idempotencia, UPSERT y estados de error. Prueba de cola PostgreSQL incorporada; CI y staging pendientes.
