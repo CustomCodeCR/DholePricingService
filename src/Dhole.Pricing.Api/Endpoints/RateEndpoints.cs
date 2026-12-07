@@ -1325,6 +1325,7 @@ public static class RateEndpoints
             )
             {
                 FinalBackupStorageIds = request.FinalBackupStorageIds ?? [],
+                ManualAllInPresentation = request.ManualAllInPresentation,
                 ClientAccountId = request.ClientAccountId,
                 ClientLeadId = request.ClientLeadId,
                 OtherReferences = request.OtherReferences,
@@ -1947,6 +1948,7 @@ public static class RateEndpoints
             )
             {
                 FinalBackupStorageIds = request.FinalBackupStorageIds,
+                ManualAllInPresentation = request.ManualAllInPresentation,
                 ClientAccountId = request.ClientAccountId,
                 ClientLeadId = request.ClientLeadId,
                 OtherReferences = request.OtherReferences,

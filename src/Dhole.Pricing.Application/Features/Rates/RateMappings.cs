@@ -166,6 +166,7 @@ internal static class RateMappings
                 .ToList()
         )
         {
+            ManualAllInPresentation = rate.ManualAllInPresentation,
             ClientAccountId = rate.ClientAccountId,
             ClientLeadId = rate.ClientLeadId,
             LinkedAcceptedRateId = rate.LinkedAcceptedRateId,
