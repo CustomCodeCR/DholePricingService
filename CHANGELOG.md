@@ -1,3 +1,7 @@
+## [1.35.40] - 2026-12-07
+
+- PATCH DH-20261207-DYNAMICS-REVISION-ORDER-353: ordenar entregas Dynamics por revisión de RateId, impedir reintentos históricos después de que una revisión posterior inicia entrega y conservar evidencia de conciliación. Mantiene aceptación, idempotencia, UPSERT y estados de error. Prueba de cola PostgreSQL incorporada; CI y staging pendientes.
+
 ## [1.35.39] - 2026-12-04
 
 - PATCH DH-20261204-PRICING-CLIENT-REASSIGNMENT-306: permitir cambiar la cuenta/prospecto CRM desde una edición autorizada de QUO, conservar protecciones de vinculación histórica y registrar identidades anterior/nueva en historial y auditoría. Pruebas de dominio incorporadas; CI y staging pendientes.
