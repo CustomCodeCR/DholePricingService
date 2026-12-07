@@ -210,7 +210,8 @@ public static class PricingAuditSnapshots
             rateHeader.SubjectTo,
             rateHeader.Excludes,
             rateHeader.TransitTime,
-            rateHeader.UseAllInPresentation,
+            UseAllInPresentation = rateHeader.IsAllInPresentationEffective(),
+            rateHeader.ManualAllInPresentation,
             RateType = rateHeader.RateType.ToString(),
             OperationType = rateHeader.OperationType.ToString(),
             Services = rateHeader.RateServices.Select(x => new
