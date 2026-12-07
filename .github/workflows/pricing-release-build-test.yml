@@ -34,3 +34,31 @@ jobs:
         run: dotnet build 'DholePricingService.slnx' --configuration Release --no-restore
       - name: Run release solution tests
         run: dotnet test 'DholePricingService.slnx' --configuration Release --no-build --verbosity normal
+
+  dynamics-quote-revision-order:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-test-only
+          POSTGRES_DB: dynamics_queue_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test the actual claim and quarantine SQL in PostgreSQL
+        env:
+          PGHOST: localhost
+          PGPORT: 5432
+          PGUSER: postgres
+          PGPASSWORD: ci-test-only
+          PGDATABASE: dynamics_queue_test
+        run: python3 scripts/tests/check_dynamics_quote_revision_order.py

@@ -1,0 +1,11 @@
+{
+  "releaseId": "DH-20261207-DYNAMICS-REVISION-ORDER-353",
+  "ecosystemVersion": "3.5.3",
+  "status": "candidate-ci-staging-pending",
+  "component": "DholePricingService",
+  "previousVersion": "1.35.39",
+  "version": "1.35.40",
+  "candidateBranch": "fix/dynamics-quote-revision-order-20261207",
+  "requiresCentralManifest": true,
+  "productionVerified": false
+}
