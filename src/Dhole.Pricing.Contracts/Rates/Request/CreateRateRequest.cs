@@ -63,6 +63,7 @@ public sealed record CreateRateRequest(
 )
 {
     // Referencias internas de Dhole; no se exportan como IDTRA a Dynamics.
+    public bool? ManualAllInPresentation { get; init; }
     public Guid? ClientAccountId { get; init; }
     public Guid? ClientLeadId { get; init; }
     public string? OtherReferences { get; init; }

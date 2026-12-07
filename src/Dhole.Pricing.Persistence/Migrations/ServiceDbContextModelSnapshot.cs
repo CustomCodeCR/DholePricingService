@@ -2727,6 +2727,10 @@ namespace Dhole.Pricing.Persistence.Migrations
                         .HasDefaultValue(false)
                         .HasColumnName("exchange_rate_manual_override");
 
+                    b.Property<bool?>("ManualAllInPresentation")
+                        .HasColumnType("boolean")
+                        .HasColumnName("manual_all_in_presentation");
+
                     b.Property<bool>("UseAllInPresentation")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("boolean")
