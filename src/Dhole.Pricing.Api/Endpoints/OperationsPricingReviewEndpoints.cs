@@ -29,6 +29,22 @@ public static class OperationsPricingReviewEndpoints
         var api = app.MapGroup("/api/pricing/operations-reviews")
             .RequireAuthorization();
 
+        // Narrow read-only status for operational/financial closure checks.
+        // Never infer tenant from an IDTRA or expose the review's commercial evidence.
+        api.MapGet("/cases/{caseId:guid}/status", async (
+            Guid caseId, HttpContext http, ServiceDbContext db, CancellationToken ct) =>
+        {
+            var company = ReviewStatusCompany(http.User);
+            if (company is null) return Results.Forbid();
+            if (caseId == Guid.Empty) return Results.BadRequest();
+            var statuses = await db.OperationsReviewRequests.AsNoTracking()
+                .Where(x => x.CompanyId == company.Value && x.CaseId == caseId)
+                .GroupBy(x => x.Status).Select(g => new { status = g.Key, count = g.Count() })
+                .ToArrayAsync(ct);
+            return Results.Ok(new { caseId, total = statuses.Sum(x => x.count),
+                hasOpenReview = statuses.Any(x => x.status is "PENDING_REVIEW" or "REVISION_REQUIRED"), statuses });
+        });
+
         api.MapGet("/", async (
             int? page, int? pageSize, string? status, bool? activeOnly, Guid? reviewId, HttpContext http, ServiceDbContext db,
             CancellationToken ct) =>
@@ -366,6 +382,22 @@ public static class OperationsPricingReviewEndpoints
         var raw = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value ??
             principal.FindFirst("sub")?.Value;
         return Guid.TryParse(raw, out var id) ? id : Guid.Empty;
+    }
+
+    public static Guid? ReviewStatusCompany(ClaimsPrincipal principal)
+    {
+        if (principal.Identity?.IsAuthenticated != true || UserId(principal) == Guid.Empty ||
+            !principal.Claims.Where(x => x.Type is "scope" or "scp" or "scopes")
+                .SelectMany(x => x.Value.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                .Any(x => x.Equals("pricing.operations-review.status.read", StringComparison.OrdinalIgnoreCase)))
+            return null;
+
+        // Multiple conflicting tenant claims fail closed.
+        var claims = principal.Claims.Where(c => c.Type is "company_id" or "companyId" or "tenant_id")
+            .Select(c => c.Value).ToArray();
+        if (claims.Length == 0 || claims.Any(c => !Guid.TryParse(c, out var id) || id == Guid.Empty)) return null;
+        var companies = claims.Select(Guid.Parse).Distinct().ToArray();
+        return companies.Length == 1 ? companies[0] : null;
     }
 
     private static bool IsPricingReviewer(ClaimsPrincipal principal) =>

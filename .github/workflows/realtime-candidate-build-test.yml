@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - feature/rt-notificationshub-20261109-01
+      - feature/operations-workflow-2027
   pull_request:
     branches: [develop, master]
 permissions:
