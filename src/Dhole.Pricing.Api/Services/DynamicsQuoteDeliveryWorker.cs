@@ -207,6 +207,26 @@ public sealed class DynamicsQuoteDeliveryWorker(
                  WHERE "Status" = 'Processing' AND "Attempts" >= 10
                    AND "LeaseExpiresAtUtc" < now()
                 """, ct);
+            // A delayed historical retry must never overwrite a revision that
+            // has already started delivery. Preserve the old response/ledger
+            // evidence for explicit reconciliation; do not claim success or
+            // that any earlier attempt had no remote effect.
+            await db.Database.ExecuteSqlRawAsync(
+                """
+                UPDATE pricing."DynamicsQuoteSyncJobs" AS stale
+                   SET "Status" = 'NeedsAttention',
+                       "LastError" = left('Historical revision blocked: a newer revision has started delivery. ' ||
+                           COALESCE(stale."LastError", ''), 500),
+                       "LeaseExpiresAtUtc" = NULL
+                 WHERE (stale."Status" IN ('Pending','Retry')
+                         OR (stale."Status" = 'Processing' AND stale."LeaseExpiresAtUtc" < now()))
+                   AND EXISTS (
+                       SELECT 1 FROM pricing."DynamicsQuoteSyncJobs" AS newer
+                        WHERE newer."RateId" = stale."RateId"
+                          AND newer."RevisionNumber" > stale."RevisionNumber"
+                          AND (newer."Attempts" > 0 OR newer."RecoveryAttempt" > 0
+                               OR newer."Status" IN ('Processing','Completed')))
+                """, ct);
             await db.Database.OpenConnectionAsync(ct);
             try
             {
@@ -218,14 +238,29 @@ public sealed class DynamicsQuoteDeliveryWorker(
                            "Attempts" = "Attempts" + 1,
                            "LeaseExpiresAtUtc" = now() + interval '3 minutes'
                      WHERE "Id" = (
-                         SELECT "Id" FROM pricing."DynamicsQuoteSyncJobs"
-                          WHERE (("Status" IN ('Pending','Retry')
-                                  AND "NextAttemptAtUtc" <= now())
-                              OR ("Status" = 'Processing'
-                                  AND "LeaseExpiresAtUtc" < now()))
-                            AND "Attempts" < 10
-                          ORDER BY "CreatedAtUtc"
-                          LIMIT 1 FOR UPDATE SKIP LOCKED
+                         SELECT candidate."Id" FROM pricing."DynamicsQuoteSyncJobs" AS candidate
+                          WHERE ((candidate."Status" IN ('Pending','Retry')
+                                  AND candidate."NextAttemptAtUtc" <= now())
+                              OR (candidate."Status" = 'Processing'
+                                  AND candidate."LeaseExpiresAtUtc" < now()))
+                            AND candidate."Attempts" < 10
+                            -- Earlier active revisions must finish or enter
+                            -- explicit attention before a later revision sends.
+                            AND NOT EXISTS (
+                                SELECT 1 FROM pricing."DynamicsQuoteSyncJobs" AS older
+                                 WHERE older."RateId" = candidate."RateId"
+                                   AND older."RevisionNumber" < candidate."RevisionNumber"
+                                   AND older."Status" IN ('Pending','Retry','Processing'))
+                            -- Repeat the stale guard at claim time: another
+                            -- worker may have advanced after the quarantine scan.
+                            AND NOT EXISTS (
+                                SELECT 1 FROM pricing."DynamicsQuoteSyncJobs" AS newer
+                                 WHERE newer."RateId" = candidate."RateId"
+                                   AND newer."RevisionNumber" > candidate."RevisionNumber"
+                                   AND (newer."Attempts" > 0 OR newer."RecoveryAttempt" > 0
+                                        OR newer."Status" IN ('Processing','Completed')))
+                          ORDER BY candidate."CreatedAtUtc", candidate."RevisionNumber", candidate."Id"
+                          LIMIT 1 FOR UPDATE OF candidate SKIP LOCKED
                      )
                     RETURNING "Id"
                     """;
