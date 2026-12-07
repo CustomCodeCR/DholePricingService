@@ -90,6 +90,7 @@ public sealed record RateDto(
     public Guid? CommercialGroupId { get; init; }
     public DateTime? CreatedAtUtc { get; init; }
     public int? GroupAlternativeCount { get; init; }
+    public bool? ManualAllInPresentation { get; init; }
     public Guid? ClientAccountId { get; init; }
     public Guid? ClientLeadId { get; init; }
     public Guid? LinkedAcceptedRateId { get; init; }

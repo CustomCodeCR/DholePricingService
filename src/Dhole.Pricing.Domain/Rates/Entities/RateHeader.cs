@@ -361,6 +361,7 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
     public string? CarrierRoute { get; private set; }
     public string? CarrierComments { get; private set; }
     public bool UseAllInPresentation { get; private set; }
+    public bool? ManualAllInPresentation { get; private set; }
     public RateType RateType { get; private set; } = RateType.Tariff;
 
     public decimal TotalCostAmount { get; private set; }
@@ -742,12 +743,20 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
     }
 
     public bool IsAllInPresentationEffective() =>
-        PanamaCostaRicaAllInPolicy.Applies(
+        ManualAllInPresentation ?? PanamaCostaRicaAllInPolicy.Applies(
             ShipmentMode.ToString(), PoeCode, PoeName, PodCode, PodName);
+
+    // Null means an older client did not submit a manual selection. Preserve any existing override.
+    public void ConfigureManualCommercialPresentation(bool? selection, Guid? updatedBy = null)
+    {
+        if (!selection.HasValue || ManualAllInPresentation == selection) return;
+        ManualAllInPresentation = selection;
+        MarkAsUpdated(DateTime.UtcNow, updatedBy?.ToString());
+    }
 
     public void ConfigureCommercialPresentation(bool useAllInPresentation, Guid? updatedBy = null)
     {
-        // Route policy is authoritative; ignore stale or invalid client flags.
+        // Honor the explicit manual choice; legacy clients still follow the automatic route policy.
         useAllInPresentation = IsAllInPresentationEffective();
         if (UseAllInPresentation == useAllInPresentation) return;
 

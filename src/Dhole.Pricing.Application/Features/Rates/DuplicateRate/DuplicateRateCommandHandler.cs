@@ -191,6 +191,7 @@ public sealed class DuplicateRateCommandHandler(
                         .ToArray(),
                     command.CreatedBy
                 );
+                appliedRate.ConfigureManualCommercialPresentation(source.ManualAllInPresentation, command.CreatedBy);
                 appliedRate.ConfigureCommercialPresentation(
                     source.UseAllInPresentation,
                     command.CreatedBy
@@ -502,6 +503,7 @@ public sealed class DuplicateRateCommandHandler(
                     .ToArray(),
                 command.CreatedBy
             );
+            duplicate.ConfigureManualCommercialPresentation(source.ManualAllInPresentation, command.CreatedBy);
             duplicate.ConfigureCommercialPresentation(source.UseAllInPresentation, command.CreatedBy);
 
             // Para FCL se conservan únicamente rubros verdaderamente manuales que no sean

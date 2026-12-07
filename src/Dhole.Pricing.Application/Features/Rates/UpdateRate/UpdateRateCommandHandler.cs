@@ -694,6 +694,7 @@ public sealed class UpdateRateCommandHandler(
             // Cadena vacía permite limpiarlas desde el wizard.
             if (command.OtherReferences is not null)
                 rate.SetOtherReferences(command.OtherReferences, command.UpdatedBy);
+            rate.ConfigureManualCommercialPresentation(command.ManualAllInPresentation, command.UpdatedBy);
             rate.ConfigureCommercialPresentation(command.UseAllInPresentation, command.UpdatedBy);
             if (command.FinalBackupStorageIds is not null)
                 rate.ConfigureFinalBackupStorageIds(command.FinalBackupStorageIds);
