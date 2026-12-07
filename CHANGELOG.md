@@ -1,6 +1,7 @@
 ## [1.37.0] - 2026-12-07 · DH-20261207-OPERATIONS-2027-3100
 
 - MINOR (partial candidate): add tenant- and explicit-scope-guarded aggregated operations review status endpoint for future closure checks, without commercial evidence or write permissions. Existing acceptance, leases, review and pricing mutations unchanged. CI/staging pending.
+- CI recovery: enable direct candidate-branch triggers for PostgreSQL continuity and .NET build/tests; retain the existing PR gates and all test commands. Original run 47900033654 failed before creating any job; this is a retry path, not evidence of a passing test.
 
 ## [1.36.0] - 2026-12-07
 

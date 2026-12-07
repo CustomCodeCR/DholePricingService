@@ -2,6 +2,9 @@ name: Commercial acceptance PostgreSQL continuity
 on:
   pull_request:
     branches: [develop, master]
+  push:
+    branches: [feature/operations-workflow-2027]
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
