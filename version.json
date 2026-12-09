@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "1.38.0",
-  "ecosystemVersion": "3.28.0",
-  "releaseId": "DH-20261209-LCL-ORIGIN-3280",
+  "version": "1.38.1",
+  "ecosystemVersion": "3.29.2",
+  "releaseId": "DH-20261209-EXPIRED-RATE-COMMERCIAL-REFERENCE-3292",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261209-LCL-ORIGIN-3280"
+  "businessReleaseId": "DH-20261209-EXPIRED-RATE-COMMERCIAL-REFERENCE-3292"
 }
