@@ -1,3 +1,7 @@
+## [1.38.0] - 2026-12-09
+
+- Extend the authorized Operations consolidation catalog with non-financial booking, ETD, carrier, equipment and route labels for own LCL.
+
 ## [1.37.0] - 2026-12-07 · DH-20261207-OPERATIONS-2027-3100
 
 - MINOR (partial candidate): add tenant- and explicit-scope-guarded aggregated operations review status endpoint for future closure checks, without commercial evidence or write permissions. Existing acceptance, leases, review and pricing mutations unchanged. CI/staging pending.
