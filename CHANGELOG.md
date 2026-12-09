@@ -1,7 +1,7 @@
 ## [1.38.1] - 2026-12-09
 
 - PATCH: incluir QuoNumber, RateCode y RateName en las autorizaciones de tarifas vencidas pendientes, sin cambios de permisos, decisión, persistencia ni outbox.
-- Release DH-20261209-EXPIRED-RATE-COMMERCIAL-REFERENCE-3292; CI y staging pendientes.
+- Release DH-20261209-EXPIRED-RATE-COMMERCIAL-REFERENCE-3293; CI y staging pendientes.
 
 ## [1.38.0] - 2026-12-09
 
