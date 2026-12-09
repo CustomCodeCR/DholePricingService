@@ -988,7 +988,9 @@ public static class RateEndpoints
         return Results.Ok(new { items = rows });
     }
 
-    private sealed record OperationsConsolidation(Guid Id, int Number, string Name, bool IsActive);
+    private sealed record OperationsConsolidation(Guid Id, int Number, string Name, bool IsActive,
+        string? Booking, DateOnly? Etd, Guid? CarrierId, string? CarrierName, string? ContainerName,
+        string? PolName, string? PoeName);
 
     private static async Task<OperationsConsolidation[]> ReadOperationsConsolidationsAsync(ServiceDbContext db, CancellationToken ct)
     {
@@ -999,14 +1001,22 @@ public static class RateEndpoints
         {
             await using var command = connection.CreateCommand();
             command.CommandText = """
-                SELECT id, consolidation_number, name, is_active
+                SELECT id, consolidation_number, name, is_active, booking, etd, carrier_id, carrier_name,
+                       container_name, pol_name, panama_arrival_port_name
                 FROM pricing."OwnLclConsolidations"
                 ORDER BY consolidation_number DESC;
                 """;
             var rows = new List<OperationsConsolidation>();
             await using var reader = await command.ExecuteReaderAsync(ct);
             while (await reader.ReadAsync(ct))
-                rows.Add(new(reader.GetGuid(0), reader.GetInt32(1), reader.GetString(2), reader.GetBoolean(3)));
+                rows.Add(new(reader.GetGuid(0), reader.GetInt32(1), reader.GetString(2), reader.GetBoolean(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4),
+                    reader.IsDBNull(5) ? null : DateOnly.FromDateTime(reader.GetDateTime(5)),
+                    reader.IsDBNull(6) ? null : reader.GetGuid(6),
+                    reader.IsDBNull(7) ? null : reader.GetString(7),
+                    reader.IsDBNull(8) ? null : reader.GetString(8),
+                    reader.IsDBNull(9) ? null : reader.GetString(9),
+                    reader.IsDBNull(10) ? null : reader.GetString(10)));
             return rows.ToArray();
         }
         finally { if (!wasOpen) await connection.CloseAsync(); }
