@@ -1,3 +1,7 @@
+## [1.38.1] - 2026-12-09
+
+- PATCH DH-20261209-EXPIRED-RATE-COMMERCIAL-REFERENCE-3293: referencia comercial en autorizaciones de tarifas vencidas. Promoción aislada; CI y staging pendientes.
+
 ## [1.36.0] - 2026-12-07
 
 - Selección manual persistente ALL IN por cotización y alternativa, conservando las reglas automáticas y el desglose interno. Release DH-20261207-PRICING-MANUAL-ALLIN-380.
