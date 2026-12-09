@@ -230,7 +230,26 @@ public static class ExpiredRateUpdateApprovalEndpoints
                AND r.revision_number = a."RevisionNumber"
              ORDER BY a."RequestedAtUtc" DESC
             """).ToListAsync(ct);
-        return Results.Ok(rows);
+        // Resolve commercial references in one batched read; reviewer authorization and
+        // the pending/current-revision filters remain unchanged.
+        var rateIds = rows.Select(a => a.RateId).Distinct().ToArray();
+        var references = await db.RateHeaders.AsNoTracking()
+            .Where(r => rateIds.Contains(r.Id) && !r.IsDeleted)
+            .Select(r => new { r.Id, r.QuoNumber, r.RateCode, r.RateName })
+            .ToDictionaryAsync(r => r.Id, ct);
+        return Results.Ok(rows.Select(a =>
+        {
+            references.TryGetValue(a.RateId, out var rate);
+            return new
+            {
+                a.Id, a.RateId, a.RevisionNumber, a.Reason,
+                a.RequestedByUserId, a.RequestedAtUtc, a.Status,
+                a.DecidedByUserId, a.DecidedAtUtc, a.DecisionReason,
+                QuoNumber = rate?.QuoNumber,
+                RateCode = rate?.RateCode,
+                RateName = rate?.RateName,
+            };
+        }).ToList());
     }
 
     private static async Task<SellerDirectoryUser?> ReviewerAsync(
