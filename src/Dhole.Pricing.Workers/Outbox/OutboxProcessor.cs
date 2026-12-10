@@ -134,6 +134,8 @@ internal sealed class OutboxProcessor(
         if (eventName is "pricing.operations-review.resolved.v1" or "pricing.operations-review.revision-saved.v1")
             return configuration["Redis:Streams:OperationsStreamName"]
                 ?? "dhole.operations.events";
+        if (eventName == "pricing.consolidation-schedule.changed.v1")
+            return configuration["Redis:PricingAcceptance:StreamName"] ?? configuration["Redis:Streams:DefaultStreamName"] ?? "dhole.pricing.events";
         if (PricingRealtimeInvalidation.IsRealtimeEvent(eventName))
             return PricingRealtimeInvalidation.StreamName;
         return configuration[$"Redis:Streams:Destinations:{eventName}"]

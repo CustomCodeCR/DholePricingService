@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "1.38.1",
-  "ecosystemVersion": "3.29.3",
-  "releaseId": "DH-20261209-EXPIRED-RATE-COMMERCIAL-REFERENCE-3293",
-  "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261209-EXPIRED-RATE-COMMERCIAL-REFERENCE-3293"
+  "version": "1.39.0",
+  "ecosystemVersion": "3.30.0",
+  "releaseId": "DH-20261209-SHARED-CONSOLIDATION-ITINERARIES-3300",
+  "releaseStatus": "candidate-incomplete-ci-staging-pending",
+  "businessReleaseId": "DH-20261209-SHARED-CONSOLIDATION-ITINERARIES-3300"
 }

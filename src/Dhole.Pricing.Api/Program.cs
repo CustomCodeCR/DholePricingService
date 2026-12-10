@@ -149,6 +149,7 @@ app.MapDataExtractionImportEndpoints();
 app.MapLogisticsNewsEndpoints();
 app.MapLclEndpoints();
 app.MapOwnLclConsolidationEndpoints();
+app.MapConsolidationScheduleEndpoints();
 app.MapOwnLclRouteMatrixV2Endpoints();
 app.MapOwnLclDestinationAutomationEndpoints();
 app.MapOwnLclFobScenarioEndpoints();
