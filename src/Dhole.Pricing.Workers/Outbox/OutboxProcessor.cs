@@ -69,6 +69,25 @@ internal sealed class OutboxProcessor(
                     cancellationToken
                 );
 
+                if (message.EventName == "pricing.consolidation-schedule.changed.v1" && PricingRealtimeInvalidation.IsEnabled(configuration))
+                {
+                    // Derived hint shares the durable source event; retry sends the same ID.
+                    var hintId = new Guid(System.Security.Cryptography.SHA256.HashData(
+                        System.Text.Encoding.UTF8.GetBytes(message.EventId.ToString("D") + ":rate-list")).AsSpan(0,16));
+                    var hint = PricingRealtimeInvalidation.CollectionEnvelope(hintId,"rate-list",
+                        new DateTimeOffset(message.CreatedAtUtc.ToUniversalTime()),message.CorrelationId ?? message.EventId.ToString("D"));
+                    await redisStreamPublisher.PublishAsync(new RedisStreamMessage
+                    {
+                        StreamName = PricingRealtimeInvalidation.StreamName,
+                        MessageType = "pricing.rate-list.changed.v1",
+                        Payload = JsonSerializer.Deserialize<object>(hint)!,
+                        Headers = new Dictionary<string,string> {
+                            ["event_id"]=hintId.ToString("D"),["event_type"]="pricing.rate-list.changed.v1",
+                            ["event_name"]="pricing.rate-list.changed.v1",["source_service"]="DholePricingService",
+                            ["created_at_utc"]=message.CreatedAtUtc.ToString("O")
+                        }
+                    }, cancellationToken);
+                }
                 message.Status = OutboxMessageStatus.Processed;
                 message.ProcessedAtUtc = DateTime.UtcNow;
                 message.ErrorMessage = null;

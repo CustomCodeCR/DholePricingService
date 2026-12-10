@@ -164,7 +164,7 @@ public static class OwnLclDestinationAutomationEndpoints
             command.Transaction = tx;
             command.CommandText = """
                 INSERT INTO pricing."OwnLclConsolidations"
-                    (id, consolidation_number, name, booking, etd,
+                    (id, consolidation_number, name, booking, etd, schedule_cutoff,
                      carrier_id, carrier_name, carrier_code,
                      container_id, container_name, container_code,
                      pol_id, pol_name, pol_code,
@@ -175,7 +175,7 @@ public static class OwnLclDestinationAutomationEndpoints
                      destination_profile_code, destination_profile_version, destination_charge_snapshot_json,
                      include_empty_return, matrix_version, status, is_active, created_at_utc)
                 VALUES
-                    (@id, @number, @name, @booking, @etd,
+                    (@id, @number, @name, @booking, @etd, @schedule_cutoff,
                      @carrier_id, @carrier_name, @carrier_code,
                      @container_id, @container_name, @container_code,
                      @pol_id, @pol_name, @pol_code,
@@ -192,6 +192,7 @@ public static class OwnLclDestinationAutomationEndpoints
             Add(command, "name", consolidationName);
             Add(command, "booking", NullIfBlank(request.Booking));
             Add(command, "etd", request.Etd);
+            Add(command, "schedule_cutoff", request.ScheduleCutoff);
             Add(command, "carrier_id", request.CarrierId);
             Add(command, "carrier_name", NullIfBlank(request.CarrierName));
             Add(command, "carrier_code", Normalize(request.CarrierCode));
@@ -267,11 +268,13 @@ public static class OwnLclDestinationAutomationEndpoints
 
         int currentNumber;
         string currentVersion;
+        long scheduleVersion;
+        DateOnly? existingCutoff;
         await using (var lookup = connection.CreateCommand())
         {
             lookup.Transaction = tx;
             lookup.CommandText = """
-                SELECT consolidation_number, matrix_version
+                SELECT consolidation_number, matrix_version, schedule_version, schedule_cutoff
                 FROM pricing."OwnLclConsolidations"
                 WHERE id=@id AND is_active=TRUE
                 LIMIT 1;
@@ -286,8 +289,15 @@ public static class OwnLclDestinationAutomationEndpoints
 
             currentNumber = reader.GetInt32(0);
             currentVersion = reader.GetString(1);
+            scheduleVersion = reader.GetInt64(2);
+            existingCutoff = reader.IsDBNull(3) ? null : reader.GetFieldValue<DateOnly>(3);
         }
 
+        if (request.ExpectedScheduleVersion.HasValue && request.ExpectedScheduleVersion.Value != scheduleVersion)
+            return Results.Conflict(new { code = "Pricing.ConsolidationScheduleVersionConflict", message = "El itinerario cambió. Actualice el consolidado antes de guardar." });
+        var cutoff = request.ExpectedScheduleVersion.HasValue ? request.ScheduleCutoff : request.ScheduleCutoff ?? existingCutoff;
+        if (cutoff.HasValue && cutoff.Value > request.Etd!.Value)
+            return Results.BadRequest(new { code = "Pricing.ConsolidationScheduleInvalid", message = "La fecha de corte no puede ser posterior al ETD." });
         var newNumber = request.ConsolidationNumber is > 0
             ? request.ConsolidationNumber.Value
             : currentNumber;
@@ -314,6 +324,7 @@ public static class OwnLclDestinationAutomationEndpoints
                 SET consolidation_number=@number,
                     booking=@booking,
                     etd=@etd,
+                    schedule_cutoff=@schedule_cutoff,
                     carrier_id=@carrier_id,
                     carrier_name=@carrier_name,
                     carrier_code=@carrier_code,
@@ -346,6 +357,7 @@ public static class OwnLclDestinationAutomationEndpoints
             Add(command, "number", newNumber);
             Add(command, "booking", NullIfBlank(request.Booking));
             Add(command, "etd", request.Etd);
+            Add(command, "schedule_cutoff", cutoff);
             Add(command, "carrier_id", request.CarrierId);
             Add(command, "carrier_name", NullIfBlank(request.CarrierName));
             Add(command, "carrier_code", Normalize(request.CarrierCode));
@@ -504,6 +516,8 @@ public static class OwnLclDestinationAutomationEndpoints
             return new { code = "Pricing.OwnLclBookingRequired", message = "Ingrese el número de booking." };
         if (!request.Etd.HasValue)
             return new { code = "Pricing.OwnLclEtdRequired", message = "Ingrese el ETD del consolidado." };
+        if (request.ScheduleCutoff.HasValue && request.ScheduleCutoff.Value > request.Etd.Value)
+            return new { code = "Pricing.ConsolidationScheduleInvalid", message = "La fecha de corte no puede ser posterior al ETD." };
         if (string.IsNullOrWhiteSpace(request.ContainerCode) && string.IsNullOrWhiteSpace(request.ContainerName))
             return new { code = "Pricing.OwnLclContainerRequired", message = "Seleccione el tamaño y tipo de contenedor." };
         if (string.IsNullOrWhiteSpace(request.PanamaArrivalPortCode))
@@ -811,7 +825,9 @@ public sealed record AutomaticOwnLclConsolidationRequest(
     decimal? BunkerCost = 476m,
     decimal? FreightProfitPerCbm = null,
     string? Name = null,
-    int? ConsolidationNumber = null);
+    int? ConsolidationNumber = null,
+    DateOnly? ScheduleCutoff = null,
+    long? ExpectedScheduleVersion = null);
 
 public sealed record AutomaticOwnLclCreatedResponse(
     Guid Id,
