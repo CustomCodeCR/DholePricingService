@@ -1,4 +1,5 @@
 using Dhole.Pricing.Domain.Rates.Enums;
+using Dhole.Pricing.Domain.Costs.Enums;
 
 namespace Dhole.Pricing.Domain.Rates;
 
@@ -9,6 +10,23 @@ namespace Dhole.Pricing.Domain.Rates;
 /// </summary>
 public static class RateFreightDistributionPolicy
 {
+    public static bool IsSpecialMaritimeEquipment(string? code) =>
+        (code ?? string.Empty).Trim().Replace("-", "", StringComparison.Ordinal)
+            .Replace("_", "", StringComparison.Ordinal).Replace(" ", "", StringComparison.Ordinal)
+            .ToUpperInvariant() is "RORO" or "BREAKBULK";
+
+    public static bool IsValidSpecialMaritime(
+        ShipmentMode mode, IReadOnlyCollection<string?> equipmentCodes,
+        IReadOnlyCollection<ChargeBasis?> freightBases, bool hasImportedFreight)
+    {
+        if (mode != ShipmentMode.Fcl || hasImportedFreight || equipmentCodes.Count != 1
+            || !equipmentCodes.All(IsSpecialMaritimeEquipment)) return false;
+        // A quote can omit international freight. When present it is exactly one
+        // physical-volume or flat shipment line, never one charge per container.
+        return freightBases.Count == 0 || (freightBases.Count == 1
+            && freightBases.All(basis => basis is ChargeBasis.PerShipment or ChargeBasis.PerCbm));
+    }
+
     public static bool IsValid(
         ShipmentMode shipmentMode,
         IReadOnlyCollection<int> containerQuantities,

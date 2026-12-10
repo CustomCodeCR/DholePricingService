@@ -1,3 +1,7 @@
+## [1.40.0] - 2026-12-10 (master candidate)
+
+- Promoción selectiva de RoRo y Break Bulk (#471): flete por embarque o CBM, dimensiones físicas y validación de equipo. CI de candidato y validación funcional pendientes.
+
 ## [1.38.1] - 2026-12-09
 
 - PATCH DH-20261209-EXPIRED-RATE-COMMERCIAL-REFERENCE-3293: referencia comercial en autorizaciones de tarifas vencidas. Promoción aislada; CI y staging pendientes.
