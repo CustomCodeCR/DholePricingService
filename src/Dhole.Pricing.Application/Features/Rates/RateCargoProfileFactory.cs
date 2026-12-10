@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Dhole.Pricing.Contracts.Rates.Response;
 using Dhole.Pricing.Domain.Rates.Enums;
+using Dhole.Pricing.Domain.Rates;
 
 namespace Dhole.Pricing.Application.Features.Rates;
 
@@ -35,6 +36,14 @@ internal static class RateCargoProfileFactory
         var effectiveFactor = kgPerCbm > 0m
             ? kgPerCbm
             : shipmentMode == ShipmentMode.Ltl ? 330m : 500m;
+
+        var specialMaritime = shipmentMode == ShipmentMode.Fcl
+            && RateFreightDistributionPolicy.IsSpecialMaritimeEquipment(equipmentCode);
+        if (specialMaritime && (!lines.Any(line => line.Packages > 0 && line.LengthCm > 0m
+                && line.WidthCm > 0m && line.HeightCm > 0m)
+            || lines.Any(line => (line.Packages > 0 || line.LengthCm > 0m || line.WidthCm > 0m || line.HeightCm > 0m)
+                && (line.Packages <= 0 || line.LengthCm <= 0m || line.WidthCm <= 0m || line.HeightCm <= 0m))))
+            throw new InvalidOperationException("RoRo y Break Bulk requieren cantidad de piezas y dimensiones positivas.");
 
         if (lines.Count == 0)
         {
@@ -89,7 +98,7 @@ internal static class RateCargoProfileFactory
             var units = Math.Max(Math.Max(line.Packages, line.Pallets), 1);
             var forcedNonStackable = line.HeightCm >= ForcedNonStackableHeightCm;
             var isStackable = !forcedNonStackable && line.IsStackable;
-            var billableHeightCm = isStackable
+            var billableHeightCm = isStackable || specialMaritime
                 ? line.HeightCm
                 : Math.Max(NonStackableBillableHeightCm, line.HeightCm);
 

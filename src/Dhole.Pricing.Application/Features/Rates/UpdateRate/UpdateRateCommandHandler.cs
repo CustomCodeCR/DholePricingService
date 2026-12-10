@@ -1265,6 +1265,13 @@ public sealed class UpdateRateCommandHandler(
         // means the quotation is for other contracted services only.
         _ = incotermCode;
         _ = incotermName;
+        var equipmentCodes = containers.Select(item => item.ContainerTypeCode).ToArray();
+        if (equipmentCodes.Any(RateFreightDistributionPolicy.IsSpecialMaritimeEquipment))
+        {
+            return RateFreightDistributionPolicy.IsValidSpecialMaritime(shipmentMode, equipmentCodes,
+                details.Where(detail => detail.CostDetailType == CostDetailType.Freight)
+                    .Select(detail => detail.ChargeBasis).ToArray(), rate.SourceImportFclRateId.HasValue);
+        }
         if (rate.SourceImportFclRateId.HasValue) return true;
 
         return RateFreightDistributionPolicy.IsValid(
