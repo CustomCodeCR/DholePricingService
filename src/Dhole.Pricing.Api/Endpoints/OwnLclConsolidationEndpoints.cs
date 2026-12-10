@@ -61,7 +61,7 @@ public static class OwnLclConsolidationEndpoints
                    panama_arrival_port_id, panama_arrival_port_name, panama_arrival_port_code,
                    pod_id, pod_name, pod_code,
                    ocean_freight, maximum_cbm, carrier_destination_cost_total, panama_to_cr_cost,
-                   bunker_cost, cr_transfer_base_cbm, freight_profit_per_cbm, matrix_version, status, is_active
+                   bunker_cost, cr_transfer_base_cbm, freight_profit_per_cbm, matrix_version, status, is_active, schedule_cutoff, schedule_version
             FROM pricing."OwnLclConsolidations"
             WHERE is_active = TRUE
             ORDER BY consolidation_number DESC;
@@ -141,15 +141,15 @@ public static class OwnLclConsolidationEndpoints
             UPDATE pricing."OwnLclConsolidations"
             SET name=@name,
                 updated_at_utc=now()
-            WHERE id=@id AND is_active=TRUE;
+            WHERE id=@id AND is_active=TRUE
+            RETURNING schedule_version, schedule_cutoff, etd;
             """;
         Add(command, "id", id);
         Add(command, "name", name);
 
-        if (await command.ExecuteNonQueryAsync(ct) == 0)
-            return Results.NotFound();
-
-        return Results.Ok(new { id, name });
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        if (!await reader.ReadAsync(ct)) return Results.NotFound();
+        return Results.Ok(new { id, name, scheduleVersion = reader.GetInt64(0), scheduleCutoff = GetNullableDate(reader, 1), etd = GetNullableDate(reader, 2) });
     }
 
     private static async Task<IResult> CreateAsync(CreateOwnLclConsolidationRequest request, ServiceDbContext db, CancellationToken ct)
@@ -710,7 +710,7 @@ public static class OwnLclConsolidationEndpoints
                    panama_arrival_port_id, panama_arrival_port_name, panama_arrival_port_code,
                    pod_id, pod_name, pod_code,
                    ocean_freight, maximum_cbm, carrier_destination_cost_total, panama_to_cr_cost,
-                   bunker_cost, cr_transfer_base_cbm, freight_profit_per_cbm, matrix_version, status, is_active
+                   bunker_cost, cr_transfer_base_cbm, freight_profit_per_cbm, matrix_version, status, is_active, schedule_cutoff, schedule_version
             FROM pricing."OwnLclConsolidations"
             WHERE id=@id AND (is_active=TRUE OR @include_inactive=TRUE)
             LIMIT 1;
@@ -729,7 +729,8 @@ public static class OwnLclConsolidationEndpoints
         GetNullableGuid(reader, 14), GetNullableString(reader, 15), GetNullableString(reader, 16),
         GetNullableGuid(reader, 17), GetNullableString(reader, 18), GetNullableString(reader, 19),
         reader.GetDecimal(20), reader.GetDecimal(21), reader.GetDecimal(22), reader.GetDecimal(23), reader.GetDecimal(24), reader.GetDecimal(25),
-        reader.GetDecimal(26), reader.GetString(27), reader.GetString(28), reader.GetBoolean(29));
+        reader.GetDecimal(26), reader.GetString(27), reader.GetString(28), reader.GetBoolean(29),
+        ScheduleCutoff: GetNullableDate(reader, 30), ScheduleVersion: reader.GetInt64(31));
 
     private static object? Validate(string? booking, string? polCode, decimal oceanFreight, decimal? maximumCbm)
     {
@@ -995,7 +996,9 @@ public sealed record OwnLclConsolidationDto(
     bool IsActive,
     decimal ApprovedCbm = 0m,
     decimal RemainingCbm = 0m,
-    bool CapacityReached = false);
+    bool CapacityReached = false,
+    DateOnly? ScheduleCutoff = null,
+    long ScheduleVersion = 1);
 
 public sealed record OwnLclQuoteCalculationDto(
     Guid ConsolidationId,

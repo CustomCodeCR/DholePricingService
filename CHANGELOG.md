@@ -1,3 +1,7 @@
+## [1.39.0] - 2026-12-09 (candidate)
+
+- MINOR DH-20261209-SHARED-CONSOLIDATION-ITINERARIES-3300: calendario operativo de consolidados marítimos propios con fecha de corte, ETD y revisión optimista; proyección de solo datos logísticos, sin costos ni tarifas. Trigger transaccional emite cambios de calendario desde las rutas existentes y backfill; campo de corte integrado en el editor Pricing y protección de edición con revisión; invalidación realtime de lista de Pricing. CI y staging pendientes.
+
 ## [1.38.1] - 2026-12-09
 
 - PATCH: incluir QuoNumber, RateCode y RateName en las autorizaciones de tarifas vencidas pendientes, sin cambios de permisos, decisión, persistencia ni outbox.
