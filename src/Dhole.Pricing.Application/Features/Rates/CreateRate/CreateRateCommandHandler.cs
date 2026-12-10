@@ -1050,13 +1050,21 @@ public sealed class CreateRateCommandHandler(
         // A paid service is selectable under every Incoterm. Incoterms describe
         // contractual responsibility, not a prohibition on quoted freight.
         // The FCL allocation check applies only to freight actually supplied.
-        if (command.SourceImportFclRateId.HasValue) return true;
-
         IReadOnlyCollection<RateContainerCommandItem> containers = command.Containers.Count > 0
             ? command.Containers
             : [new RateContainerCommandItem(
                 command.ContainerTypeId, command.ContainerTypeName,
                 command.ContainerTypeCode, command.ContainerQuantity)];
+
+        var equipmentCodes = containers.Select(item => item.ContainerTypeCode).ToArray();
+        if (equipmentCodes.Any(RateFreightDistributionPolicy.IsSpecialMaritimeEquipment)
+            || RateFreightDistributionPolicy.IsSpecialMaritimeEquipment(command.ContainerTypeCode))
+        {
+            return RateFreightDistributionPolicy.IsValidSpecialMaritime(command.ShipmentMode,
+                equipmentCodes, command.Details.Where(detail => detail.CostDetailType == CostDetailType.Freight)
+                    .Select(detail => detail.ChargeBasis).ToArray(), command.SourceImportFclRateId.HasValue);
+        }
+        if (command.SourceImportFclRateId.HasValue) return true;
 
         return RateFreightDistributionPolicy.IsValid(
             command.ShipmentMode,

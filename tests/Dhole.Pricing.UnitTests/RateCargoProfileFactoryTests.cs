@@ -119,6 +119,25 @@ public sealed class RateCargoProfileFactoryTests
     }
 
     [TestMethod]
+    [DataRow("RORO")]
+    [DataRow("BREAKBULK")]
+    public void SpecialMaritime_UsesPhysicalVolumeWithoutLclDeadSpace(string equipment)
+    {
+        var profile = RateCargoProfileFactory.Create(ShipmentMode.Fcl, 500m,
+            [new RateCargoLineCommandItem("Dos piezas", 2, 0, 7000m, 500m, 200m, 250m, false)],
+            2, 0, 7000m, 0m, equipment);
+        Assert.AreEqual(50m, profile.TotalVolumeCbm);
+        Assert.AreEqual(50m, profile.ChargeableVolumeCbm);
+    }
+
+    [TestMethod]
+    public void SpecialMaritime_RequiresDimensions()
+    {
+        Assert.ThrowsExactly<InvalidOperationException>(() => RateCargoProfileFactory.Create(
+            ShipmentMode.Fcl, 500m, [], 1, 0, 500m, 10m, "RORO"));
+    }
+
+    [TestMethod]
     public void Ltl_DefaultWeightFactor_Is330KgPerCbm()
     {
         var profile = RateCargoProfileFactory.Create(
