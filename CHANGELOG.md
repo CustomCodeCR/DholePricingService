@@ -1,3 +1,7 @@
+## [1.40.1] - 2026-12-11 (candidate)
+
+- PATCH: authorize accepted QUO withdrawal independently of notification recipient lookup. Preserve actor, reason, original QUO/IDTRA and transactional audit/outbox; resolve exactly two explicitly scoped recipients at worker dispatch with existing durable retries, no fallback. Distinguish missing permission from invalid status and suppress repeated terminal effects. Upgrade worker before API. Regression tests added; CI/staging pending.
+
 ## [1.40.0] - 2026-12-10 (master candidate)
 
 - Promoción selectiva de RoRo y Break Bulk (#471): flete por embarque o CBM, dimensiones físicas y validación de equipo. CI de candidato y validación funcional pendientes.
