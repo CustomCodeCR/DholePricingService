@@ -196,6 +196,11 @@ public static class PricingErrors
         "La fecha final de vigencia no puede ser menor a la fecha inicial."
     );
 
+    public static readonly Error RateSaleWithdrawalNotAuthorized = new(
+        "Pricing.RateSaleWithdrawalNotAuthorized",
+        "No tiene el permiso Retirar ventas aceptadas (pricing.sale.withdraw)."
+    );
+
     public static readonly Error RateInvalidStatus = new(
         "Pricing.RateInvalidStatus",
         "El estado de la tarifa no es válido para esta operación."

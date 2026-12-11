@@ -4,6 +4,8 @@ using CustomCodeFramework.Messaging.Outbox.Processing;
 using CustomCodeFramework.Redis.Streams.Abstractions;
 using CustomCodeFramework.Redis.Streams.Messages;
 using Dhole.Pricing.Persistence.DbContexts;
+using Dhole.Pricing.Application.Abstractions.Services;
+using Dhole.Pricing.Application.Features.Rates.SetRateStatus;
 using Dhole.Pricing.Persistence.Messaging;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,6 +14,7 @@ namespace Dhole.Pricing.Worker.Outbox;
 internal sealed class OutboxProcessor(
     ServiceDbContext dbContext,
     IRedisStreamPublisher redisStreamPublisher,
+    IPricingNotificationRecipientProvider recipientProvider,
     IConfiguration configuration,
     ILogger<OutboxProcessor> logger
 ) : IOutboxProcessor
@@ -55,7 +58,12 @@ internal sealed class OutboxProcessor(
                     continue;
                 }
 
-                var payload = JsonSerializer.Deserialize<object>(message.PayloadJson);
+                // An authorized withdrawal was committed with its audit/outbox entry.
+                // Resolve exactly the two permitted directory users before publishing.
+                // Failure follows the existing durable retry/Failed path; never publish an empty list.
+                var preparedPayload = await SaleWithdrawalNotificationPolicy.PrepareAsync(
+                    message.EventName, message.PayloadJson, recipientProvider, cancellationToken);
+                var payload = JsonSerializer.Deserialize<object>(preparedPayload);
                 var streamName = ResolveStreamName(message.EventName);
 
                 await redisStreamPublisher.PublishAsync(
@@ -63,7 +71,7 @@ internal sealed class OutboxProcessor(
                     {
                         StreamName = streamName,
                         MessageType = message.EventName,
-                        Payload = payload ?? message.PayloadJson,
+                        Payload = payload ?? preparedPayload,
                         Headers = CreateHeaders(message),
                     },
                     cancellationToken
