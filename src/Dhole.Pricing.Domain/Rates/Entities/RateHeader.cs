@@ -1512,6 +1512,15 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
         AddDomainEvent(new RateHeaderUpdatedDomainEvent(Id, sellerUserId));
     }
 
+    // A published acceptance remains commercially active while its next revision
+    // is prepared, approved or sent. Terminal decisions must never be reopened.
+    public static bool HasActiveCommercialAcceptance(RateStatus status, bool pendingReapproval, DateTime? acceptedAtUtc) =>
+        status is not (RateStatus.Cancelled or RateStatus.RejectedByClient or RateStatus.Closed or RateStatus.QUOVinculada)
+        && (status == RateStatus.AcceptedByClient || pendingReapproval || acceptedAtUtc.HasValue);
+
+    public bool HasActiveCommercialAcceptance() =>
+        HasActiveCommercialAcceptance(Status, PendingReapproval, AcceptedAtUtc);
+
     public void SetCommercialStatus(
         RateStatus status,
         string? reason,
@@ -1568,8 +1577,7 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
             (RateStatus.RejectedByClient, RateStatus.QUOVinculada) => true,
             (RateStatus.Closed, RateStatus.QUOVinculada) => true,
             // Una aceptación puede cancelarse o revertirse a rechazo con motivo auditable.
-            (RateStatus.AcceptedByClient, RateStatus.Cancelled) => true,
-            (RateStatus.AcceptedByClient, RateStatus.RejectedByClient) => true,
+            (_, RateStatus.Cancelled or RateStatus.RejectedByClient) when HasActiveCommercialAcceptance() => true,
             (RateStatus.PendingApproval, RateStatus.Closed) => true,
             (RateStatus.ApprovedByManagement, RateStatus.Closed) => true,
             (RateStatus.RejectedByManagement, RateStatus.Closed) => true,
