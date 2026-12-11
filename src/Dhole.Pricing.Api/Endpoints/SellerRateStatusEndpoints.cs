@@ -379,7 +379,7 @@ public static class SellerRateStatusEndpoints
                     currentUserId,
                     AllowDirectClientDecision: isOpenDecision,
                     AcceptanceObservations: acceptanceObservations,
-                    SaleWithdrawalRecipients: await SaleWithdrawalAuthorization.ResolveAsync(httpContext, status)
+                    SaleWithdrawalAuthorized: await SaleWithdrawalAuthorization.IsAuthorizedAsync(httpContext, status)
                 ),
                 cancellationToken
             );
