@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "1.40.0",
-  "ecosystemVersion": "3.35.0",
-  "releaseId": "DH-20261210-PRICING-RORO-BREAKBULK-3350",
-  "releaseStatus": "candidate-incomplete-ci-staging-pending",
-  "businessReleaseId": "DH-20261210-PRICING-RORO-BREAKBULK-3350"
+  "version": "1.40.1",
+  "ecosystemVersion": "3.40.8",
+  "releaseId": "DH-20261211-PRICING-SALE-WITHDRAWAL-3408",
+  "releaseStatus": "candidate-ci-staging-pending",
+  "businessReleaseId": "DH-20261211-PRICING-SALE-WITHDRAWAL-3408"
 }

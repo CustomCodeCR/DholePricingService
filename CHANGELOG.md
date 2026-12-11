@@ -1,3 +1,7 @@
+## [1.40.1] - 2026-12-11 (candidate)
+
+- PATCH: authorize accepted QUO withdrawal independently of notification recipient lookup. Preserve actor, reason, original QUO/IDTRA and transactional audit/outbox; resolve exactly two explicitly scoped recipients at worker dispatch with existing durable retries, no fallback. Distinguish missing permission from invalid status and suppress repeated terminal effects. Upgrade worker before API. Regression tests added; CI/staging pending.
+
 ## [1.40.0] - 2026-12-10 (candidate, incomplete)
 
 - MINOR: validate RoRo/Break Bulk freight separately from FCL equipment allocation; accept explicit PerShipment or PerCbm, reject mixed/imported equipment freight; require physical dimensions and retain physical CBM without LCL dead space. Regression tests added. End-to-end wizard/quote/Operations and CI/staging pending.
