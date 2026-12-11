@@ -1,3 +1,7 @@
+## [1.40.2] - 2026-12-11 (candidate)
+
+- PATCH: align cancellation/rejection of previously accepted revisions with the active commercial sale policy; preserve permissions, reason, IDTRA/QUO, terminal protection and transactional notification. Log persisted status/revision and return specific cancellation error codes. Add domain regressions for revised and never-accepted quotes. CI/staging pending.
+
 ## [1.40.1] - 2026-12-11 (candidate)
 
 - PATCH: authorize accepted QUO withdrawal independently of notification recipient lookup. Preserve actor, reason, original QUO/IDTRA and transactional audit/outbox; resolve exactly two explicitly scoped recipients at worker dispatch with existing durable retries, no fallback. Distinguish missing permission from invalid status and suppress repeated terminal effects. Upgrade worker before API. Regression tests added; CI/staging pending.

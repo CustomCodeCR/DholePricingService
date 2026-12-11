@@ -36,7 +36,7 @@ public sealed class SetRateStatusCommandHandler(
         if (
             rate.RateType == RateType.Tariff
             && rate.ClientName?.Contains("TARIFARIO", StringComparison.OrdinalIgnoreCase) == true
-            && command.Status is RateStatus.AcceptedByClient or RateStatus.RejectedByClient
+            && command.Status is RateStatus.AcceptedByClient or RateStatus.RejectedByClient or RateStatus.Cancelled
         )
         {
             return Result.Failure(PricingErrors.RateInvalidStatus);
@@ -80,7 +80,7 @@ public sealed class SetRateStatusCommandHandler(
         }
 
         var previousStatus = rate.Status;
-        var withdrawsSale = ((rate.Status == RateStatus.AcceptedByClient || rate.PendingReapproval || rate.AcceptedAtUtc.HasValue) && rate.Status != RateStatus.Cancelled && rate.Status != RateStatus.RejectedByClient && rate.Status != RateStatus.Closed && rate.Status != RateStatus.QUOVinculada) &&
+        var withdrawsSale = rate.HasActiveCommercialAcceptance() &&
             command.Status is (RateStatus.Closed or RateStatus.Cancelled or RateStatus.RejectedByClient or RateStatus.QUOVinculada);
         // Preserve the mandatory actor, reason and explicit permission. Recipient lookup
         // belongs to durable notification delivery, not the commercial transaction.
@@ -98,6 +98,13 @@ public sealed class SetRateStatusCommandHandler(
         if (rate.Status == command.Status && rate.Status is RateStatus.Cancelled or RateStatus.RejectedByClient)
             return Result.Success();
         var wasAcceptedByClient = rate.Status == RateStatus.AcceptedByClient;
+        if (command.Status == RateStatus.Cancelled && !withdrawsSale)
+        {
+            logger.LogWarning("Cancellation rejected for RateId {RateId}: persisted status {Status}, revision {Revision}, pending reapproval {PendingReapproval}, accepted at {AcceptedAt}.",
+                rate.Id, rate.Status, rate.RevisionNumber, rate.PendingReapproval, rate.AcceptedAtUtc);
+            return Result.Failure(new Error("Pricing.RateCancellationInvalidCurrentStatus",
+                $"No se puede cancelar la cotización: estado actual {rate.Status}, revisión {rate.RevisionNumber}. No existe una aceptación comercial activa."));
+        }
         var before = PricingAuditSnapshots.From(rate);
 
         try
@@ -119,8 +126,13 @@ public sealed class SetRateStatusCommandHandler(
                 command.LinkedAcceptedRateId
             );
         }
-        catch (InvalidOperationException)
+        catch (InvalidOperationException exception)
         {
+            logger.LogWarning(exception, "Commercial transition rejected for RateId {RateId}: {Status} -> {RequestedStatus}, revision {Revision}.",
+                rate.Id, previousStatus, command.Status, rate.RevisionNumber);
+            if (command.Status == RateStatus.Cancelled)
+                return Result.Failure(new Error("Pricing.RateCancellationTransitionRejected",
+                    $"No se pudo cancelar la cotización desde {previousStatus}, revisión {rate.RevisionNumber}. {exception.Message}"));
             return Result.Failure(PricingErrors.RateInvalidStatus);
         }
 

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Dhole.Pricing.Domain.Rates.Enums;
+using Dhole.Pricing.Domain.Rates.Entities;
 
 namespace Dhole.Pricing.Api.Services;
 
@@ -13,7 +14,7 @@ public static class CommercialReportSalePolicy
             return null;
         if (status is RateStatus.RejectedByClient or RateStatus.Closed)
             return "RejectedByClient";
-        if (status == RateStatus.AcceptedByClient || pendingReapproval || acceptedAtUtc.HasValue)
+        if (RateHeader.HasActiveCommercialAcceptance(status, pendingReapproval, acceptedAtUtc))
             return "AcceptedByClient";
         return status is RateStatus.Sent or RateStatus.RequestedByClient ? "Sent" : null;
     }

@@ -726,6 +726,60 @@ public sealed class RateStatusWorkflowTests
         }
     }
 
+    [TestMethod]
+    public void PreviouslyAcceptedRevision_CanWithdrawSaleAcrossOpenSentRequestedAndExpired()
+    {
+        foreach (var origin in new[] { RateStatus.Open, RateStatus.Sent, RateStatus.RequestedByClient, RateStatus.Expired })
+        foreach (var decision in new[] { RateStatus.Cancelled, RateStatus.RejectedByClient })
+        {
+            var rate = CreateRate(idtraNumber: "IDTRA-2026-00125",
+                validTo: origin == RateStatus.Expired ? DateTime.UtcNow.Date.AddDays(-1) : null);
+            AddFreight(rate, cost: 80m, sale: 100m);
+            rate.SetAmounts(updatedBy: null);
+            rate.SetCommercialStatus(RateStatus.Sent, null, null);
+            rate.SetCommercialStatus(RateStatus.AcceptedByClient, null, null);
+            var acceptedAt = rate.AcceptedAtUtc;
+            var idtra = rate.IdtraNumber;
+            var quo = rate.RateCode;
+            rate.BeginRevision(null, "Cambio de tarifa");
+            if (origin != RateStatus.Open)
+                rate.SetCommercialStatus(RateStatus.Sent, null, null);
+            if (origin == RateStatus.RequestedByClient)
+                rate.SetCommercialStatus(RateStatus.RequestedByClient, null, null);
+            if (origin == RateStatus.Expired)
+                Assert.IsTrue(rate.MarkExpired(DateTime.UtcNow.Date));
+            Assert.AreEqual(origin, rate.Status);
+            Assert.IsTrue(rate.HasActiveCommercialAcceptance());
+            var actor = Guid.NewGuid();
+            Assert.ThrowsExactly<InvalidOperationException>(() =>
+                rate.SetCommercialStatus(decision, " ", actor));
+            rate.SetCommercialStatus(decision, "Cambio de tarifa", actor);
+            var closedAt = rate.ClosedAtUtc;
+            rate.SetCommercialStatus(decision, "Cambio de tarifa", actor);
+            Assert.AreEqual(decision, rate.Status);
+            Assert.AreEqual(acceptedAt, rate.AcceptedAtUtc);
+            Assert.AreEqual(idtra, rate.IdtraNumber);
+            Assert.AreEqual(quo, rate.RateCode);
+            Assert.AreEqual("Cambio de tarifa", rate.ClosedReason);
+            Assert.AreEqual(actor, rate.ClosedBy);
+            Assert.AreEqual(closedAt, rate.ClosedAtUtc);
+            Assert.IsFalse(rate.PendingReapproval);
+            Assert.IsFalse(rate.HasActiveCommercialAcceptance());
+            Assert.ThrowsExactly<InvalidOperationException>(() =>
+                rate.SetCommercialStatus(RateStatus.AcceptedByClient, null, actor));
+        }
+    }
+
+    [TestMethod]
+    public void PriorAcceptancePolicy_ExcludesTerminalStatesAndNeverAcceptedQuotes()
+    {
+        foreach (var state in new[] { RateStatus.Closed, RateStatus.Cancelled, RateStatus.RejectedByClient, RateStatus.QUOVinculada })
+            Assert.IsFalse(RateHeader.HasActiveCommercialAcceptance(state, true, DateTime.UtcNow));
+        Assert.IsFalse(RateHeader.HasActiveCommercialAcceptance(RateStatus.Open, false, null));
+        Assert.IsTrue(RateHeader.HasActiveCommercialAcceptance(RateStatus.PendingApproval, true, null));
+        Assert.IsTrue(RateHeader.HasActiveCommercialAcceptance(RateStatus.ApprovedByManagement, false, DateTime.UtcNow));
+    }
+
     private static RateHeader CreateRate(
         string rateCode = "QUO-A7K2P-9X4M8Q",
         string? idtraNumber = null,
