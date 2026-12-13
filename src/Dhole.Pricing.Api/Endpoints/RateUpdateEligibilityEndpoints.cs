@@ -13,7 +13,7 @@ public static class RateUpdateEligibilityEndpoints
         app.MapGet("/api/pricing/rates/{rateId:guid}/update-eligibility", GetAsync)
             .WithTags("Rates")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-update-eligibility");
 
         return app;
     }

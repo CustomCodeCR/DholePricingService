@@ -14,7 +14,7 @@ public static class CommercialTermEndpoints
         app.MapGet("/api/pricing/commercial-terms/resolve", ResolveAsync)
             .WithTags("Pricing rules")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.WorkspaceAccess);
+            .RequireScope("dhole.pricing.commercial-terms.resolve");
         return app;
     }
 

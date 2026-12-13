@@ -13,7 +13,7 @@ public static class CabysEndpoints
         app.MapGet("/api/pricing/cabys", SearchCabysAsync)
             .WithTags("Pricing CABYS")
             .RequireAuthorization()
-            .RequireAnyScope(PricingConstants.Scopes.WorkspaceAccess, "operations.catalog.cabys.read");
+            .RequireScope("dhole.pricing.cabys.search");
 
         return app;
     }

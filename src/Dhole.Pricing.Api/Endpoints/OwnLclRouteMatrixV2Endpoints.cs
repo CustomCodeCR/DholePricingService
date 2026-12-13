@@ -96,7 +96,7 @@ public static class OwnLclRouteMatrixV2Endpoints
             .RequireAuthorization();
 
         group.MapPost("/{id:guid}/calculate", CalculateAsync)
-            .RequireScope(PricingConstants.Scopes.RateCreate);
+            .RequireScope("dhole.pricing.own-lcl-route-matrix.calculate");
 
         return app;
     }

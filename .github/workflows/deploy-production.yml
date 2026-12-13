@@ -3,13 +3,16 @@ name: Deploy Dhole Pricing - Production
 on:
   push:
     branches: [master]
+  pull_request:
+    branches: [master]
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: write
   packages: read
 concurrency:
-  group: dhole-pricing-production
+  group: dhole-pricing-production-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
   cancel-in-progress: false
 env:
   COMPOSE_FILE: .dhole-system/deploy/docker-compose.services.yml
@@ -75,6 +78,7 @@ jobs:
           compression-level: 0
           retention-days: 3
   deploy:
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
     needs: build
     runs-on: dhole-production
     steps:
@@ -116,6 +120,10 @@ jobs:
           echo "::error::Host deployment lease unavailable; no deployment performed"
           kill "$keeper" 2>/dev/null || true
           exit 1
+      - name: Record deploy start
+        run: |
+          [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
+          echo "DHOLE_DEPLOY_STARTED=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - name: Load Dhole deployment infrastructure
         run: |
@@ -186,7 +194,23 @@ jobs:
           PY
           # Only the canonical key is sent to the read-only Dynamics preflight.
           bash scripts/check-dynamics-pricing-credential.sh /opt/dhole/.env "$DHOLE_ENV_FILE"
-      - uses: actions/download-artifact@v4
+      - name: Download exact production images
+        id: artifact_download
+        uses: actions/download-artifact@v4
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          name: pricing-images-${{ github.sha }}
+          path: image-bundle
+      - name: Clear partial artifact before retry
+        if: ${{ !cancelled() && steps.artifact_download.outcome != 'success' }}
+        run: |
+          [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
+          rm -rf image-bundle
+      - name: Retry exact production image download
+        if: ${{ !cancelled() && steps.artifact_download.outcome != 'success' }}
+        uses: actions/download-artifact@v4
+        timeout-minutes: 1
         with:
           name: pricing-images-${{ github.sha }}
           path: image-bundle
@@ -261,10 +285,31 @@ jobs:
           docker exec "$CONTAINER_ID" sh -ec '
             REPORTS_URL="${Reports__Client__BaseAddress:-http://reports-api:5208}"
             REPORTS_HEADER="${Reports__Client__InternalServiceKeyHeader:-X-Dhole-Service-Key}"
-            REPORTS_KEY="${Reports__Client__InternalServiceKey:-dhole-local-reports-service-key-change-in-production}"
-            HTTP_CODE="$(curl --silent --show-error -H "Content-Type: application/json" -H "$REPORTS_HEADER: $REPORTS_KEY" --data "{\"format\":\"pdf\",\"dataJson\":{\"company\":{\"name\":\"Grupo Castro Fallas\",\"website\":\"https://logisticacastrofallas.com\"},\"generated\":{\"date\":\"30/08/2026\"},\"rate\":{\"quoteNumber\":\"SMOKE-TEST\",\"clientName\":\"Validación Dhole\",\"route\":\"Origen → Destino\",\"carrier\":\"Naviera\",\"containerSummary\":\"1 x 40 HC\",\"transitTime\":\"Por confirmar\",\"freeDays\":0,\"validFrom\":\"30/08/2026\",\"validTo\":\"30/09/2026\",\"total\":\"USD 0.00\",\"includes\":\"\",\"subjectTo\":\"\",\"excludes\":\"\"},\"items\":[]},\"fileName\":\"pricing-smoke-test\",\"sheetName\":\"Tarifa\"}" "$REPORTS_URL/api/internal/reports/templates/pricing-fcl-client-quote/generate" --output "$RUNNER_TEMP/pricing-smoke-test.pdf" --write-out "%{http_code}")"
-            if [ "$HTTP_CODE" != "200" ]; then cat "$RUNNER_TEMP/pricing-smoke-test.pdf"; exit 1; fi
-            test -s "$RUNNER_TEMP/pricing-smoke-test.pdf"
-            head -c 4 "$RUNNER_TEMP/pricing-smoke-test.pdf" | grep -q "%PDF"
-            rm -f "$RUNNER_TEMP/pricing-smoke-test.pdf"
+            REPORTS_KEY="${Reports__Client__InternalKeys__Template:?Reports template credential is required}"
+            REPORTS_SMOKE_FILE="$(mktemp /tmp/pricing-smoke.XXXXXX)"
+            HTTP_CODE="$(curl --silent --show-error -H "Content-Type: application/json" -H "$REPORTS_HEADER: $REPORTS_KEY" --data "{\"format\":\"pdf\",\"dataJson\":{\"company\":{\"name\":\"Grupo Castro Fallas\",\"website\":\"https://logisticacastrofallas.com\"},\"generated\":{\"date\":\"30/08/2026\"},\"rate\":{\"quoteNumber\":\"SMOKE-TEST\",\"clientName\":\"Validación Dhole\",\"route\":\"Origen → Destino\",\"carrier\":\"Naviera\",\"containerSummary\":\"1 x 40 HC\",\"transitTime\":\"Por confirmar\",\"freeDays\":0,\"validFrom\":\"30/08/2026\",\"validTo\":\"30/09/2026\",\"total\":\"USD 0.00\",\"includes\":\"\",\"subjectTo\":\"\",\"excludes\":\"\"},\"items\":[]},\"fileName\":\"pricing-smoke-test\",\"sheetName\":\"Tarifa\"}" "$REPORTS_URL/api/internal/reports/templates/pricing-fcl-client-quote/generate" --output "$REPORTS_SMOKE_FILE" --write-out "%{http_code}")"
+            if [ "$HTTP_CODE" != "200" ]; then cat "$REPORTS_SMOKE_FILE"; exit 1; fi
+            test -s "$REPORTS_SMOKE_FILE"
+            head -c 4 "$REPORTS_SMOKE_FILE" | grep -q "%PDF"
+            rm -f "$REPORTS_SMOKE_FILE"
           '
+      - name: Record 300 second deployment SLO
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JOB_RESULT: ${{ job.status }}
+        shell: bash
+        run: |
+          set -eu
+          now=$(date +%s)
+          created=$(curl -fsS --max-time 5 -H "Authorization: Bearer $GH_TOKEN" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" | python3 -c 'import json,sys; print(json.load(sys.stdin)["created_at"])' 2>/dev/null || true)
+          if [[ -n "$created" ]]; then
+            elapsed=$((now - $(date -d "$created" +%s)))
+            scope="workflow (includes queue)"
+          else
+            elapsed=$((now - ${DHOLE_DEPLOY_STARTED:-$now}))
+            scope="job only (workflow timestamp unavailable)"
+          fi
+          printf '### Deployment SLO\n- Result: %s\n- Elapsed: %ss (%s)\n- Target: <300s\n' "$JOB_RESULT" "$elapsed" "$scope" >> "$GITHUB_STEP_SUMMARY"
+          if (( elapsed >= 300 )); then echo "::warning::Deployment SLO exceeded: ${elapsed}s"; fi

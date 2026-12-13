@@ -1,4 +1,5 @@
 using System.Net;
+using Dhole.Pricing.Api.Authorization;
 using Dhole.Pricing.Api.Extensions;
 using Dhole.Pricing.Api.Services;
 using Dhole.Pricing.Application.Abstractions.Messaging;
@@ -42,10 +43,10 @@ public static class ExpiredRateUpdateApprovalEndpoints
         var group = app.MapGroup("/api/pricing").RequireAuthorization()
             .WithTags("Expired rate update approvals");
 
-        group.MapGet("/rates/{rateId:guid}/expired-update-approval", GetAsync);
-        group.MapPost("/rates/{rateId:guid}/expired-update-approval", RequestAsync);
-        group.MapGet("/expired-rate-updates/pending", PendingAsync);
-        group.MapPost("/expired-rate-updates/{approvalId:guid}/decision", DecideAsync);
+        group.MapGet("/rates/{rateId:guid}/expired-update-approval", GetAsync).RequireScope("dhole.pricing.rates.view-expired-update-approval");
+        group.MapPost("/rates/{rateId:guid}/expired-update-approval", RequestAsync).RequireScope("dhole.pricing.rates.request-expired-update-approval");
+        group.MapGet("/expired-rate-updates/pending", PendingAsync).RequireScope("dhole.pricing.expired-rate-updates.view-pending");
+        group.MapPost("/expired-rate-updates/{approvalId:guid}/decision", DecideAsync).RequireScope("dhole.pricing.expired-rate-updates.decide");
 
         return app;
     }

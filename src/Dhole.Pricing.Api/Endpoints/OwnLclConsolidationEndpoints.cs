@@ -33,14 +33,14 @@ public static class OwnLclConsolidationEndpoints
             .WithTags("Own LCL consolidations")
             .RequireAuthorization();
 
-        group.MapGet("/", BrowseAsync).RequireAnyScope(PricingConstants.Scopes.OwnLclConsolidationView, PricingConstants.Scopes.RateView);
-        group.MapGet("/{id:guid}", GetAsync).RequireAnyScope(PricingConstants.Scopes.OwnLclConsolidationView, PricingConstants.Scopes.RateView);
-        group.MapGet("/{id:guid}/quotes", GetLinkedQuotesAsync).RequireAnyScope(PricingConstants.Scopes.OwnLclConsolidationView, PricingConstants.Scopes.RateView);
+        group.MapGet("/", BrowseAsync).RequireScope("dhole.pricing.own-lcl-consolidations.view");
+        group.MapGet("/{id:guid}", GetAsync).RequireScope("dhole.pricing.own-lcl-consolidations.view-detail");
+        group.MapGet("/{id:guid}/quotes", GetLinkedQuotesAsync).RequireScope("dhole.pricing.own-lcl-consolidations.view-quotes");
         group.MapPatch("/{id:guid}/name", RenameAsync)
-            .RequireScope(PricingConstants.Scopes.OwnLclConsolidationUpdate);
-        group.MapPost("/", CreateAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.OwnLclConsolidationCreate);
-        group.MapPut("/{id:guid}", UpdateAsync).RequireScope(PricingConstants.Scopes.OwnLclConsolidationUpdate);
-        group.MapPost("/{id:guid}/calculate", CalculateAsync).RequireScope(PricingConstants.Scopes.RateCreate);
+            .RequireScope("dhole.pricing.own-lcl-consolidations.rename");
+        group.MapPost("/", CreateAsync).RequireIdempotency().RequireScope("dhole.pricing.own-lcl-consolidations.create");
+        group.MapPut("/{id:guid}", UpdateAsync).RequireScope("dhole.pricing.own-lcl-consolidations.edit");
+        group.MapPost("/{id:guid}/calculate", CalculateAsync).RequireScope("dhole.pricing.own-lcl-consolidations.calculate");
 
         return app;
     }

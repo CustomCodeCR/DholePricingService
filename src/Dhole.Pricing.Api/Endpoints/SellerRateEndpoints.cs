@@ -22,21 +22,22 @@ public static class SellerRateEndpoints
         app.MapGet("/api/pricing/seller-rates", GetMineAsync)
             .WithTags("Seller rates")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.view");
 
         app.MapGet("/api/pricing/seller-rates/{rateId:guid}", GetOneAsync)
             .WithTags("Seller rates")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.view-detail");
 
         app.MapGet("/api/pricing/seller-rates/{rateId:guid}/document", DownloadAsync)
             .WithTags("Seller rates")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.view-document");
 
         app.MapGet("/api/pricing/seller-rates/dashboard", GetAdminDashboardAsync)
             .WithTags("Seller dashboards")
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .RequireScope("dhole.pricing.seller-rates.view-dashboard");
 
         return app;
     }

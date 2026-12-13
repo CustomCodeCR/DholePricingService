@@ -21,29 +21,30 @@ public static class SellerRateRequestEndpoints
         app.MapGet("/api/pricing/rate-requests/mine", GetMineAsync)
             .WithTags("Seller rate requests")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.rate-requests.view-mine");
 
         app.MapGet("/api/pricing/rate-requests/mine/{id:guid}", GetMineByIdAsync)
             .WithTags("Seller rate requests")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.rate-requests.view-mine-detail");
 
         app.MapPut("/api/pricing/rate-requests/mine/{id:guid}", UpdateMineAsync)
             .WithTags("Seller rate requests")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.rate-requests.edit-mine");
 
         app.MapPost("/api/pricing/seller-rates/{rateId:guid}/modification-requests", CreateModificationAsync)
             .WithTags("Seller rate requests")
             .RequireIdempotency()
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.create-modification");
 
         app.MapModificationSource();
 
         app.MapGet("/api/pricing/rate-requests/dashboard", GetAdminDashboardAsync)
             .WithTags("Seller dashboards")
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .RequireScope("dhole.pricing.rate-requests.view-dashboard");
 
         return app;
     }
@@ -55,7 +56,7 @@ public static class SellerRateRequestEndpoints
         app.MapGet("/api/pricing/seller-rates/{rateId:guid}/modification-source", GetModificationSourceAsync)
             .WithTags("Seller rate requests")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.view-modification-source");
         return app;
     }
 

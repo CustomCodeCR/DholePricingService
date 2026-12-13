@@ -77,9 +77,9 @@ public static class OwnLclPricingMatrixEndpoints
             .WithTags("Own LCL consolidations")
             .RequireAuthorization();
 
-        group.MapGet("/", BrowseAsync).RequireAnyScope(PricingConstants.Scopes.OwnLclConsolidationView, PricingConstants.Scopes.RateView);
-        group.MapGet("/{id:guid}", GetAsync).RequireAnyScope(PricingConstants.Scopes.OwnLclConsolidationView, PricingConstants.Scopes.RateView);
-        group.MapPost("/{id:guid}/calculate", CalculateAsync).RequireScope(PricingConstants.Scopes.RateCreate);
+        group.MapGet("/", BrowseAsync).RequireScope("dhole.pricing.own-lcl-consolidations.view");
+        group.MapGet("/{id:guid}", GetAsync).RequireScope("dhole.pricing.own-lcl-consolidations.view-detail");
+        group.MapPost("/{id:guid}/calculate", CalculateAsync).RequireScope("dhole.pricing.own-lcl-consolidations.calculate");
         return app;
     }
 

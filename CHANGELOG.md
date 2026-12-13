@@ -1,3 +1,89 @@
+## [4.0.1] - 2026-12-13
+
+- Reconciled production history with granular scopes, accepted quote withdrawal, commercial freight policies and durable realtime candidate.
+- Restored hosted PR-only builds, exact artifact retry and SLO instrumentation; retained host lease and dedicated Reports credential. Smoke reports use container-local temporary files.
+- Restored master-only release CI, regression test and historical release records; runtime/staging validation pending.
+
+## [4.0.0] - 2026-12-13 (breaking authorization candidate)
+
+- Use separate fail-closed machine credentials for Reports template, grouped quote and tabular generation. Send credentials per request, reject missing or reused credentials, disable redirects and update deploy smoke configuration. Coordinated Reports deployment and protected environment provisioning required; CI/staging pending.
+
+## [3.0.0] - 2026-12-13 (breaking candidate batch 91)
+
+- Require distinct fail-closed machine credentials for extraction imports and learning context. Preserve payloads and idempotency. Coordinated client migration, key provisioning and CI/staging required.
+
+## [2.17.0] - 2026-12-13 (candidate batch 89)
+
+- Add eight independent status, LCL and expired approval endpoint gates. Retain conditional commercial checks, supervisor identity, ownership, idempotency and outbox. Sensitive approval grants require explicit staging provisioning; CI and staging pending.
+
+## [2.16.0] - 2026-12-13 (candidate batch 88)
+
+- Add seven independent dashboard and read/calculation endpoint permissions; retain original administrative checks, DTOs and handlers. Auth baseline and role migration, CI and staging pending.
+
+## [2.15.0] - 2026-12-13 (candidate batch 87)
+
+- Segregate three operational quotation read endpoints; preserve logistics-only projections. Coordinated CI, consumer verification and staging pending.
+
+## [2.14.0] - 2026-12-13 (candidate batch 86)
+
+- Segregate 15 competitor tariff and competitor analysis endpoints. Preserve existing handlers, input validation, import processing, storage references and idempotency. CI and coordinated staging pending.
+
+## [2.13.0] - 2026-12-13 (candidate batch 85)
+
+- Segregate 16 core quotation endpoints, CRM account/lead reads and privileged historical reconciliation. Retain SuperAdmin filters, handlers, idempotency and realtime contracts. CI and coordinated staging pending.
+
+## [2.12.0] - 2026-12-13 (candidate batch 84)
+
+- Require 17 independent Pricing–Dynamics synchronization endpoint scopes. Keep original inspection and administrative recovery handler checks, revision validation, deduplication and durable delivery unchanged. CI and coordinated staging pending.
+
+## [2.11.0] - 2026-12-13 (candidate batch 83)
+
+- Require eight independent action scopes on comment edits, IDTRA assignment, expired-update requests and operations-review lease/revision routes; retain existing handler authorization, business checks and outbox. CI and coordinated staging pending.
+
+## [2.10.0] - 2026-12-13 (candidate batch 82)
+
+- Require 13 independent scopes for rate-term items, LCL sources, Panama continuation, manual freight, CABYS, rate comments and update eligibility. Preserve handlers, routes, and idempotency; grant migration and coordinated validation pending.
+
+## [2.9.0] - 2026-12-13 (candidate batch 81)
+
+- Require 20 independent LCL consolidation, FOB scenario, route matrix, destination automation and schedule endpoint scopes. Align dormant duplicate mappings without counting them twice. Preserve handlers and idempotency; coordinated Auth migration, consumers and staging pending.
+
+## [2.8.0] - 2026-12-13 (candidate batch 80)
+
+- Require 17 independent imported-rate scopes for list, selection, detail, extraction, review, approval, rejection, POE assignment, deletion and inactivation. Preserve routes, handlers, idempotency and antiforgery metadata. Coordinated grant migration and staging pending.
+
+## [2.7.0] - 2026-12-13 (candidate batch 79)
+
+- Segregate 28 Pricing cost, logistics news, commercial term, free-day, rate-term-block and FTL tariff endpoints. Keep handlers, idempotency and REST routes intact; migration, consumers, CI and staging require coordinated validation.
+
+## [2.6.0] - 2026-12-13 (candidate batch 78)
+
+- Require ten independent scopes on specialized cost reads, export, route relations, payees and logistics-news writes. Preserve REST, idempotency, cache invalidation and current business logic. Auth grant migration and coordinated staging required; no production deployment.
+
+## [2.5.0] - 2026-12-13 (candidate batch 72)
+
+- Require four exact rate comparison endpoint scopes. Preserve the additional FCL import conversion permission, idempotency, approval flags, comparison state checks and transaction. REST and realtime contracts unchanged; CI and staging pending.
+
+## [2.4.0] - 2026-12-13 (candidate batch 71)
+
+- Separate nine Market Benchmark and Auto Pricing endpoint permissions, including coverage and recalculation. Preserve existing business handlers, REST contracts and event behavior. Coordinated Auth rollout, CI and staging pending.
+
+## [2.3.0] - 2026-12-13 (candidate batch 68)
+
+- Add twelve independent commercial visibility and report endpoint scopes. Preserve existing seller ACLs, report access predicates, financial category restrictions and assignment administration. Shared authenticated rate-options remains pending consumer review. No REST shape or realtime contract changes; coordinated Auth/Web CI and staging required.
+
+## [2.2.0] - 2026-12-13 (candidate batch 63)
+
+- Add 30 independent request, editing-lease and seller endpoint policies; preserve handlers, idempotency, ownership, seller visibility, commercial state and outbox. Coordinated Auth rollout required; general status and dashboards require a separate audit. CI/staging pending.
+
+## [2.1.0] - 2026-12-13 (candidate batch 55)
+
+- Require 14 independent rate scopes while preserving endpoint handlers and idempotency.
+
+## [2.0.0] - 2026-12-12 (partial candidate; not deployable)
+
+- MAJOR, batch 35: require the exact Pricing route inventory machine scope and source/target claims. Reject legacy, wildcard-only, user sessions and impersonation. Coordinated Gateway rollout required; business REST, pricing calculations, Redis and outbox contracts unchanged.
+
 ## [1.40.1] - 2026-12-11 (candidate)
 
 - PATCH: authorize accepted QUO withdrawal independently of notification recipient lookup. Preserve actor, reason, original QUO/IDTRA and transactional audit/outbox; resolve exactly two explicitly scoped recipients at worker dispatch with existing durable retries, no fallback. Distinguish missing permission from invalid status and suppress repeated terminal effects. Upgrade worker before API. Regression tests added; CI/staging pending.

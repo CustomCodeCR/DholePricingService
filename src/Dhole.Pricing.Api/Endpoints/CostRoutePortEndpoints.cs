@@ -18,16 +18,16 @@ public static class CostRoutePortEndpoints
             .RequireAuthorization();
 
         group.MapGet("/{costId:guid}/route-ports", GetAsync)
-            .RequireScope(PricingScopeNames.CostView);
+            .RequireScope("dhole.pricing.costs.view-route-ports");
 
         group.MapPut("/{costId:guid}/route-ports", ReplaceAsync)
-            .RequireScope(PricingScopeNames.CostUpdate);
+            .RequireScope("dhole.pricing.costs.edit-route-ports");
         group.MapGet("/payees", GetPayeesAsync)
-            .RequireScope(PricingScopeNames.CostView);
+            .RequireScope("dhole.pricing.costs.view-payees");
         group.MapGet("/{costId:guid}/payee", GetPayeeAsync)
-            .RequireScope(PricingScopeNames.CostView);
+            .RequireScope("dhole.pricing.costs.view-payee");
         group.MapPut("/{costId:guid}/payee", ReplacePayeeAsync)
-            .RequireScope(PricingScopeNames.CostUpdate);
+            .RequireScope("dhole.pricing.costs.edit-payee");
 
         return app;
     }

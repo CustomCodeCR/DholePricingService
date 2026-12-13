@@ -20,13 +20,13 @@ public static class CompetitorAnalysisEndpoints
             .RequireAuthorization();
 
         group.MapGet("/", BrowseAsync)
-            .RequireScope(PricingScopeNames.CompetitorAnalysisManage);
+            .RequireScope("dhole.pricing.competitor-analyses.view");
         group.MapPost("/", CreateAsync)
-            .RequireScope(PricingScopeNames.CompetitorAnalysisManage);
+            .RequireScope("dhole.pricing.competitor-analyses.create");
         group.MapPatch("/{id:guid}/validity", UpdateValidityAsync)
-            .RequireScope(PricingScopeNames.CompetitorAnalysisManage);
+            .RequireScope("dhole.pricing.competitor-analyses.edit-validity");
         group.MapDelete("/{id:guid}", DeleteAsync)
-            .RequireScope(PricingScopeNames.CompetitorAnalysisManage);
+            .RequireScope("dhole.pricing.competitor-analyses.delete");
         return app;
     }
 

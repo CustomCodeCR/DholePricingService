@@ -4,7 +4,7 @@ using Dhole.Pricing.Contracts.Rates.Response;
 
 namespace Dhole.Pricing.Infrastructure.Reports;
 
-public sealed class PricingReportsHttpClient(HttpClient httpClient) : IPricingReportsClient
+public sealed class PricingReportsHttpClient(HttpClient httpClient, PricingReportsOptions options) : IPricingReportsClient
 {
     public Task<GeneratedRateDocumentDto> GenerateAsync(
         string templateCode,
@@ -15,6 +15,7 @@ public sealed class PricingReportsHttpClient(HttpClient httpClient) : IPricingRe
         CancellationToken cancellationToken = default) =>
         GenerateCoreAsync(
             $"/api/internal/reports/templates/{Uri.EscapeDataString(templateCode)}/generate",
+            options.TemplateKey,
             format,
             dataJson,
             fileName,
@@ -26,8 +27,9 @@ public sealed class PricingReportsHttpClient(HttpClient httpClient) : IPricingRe
         IReadOnlyList<PricingQuoteGroupDocumentItem> alternatives,
         CancellationToken cancellationToken = default)
     {
-        using var response = await httpClient.PostAsJsonAsync(
+        using var response = await PostAsync(
             "/api/internal/reports/quote-groups/generate",
+            options.QuoteGroupKey,
             new { parentQuoteNumber, alternatives },
             cancellationToken);
         if (!response.IsSuccessStatusCode)
@@ -55,14 +57,30 @@ public sealed class PricingReportsHttpClient(HttpClient httpClient) : IPricingRe
         CancellationToken cancellationToken = default) =>
         GenerateCoreAsync(
             "/api/internal/reports/tabular/generate",
+            options.TabularKey,
             format,
             dataJson,
             fileName,
             sheetName,
             cancellationToken);
 
+    private async Task<HttpResponseMessage> PostAsync<T>(
+        string path, string key, T body, CancellationToken cancellationToken)
+    {
+        options.ValidateKeys();
+        if (string.IsNullOrWhiteSpace(options.InternalServiceKeyHeader))
+            throw new InvalidOperationException("Reports credential header is required.");
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = JsonContent.Create(body)
+        };
+        request.Headers.Add(options.InternalServiceKeyHeader, key);
+        return await httpClient.SendAsync(request, cancellationToken);
+    }
+
     private async Task<GeneratedRateDocumentDto> GenerateCoreAsync(
         string path,
+        string key,
         string format,
         string dataJson,
         string fileName,
@@ -77,8 +95,9 @@ public sealed class PricingReportsHttpClient(HttpClient httpClient) : IPricingRe
             sheetName
         };
 
-        using var response = await httpClient.PostAsJsonAsync(
+        using var response = await PostAsync(
             path,
+            key,
             request,
             cancellationToken);
 

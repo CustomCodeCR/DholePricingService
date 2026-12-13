@@ -46,117 +46,117 @@ public static class RateEndpoints
     {
         var group = app.MapGroup("/api/pricing/rates").WithTags("Rates").RequireAuthorization();
 
-        group.MapGet("/", GetRatesAsync).RequireScope(PricingConstants.Scopes.RateView);
+        group.MapGet("/", GetRatesAsync).RequireScope("dhole.pricing.rates.view-list");
 
         // A separate read-only operational contract; never authorize commercial RateDto routes.
         var operations = app.MapGroup("/api/pricing/operations-quotes").RequireAuthorization();
         operations.MapGet("/", SearchOperationsQuotesAsync)
-            .RequireScope("operations.pricing.quote.read");
+            .RequireScope("dhole.pricing.operations-quotes.search");
         operations.MapGet("/consolidations", GetOperationsConsolidationsAsync)
-            .RequireScope("operations.pricing.quote.read");
+            .RequireScope("dhole.pricing.operations-quotes.view-consolidations");
         operations.MapGet("/{rateId:guid}", GetOperationsQuoteAsync)
-            .RequireScope("operations.pricing.quote.read");
+            .RequireScope("dhole.pricing.operations-quotes.view-detail");
         group.MapGet("/realtime-access", () => Results.Ok())
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.realtime-access");
 
         group.MapGet("/crm-account/{accountId:guid}", GetAccountQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-crm-account");
         group.MapGet("/crm-account/{accountId:guid}/dashboard", GetAccountQuoteDashboardAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-crm-account-dashboard");
         group.MapPost("/crm-account/{accountId:guid}/sync-client", SyncCrmAccountQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate)
+            .RequireScope("dhole.pricing.rates.sync-crm-account")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
         group.MapGet("/crm-lead/{leadId:guid}", GetLeadQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-crm-lead");
         group.MapGet("/crm-lead/{leadId:guid}/dashboard", GetLeadQuoteDashboardAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-crm-lead-dashboard");
         group.MapPost("/crm-legacy-lead-reconcile", ReconcileLegacyLeadQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate)
+            .RequireScope("dhole.pricing.rates.reconcile-crm-legacy-lead")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
         group.MapGet("/crm-legacy-catalog", GetLegacyCatalogAsync)
-            .RequireScope(PricingConstants.Scopes.RateView)
+            .RequireScope("dhole.pricing.rates.view-crm-legacy-catalog")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
         group.MapGet("/crm-legacy-candidates", GetLegacyCandidatesAsync)
-            .RequireScope(PricingConstants.Scopes.RateView)
+            .RequireScope("dhole.pricing.rates.view-crm-legacy-candidates")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
         group.MapPost("/crm-legacy-reconcile", ReconcileLegacyQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate)
+            .RequireScope("dhole.pricing.rates.reconcile-crm-legacy")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
 
         group
             .MapGet("/dashboard", GetRateDashboardAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-dashboard");
 
         group
             .MapGet("/{rateId:guid}", GetRateByIdAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-detail");
 
         group
             .MapGet("/{rateId:guid}/revisions", GetRateRevisionsAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-revisions");
 
 
         group
             .MapGet("/report-template-definition", GetRateReportTemplateDefinition)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-report-template");
 
         group
             .MapPost("/{rateId:guid}/documents", GenerateRateDocumentAsync)
-            .RequireScope(PricingConstants.Scopes.RateReportGenerate);
+            .RequireScope("dhole.pricing.rates.generate-document");
 
         group
             .MapGet("/exchange-rate/usd-crc", GetUsdCrcExchangeRateAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-usd-crc");
 
         group
             .MapGet("/exchange-rate/eur-usd", GetEurUsdExchangeRateAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-eur-usd");
 
-        group.MapPost("/", CreateRateAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.RateCreate);
-        group.MapPost("/groups", CreateRateGroupAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.RateCreate);
-        group.MapGet("/groups/{rateId:guid}", GetRateGroupAsync).RequireScope(PricingConstants.Scopes.RateView);
-        group.MapPost("/groups/{rateId:guid}/select", SelectRateGroupAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.RateUpdate);
+        group.MapPost("/", CreateRateAsync).RequireIdempotency().RequireScope("dhole.pricing.rates.create");
+        group.MapPost("/groups", CreateRateGroupAsync).RequireIdempotency().RequireScope("dhole.pricing.rates.create-group");
+        group.MapGet("/groups/{rateId:guid}", GetRateGroupAsync).RequireScope("dhole.pricing.rates.view-group");
+        group.MapPost("/groups/{rateId:guid}/select", SelectRateGroupAsync).RequireIdempotency().RequireScope("dhole.pricing.rates.select-group");
 
         group
             .MapPut("/{rateId:guid}", UpdateRateAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rates.edit");
 
         group
             .MapPost("/{rateId:guid}/duplicate", DuplicateRateAsync)
             .RequireIdempotency()
-            .RequireScope(PricingConstants.Scopes.RateCreate);
+            .RequireScope("dhole.pricing.rates.duplicate");
 
         group
             .MapPost("/{rateId:guid}/margin/approve", ApproveRateMarginAsync)
-            .RequireScope(PricingConstants.Scopes.RateApproveLowMargin);
+            .RequireScope("dhole.pricing.rates.approve-margin");
 
         group
             .MapPost("/{rateId:guid}/margin/reject", RejectRateMarginAsync)
-            .RequireScope(PricingConstants.Scopes.RateApproveLowMargin);
+            .RequireScope("dhole.pricing.rates.reject-margin");
 
         group
-            .MapPatch("/{rateId:guid}/status", SetRateStatusAsync);
+            .MapPatch("/{rateId:guid}/status", SetRateStatusAsync).RequireScope("dhole.pricing.rates.edit-status");
 
         // Reenvío explícito de la revisión ya enviada que espera reaprobación
         // del vendedor. No se manipula el estado comercial para forzar un correo.
         group
             .MapPost("/{rateId:guid}/resend", ResendRateRevisionAsync)
             .RequireIdempotency()
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rates.resend-revision");
 
         // Reintento seguro para aceptaciones ya guardadas cuyo Outbox quedó pendiente.
         group
             .MapPost("/{rateId:guid}/acceptance-email/retry", RetryAcceptedRateEmailAsync)
             .RequireIdempotency()
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rates.retry-acceptance-email");
 
         // Reenvío manual explícito (con DhModal) con correlación única por operación.
         group
             .MapPost("/{rateId:guid}/acceptance-email/resend", ResendAcceptedRateEmailAsync)
             .RequireIdempotency()
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rates.resend-acceptance-email");
 
-        group.MapDelete("/", DeleteRatesAsync).RequireScope(PricingConstants.Scopes.RateDelete);
+        group.MapDelete("/", DeleteRatesAsync).RequireScope("dhole.pricing.rates.delete");
 
         return app;
     }
