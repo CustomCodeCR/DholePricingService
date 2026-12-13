@@ -1,3 +1,7 @@
+## [2.5.0] - 2026-12-13 (candidate batch 72)
+
+- Require four exact rate comparison endpoint scopes. Preserve the additional FCL import conversion permission, idempotency, approval flags, comparison state checks and transaction. REST and realtime contracts unchanged; CI and staging pending.
+
 ## [2.4.0] - 2026-12-13 (candidate batch 71)
 
 - Separate nine Market Benchmark and Auto Pricing endpoint permissions, including coverage and recalculation. Preserve existing business handlers, REST contracts and event behavior. Coordinated Auth rollout, CI and staging pending.
