@@ -1,3 +1,7 @@
+## [4.0.0] - 2026-12-13 (breaking authorization candidate)
+
+- Use separate fail-closed machine credentials for Reports template, grouped quote and tabular generation. Send credentials per request, reject missing or reused credentials, disable redirects and update deploy smoke configuration. Coordinated Reports deployment and protected environment provisioning required; CI/staging pending.
+
 ## [3.0.0] - 2026-12-13 (breaking candidate batch 91)
 
 - Require distinct fail-closed machine credentials for extraction imports and learning context. Preserve payloads and idempotency. Coordinated client migration, key provisioning and CI/staging required.
