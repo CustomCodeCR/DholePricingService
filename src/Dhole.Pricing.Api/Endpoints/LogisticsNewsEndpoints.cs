@@ -50,15 +50,15 @@ public static class LogisticsNewsEndpoints
         group
             .MapPost("/", CreateAsync)
             .RequireIdempotency()
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.logistics-news.create");
 
         group
             .MapPost("/{newsId:guid}/reprocess", ReprocessAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.logistics-news.reprocess");
 
         group
             .MapPut("/{newsId:guid}/active", SetActiveAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.logistics-news.set-active");
 
         return app;
     }

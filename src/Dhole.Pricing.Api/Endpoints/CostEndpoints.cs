@@ -47,11 +47,11 @@ public static class CostEndpoints
 
         group
             .MapGet("/export.xlsx", ExportActiveCostsAsync)
-            .RequireScope(PricingConstants.Scopes.CostView);
+            .RequireScope("dhole.pricing.costs.export");
 
         group
             .MapGet("/{costId:guid}", GetCostByIdAsync)
-            .RequireScope(PricingConstants.Scopes.CostView);
+            .RequireScope("dhole.pricing.costs.view-detail");
 
         group.MapPost("/", CreateCostAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.CostCreate);
 

@@ -1,3 +1,7 @@
+## [2.6.0] - 2026-12-13 (candidate batch 78)
+
+- Require ten independent scopes on specialized cost reads, export, route relations, payees and logistics-news writes. Preserve REST, idempotency, cache invalidation and current business logic. Auth grant migration and coordinated staging required; no production deployment.
+
 ## [2.5.0] - 2026-12-13 (candidate batch 72)
 
 - Require four exact rate comparison endpoint scopes. Preserve the additional FCL import conversion permission, idempotency, approval flags, comparison state checks and transaction. REST and realtime contracts unchanged; CI and staging pending.
