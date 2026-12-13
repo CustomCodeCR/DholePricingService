@@ -5,12 +5,14 @@ on:
     branches: [develop, master]
     paths:
       - '.github/workflows/deploy-production.yml'
+      - '.github/workflows/deploy-staging.yml'
       - '.github/workflows/validate-production-workflow-policy.yml'
       - 'scripts/tests/test-production-workflow-policy.py'
   push:
     branches: [develop, master]
     paths:
       - '.github/workflows/deploy-production.yml'
+      - '.github/workflows/deploy-staging.yml'
       - '.github/workflows/validate-production-workflow-policy.yml'
       - 'scripts/tests/test-production-workflow-policy.py'
 

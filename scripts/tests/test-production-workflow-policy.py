@@ -17,3 +17,12 @@ assert 'Verify Pricing API health' in workflow
 assert 'cancel-in-progress: false' in workflow
 assert 'Keep only master and develop branches' not in workflow
 print('PASS: automatic master deployment with Dynamics/FTL/migration/health and rollback guards.')
+
+# PR builds must not evict pending develop deployments.
+staging = Path('.github/workflows/deploy-staging.yml').read_text(encoding='utf-8')
+assert "group: dhole-pricing-staging-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}" in staging
+assert 'cancel-in-progress: false' in staging
+assert "if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'" in staging
+assert 'Acquire host deployment lease (shared)' in staging
+assert 'Reports template smoke HTTP status' in staging
+print('PASS: staging PR and deployment concurrency isolation, develop-only host access and smoke guards.')
