@@ -3,6 +3,8 @@ using System.Text;
 
 namespace Dhole.Pricing.Api.Authorization;
 
+public sealed record ExtractionMachineCapability(bool Import);
+
 public static class ExtractionMachineAuthorization
 {
     public const string ImportScope = "dhole.pricing.internal.extraction-import.create";

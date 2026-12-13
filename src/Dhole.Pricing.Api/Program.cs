@@ -107,6 +107,19 @@ app.UseMiddleware<AuditExecutionContextMiddleware>();
 app.UseAuthorization();
 app.UseMiddleware<RateCommercialIdentityGuardMiddleware>();
 app.UseMiddleware<RateEditCreateParityMiddleware>();
+// Machine authorization must precede cached idempotent responses.
+app.Use(async (http, next) =>
+{
+    var capability = http.GetEndpoint()?.Metadata.GetMetadata<Dhole.Pricing.Api.Authorization.ExtractionMachineCapability>();
+    if (capability is not null &&
+        !Dhole.Pricing.Api.Authorization.ExtractionMachineAuthorization.Allows(http,
+            http.RequestServices.GetRequiredService<IConfiguration>(), capability.Import))
+    {
+        http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return;
+    }
+    await next();
+});
 app.UseMiddleware<IdempotencyMiddleware>();
 app.UseMiddleware<AuditEndpointMiddleware>();
 

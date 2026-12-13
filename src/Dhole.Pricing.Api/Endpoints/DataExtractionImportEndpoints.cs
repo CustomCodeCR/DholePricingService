@@ -17,6 +17,7 @@ public static class DataExtractionImportEndpoints
             .RequireIdempotency()
             .WithTags("Imported FCL Rates")
             .AllowAnonymous()
+            .WithMetadata(new ExtractionMachineCapability(true))
             .AddEndpointFilter(async (context, next) =>
                 ExtractionMachineAuthorization.Allows(context.HttpContext,
                     context.HttpContext.RequestServices.GetRequiredService<IConfiguration>(), true)
@@ -31,6 +32,7 @@ public static class DataExtractionImportEndpoints
             )
             .WithTags("Imported FCL Rates")
             .AllowAnonymous()
+            .WithMetadata(new ExtractionMachineCapability(false))
             .AddEndpointFilter(async (context, next) =>
                 ExtractionMachineAuthorization.Allows(context.HttpContext,
                     context.HttpContext.RequestServices.GetRequiredService<IConfiguration>(), false)
