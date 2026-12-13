@@ -27,16 +27,16 @@ public static class OwnLclDestinationAutomationEndpoints
             .RequireAuthorization();
 
         group.MapGet("/destination-preview", PreviewAsync)
-            .RequireAnyScope(PricingConstants.Scopes.OwnLclConsolidationView, PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.own-lcl-automation.view-destination-preview");
         group.MapGet("/pricing-lines-preview", PreviewPricingLines)
-            .RequireAnyScope(PricingConstants.Scopes.OwnLclConsolidationView, PricingConstants.Scopes.RateView, PricingConstants.Scopes.OwnLclConsolidationCreate);
+            .RequireScope("dhole.pricing.own-lcl-automation.view-pricing-lines-preview");
         group.MapPost("/consolidations", CreateAsync)
             .RequireIdempotency()
-            .RequireScope(PricingConstants.Scopes.OwnLclConsolidationCreate);
+            .RequireScope("dhole.pricing.own-lcl-automation.create-consolidation");
         group.MapPut("/consolidations/{id:guid}", UpdateAsync)
-            .RequireScope(PricingConstants.Scopes.OwnLclConsolidationUpdate);
+            .RequireScope("dhole.pricing.own-lcl-automation.edit-consolidation");
         group.MapGet("/consolidations/{id:guid}", GetAutomationAsync)
-            .RequireAnyScope(PricingConstants.Scopes.OwnLclConsolidationView, PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.own-lcl-automation.view-consolidation");
 
         return app;
     }

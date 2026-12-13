@@ -16,8 +16,8 @@ public static class ConsolidationScheduleEndpoints
     public static IEndpointRouteBuilder MapConsolidationScheduleEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/pricing/own-lcl-consolidations/schedules").RequireAuthorization();
-        group.MapGet("/", BrowseAsync).RequireAnyScope(ReadScope, PricingConstants.Scopes.OwnLclConsolidationView);
-        group.MapPatch("/{id:guid}", UpdateAsync).RequireAnyScope(ManageScope, PricingConstants.Scopes.OwnLclConsolidationUpdate);
+        group.MapGet("/", BrowseAsync).RequireScope("dhole.pricing.own-lcl-schedules.view");
+        group.MapPatch("/{id:guid}", UpdateAsync).RequireScope("dhole.pricing.own-lcl-schedules.edit");
         return app;
     }
 

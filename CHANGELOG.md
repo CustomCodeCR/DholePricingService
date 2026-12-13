@@ -1,3 +1,7 @@
+## [2.9.0] - 2026-12-13 (candidate batch 81)
+
+- Require 20 independent LCL consolidation, FOB scenario, route matrix, destination automation and schedule endpoint scopes. Align dormant duplicate mappings without counting them twice. Preserve handlers and idempotency; coordinated Auth migration, consumers and staging pending.
+
 ## [2.8.0] - 2026-12-13 (candidate batch 80)
 
 - Require 17 independent imported-rate scopes for list, selection, detail, extraction, review, approval, rejection, POE assignment, deletion and inactivation. Preserve routes, handlers, idempotency and antiforgery metadata. Coordinated grant migration and staging pending.
