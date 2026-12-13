@@ -1,3 +1,7 @@
+## [2.12.0] - 2026-12-13 (candidate batch 84)
+
+- Require 17 independent Pricing–Dynamics synchronization endpoint scopes. Keep original inspection and administrative recovery handler checks, revision validation, deduplication and durable delivery unchanged. CI and coordinated staging pending.
+
 ## [2.11.0] - 2026-12-13 (candidate batch 83)
 
 - Require eight independent action scopes on comment edits, IDTRA assignment, expired-update requests and operations-review lease/revision routes; retain existing handler authorization, business checks and outbox. CI and coordinated staging pending.

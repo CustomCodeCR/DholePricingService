@@ -30,53 +30,53 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             .RequireAuthorization();
 
         group.MapGet("/{rateId:guid}/dynamics-sync", GetOneAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.dynamics-sync.view-detail");
         // Dynamics administrators inspect integration errors from the Dynamics
         // operations console. The handler verifies either Dynamics admin scope
         // or the existing Pricing margin-approval scope.
-        group.MapGet("/dynamics-sync/issues", GetIssuesAsync);
+        group.MapGet("/dynamics-sync/issues", GetIssuesAsync).RequireScope("dhole.pricing.dynamics-sync.view-issues");
         // Exposes the complete operator queue, including pending/in-flight
         // jobs and recently confirmed success, not just errors.
-        group.MapGet("/dynamics-sync/queue", GetIssuesAsync);
-        group.MapGet("/dynamics-sync/eligible-rates", SearchEligibleRatesAsync);
-        group.MapGet("/dynamics-sync/write-readiness", GetReadinessAsync);
-        group.MapPost("/{rateId:guid}/dynamics-sync/retry", RetryPreWriteAsync);
+        group.MapGet("/dynamics-sync/queue", GetIssuesAsync).RequireScope("dhole.pricing.dynamics-sync.view-queue");
+        group.MapGet("/dynamics-sync/eligible-rates", SearchEligibleRatesAsync).RequireScope("dhole.pricing.dynamics-sync.view-eligible-rates");
+        group.MapGet("/dynamics-sync/write-readiness", GetReadinessAsync).RequireScope("dhole.pricing.dynamics-sync.view-write-readiness");
+        group.MapPost("/{rateId:guid}/dynamics-sync/retry", RetryPreWriteAsync).RequireScope("dhole.pricing.dynamics-sync.retry");
         // Manual recovery is different from retry: the former is allowed only
         // when the connector proves the previous header was rejected 4xx.
         group.MapPost("/{rateId:guid}/dynamics-sync/recover-rejected",
-            RecoverRejectedAsync);
+            RecoverRejectedAsync).RequireScope("dhole.pricing.dynamics-sync.recover-rejected");
         // A previous 409 may be stale: reconcile only when BOTH writes are
         // confirmed succeeded in the connector's durable ledger. No POST.
         group.MapPost("/{rateId:guid}/dynamics-sync/reconcile-confirmed",
-            ReconcileConfirmedAsync);
+            ReconcileConfirmedAsync).RequireScope("dhole.pricing.dynamics-sync.reconcile-confirmed");
         // Admin-only, read-only proof that a legacy line ALREADY equals the
         // immutable Pricing revision. Never generates a Dynamics write.
         group.MapPost("/{rateId:guid}/dynamics-sync/reconcile-existing",
-            ReconcileConfirmedAsync);
+            ReconcileConfirmedAsync).RequireScope("dhole.pricing.dynamics-sync.reconcile-existing");
         // Dedicated version-aware routes fail closed on older deployments;
         // legacy clients retain the current-revision contract.
         group.MapPost("/{rateId:guid}/dynamics-sync/reconcile-confirmed-revision",
-            ReconcileConfirmedAsync);
+            ReconcileConfirmedAsync).RequireScope("dhole.pricing.dynamics-sync.reconcile-confirmed-revision");
         group.MapPost("/{rateId:guid}/dynamics-sync/reconcile-existing-revision",
-            ReconcileConfirmedAsync);
-        group.MapPost("/{rateId:guid}/dynamics-sync/close-superseded-revision", CloseSupersededAsync);
+            ReconcileConfirmedAsync).RequireScope("dhole.pricing.dynamics-sync.reconcile-existing-revision");
+        group.MapPost("/{rateId:guid}/dynamics-sync/close-superseded-revision", CloseSupersededAsync).RequireScope("dhole.pricing.dynamics-sync.close-superseded-revision");
         // Recover the missing sale line on a confirmed, existing UPSERT header.
         // Never use this for CREATE, ambiguous line writes or stale revisions.
         group.MapPost("/{rateId:guid}/dynamics-sync/resume-partial",
-            ResumePartialAsync);
+            ResumePartialAsync).RequireScope("dhole.pricing.dynamics-sync.resume-partial");
         // Explicit administrative consent to replace the sole unmanaged line.
         // The usual resume-partial endpoint never grants this permission.
         group.MapPost("/{rateId:guid}/dynamics-sync/adopt-single-line",
-            ResumePartialAsync);
+            ResumePartialAsync).RequireScope("dhole.pricing.dynamics-sync.adopt-single-line");
         // Only a VERIFIED RateId link to the unique historical CREATE quote
         // can resume the original revision. Never create a replacement QUO.
         group.MapPost("/{rateId:guid}/dynamics-sync/resume-linked-legacy",
-            ResumeLinkedLegacyAsync);
+            ResumeLinkedLegacyAsync).RequireScope("dhole.pricing.dynamics-sync.resume-linked-legacy");
         // Explicitly queue an already accepted rate with IDTRA if it predated
         // the integration or the acceptance event was not recorded. Does not
         // perform a Dataverse write in the HTTP request.
-        group.MapPost("/{rateId:guid}/dynamics-sync/enqueue", EnqueueAcceptedAsync);
-        group.MapGet("/{rateId:guid}/dynamics-sync/validate", ValidateAsync);
+        group.MapPost("/{rateId:guid}/dynamics-sync/enqueue", EnqueueAcceptedAsync).RequireScope("dhole.pricing.dynamics-sync.enqueue");
+        group.MapGet("/{rateId:guid}/dynamics-sync/validate", ValidateAsync).RequireScope("dhole.pricing.dynamics-sync.validate");
         return app;
     }
 
