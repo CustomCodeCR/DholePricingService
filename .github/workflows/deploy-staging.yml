@@ -14,7 +14,7 @@ permissions:
   actions: read
   packages: read
 concurrency:
-  group: dhole-pricing-staging
+  group: dhole-pricing-staging-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
   cancel-in-progress: false
 env:
   COMPOSE_FILE: .dhole-system/deploy/docker-compose.services.yml
@@ -82,7 +82,7 @@ jobs:
           retention-days: 3
   deploy:
     needs: build
-    if: github.event_name != 'pull_request'
+    if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
     runs-on: dhole-staging
     steps:
       - name: Acquire host deployment lease (shared)
