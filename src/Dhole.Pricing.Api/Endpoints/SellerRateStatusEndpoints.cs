@@ -20,20 +20,20 @@ public static class SellerRateStatusEndpoints
         app.MapPatch("/api/pricing/seller-rates/{rateId:guid}/received", MarkReceivedAsync)
             .WithTags("Seller rates")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.mark-received");
 
         app.MapPatch("/api/pricing/seller-rates/{rateId:guid}/status", SetStatusAsync)
             .WithTags("Seller rates")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.edit-status");
 
         app.MapGet("/api/pricing/seller-rates/{rateId:guid}/options", GetGroupOptionsAsync)
             .WithTags("Seller rates").RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.view-options");
 
         app.MapPost("/api/pricing/seller-rates/{rateId:guid}/group-select", SelectSellerGroupOptionAsync)
             .WithTags("Seller rates").RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.select-group");
 
         return app;
     }

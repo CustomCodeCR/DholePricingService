@@ -1,3 +1,7 @@
+## [2.2.0] - 2026-12-13 (candidate batch 63)
+
+- Add 30 independent request, editing-lease and seller endpoint policies; preserve handlers, idempotency, ownership, seller visibility, commercial state and outbox. Coordinated Auth rollout required; general status and dashboards require a separate audit. CI/staging pending.
+
 ## [2.1.0] - 2026-12-13 (candidate batch 55)
 
 - Require 14 independent rate scopes while preserving endpoint handlers and idempotency.

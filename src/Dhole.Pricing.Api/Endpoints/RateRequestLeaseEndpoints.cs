@@ -19,13 +19,12 @@ public static class RateRequestLeaseEndpoints
     {
         var group = app.MapGroup("/api/pricing/rate-requests/{id:guid}")
             .WithTags("Rate requests")
-            .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
-        group.MapPost("/claim", ClaimAsync);
-        group.MapPost("/heartbeat", HeartbeatAsync);
-        group.MapPost("/release", ReleaseAsync);
-        group.MapPost("/release-own", ReleaseOwnAsync);
-        group.MapPost("/release-stale", ReleaseStaleAsync);
+            .RequireAuthorization();
+        group.MapPost("/claim", ClaimAsync).RequireScope("dhole.pricing.rate-requests.claim");
+        group.MapPost("/heartbeat", HeartbeatAsync).RequireScope("dhole.pricing.rate-requests.heartbeat");
+        group.MapPost("/release", ReleaseAsync).RequireScope("dhole.pricing.rate-requests.release");
+        group.MapPost("/release-own", ReleaseOwnAsync).RequireScope("dhole.pricing.rate-requests.release-own");
+        group.MapPost("/release-stale", ReleaseStaleAsync).RequireScope("dhole.pricing.rate-requests.release-stale");
         return app;
     }
 
