@@ -282,16 +282,41 @@ jobs:
           set -euo pipefail
           CONTAINER_ID="$(docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" ps -q pricing-api)"
           test -n "$CONTAINER_ID"
+          REPORTS_CONTAINER="$(docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" ps -q reports-api)"
+          test -n "$REPORTS_CONTAINER" || { echo "::error::Reports container not found"; exit 1; }
+          for capability in Template QuoteGroup Tabular; do
+            pricing_key="$(docker exec "$CONTAINER_ID" printenv "Reports__Client__InternalKeys__$capability")" || { echo "::error::Pricing Reports $capability credential missing"; exit 1; }
+            reports_key="$(docker exec "$REPORTS_CONTAINER" printenv "Reports__InternalKeys__$capability")" || { echo "::error::Reports $capability credential missing"; exit 1; }
+            if [[ "${#pricing_key}" -lt 32 || "$pricing_key" != "$reports_key" ]]; then
+              echo "::error::Pricing and Reports $capability credentials are missing, too short or inconsistent (values not logged)"
+              exit 1
+            fi
+            unset pricing_key reports_key
+          done
+          echo "Pricing/Reports machine credentials match (values not logged)"
           docker exec "$CONTAINER_ID" sh -ec '
             REPORTS_URL="${Reports__Client__BaseAddress:-http://reports-api:5208}"
             REPORTS_HEADER="${Reports__Client__InternalServiceKeyHeader:-X-Dhole-Service-Key}"
-            REPORTS_KEY="${Reports__Client__InternalKeys__Template:?Reports template credential is required}"
+            REPORTS_KEY="${Reports__Client__InternalKeys__Template:-}"
+            QUOTE_KEY="${Reports__Client__InternalKeys__QuoteGroup:-}"
+            TABULAR_KEY="${Reports__Client__InternalKeys__Tabular:-}"
+            if [ "${#REPORTS_KEY}" -lt 32 ] || [ "${#QUOTE_KEY}" -lt 32 ] || [ "${#TABULAR_KEY}" -lt 32 ] || [ "$REPORTS_KEY" = "$QUOTE_KEY" ] || [ "$REPORTS_KEY" = "$TABULAR_KEY" ] || [ "$QUOTE_KEY" = "$TABULAR_KEY" ]; then
+              echo "::error::Pricing requires three distinct Reports credentials of at least 32 characters (values not logged)"
+              exit 1
+            fi
             REPORTS_SMOKE_FILE="$(mktemp /tmp/pricing-smoke.XXXXXX)"
-            HTTP_CODE="$(curl --silent --show-error -H "Content-Type: application/json" -H "$REPORTS_HEADER: $REPORTS_KEY" --data "{\"format\":\"pdf\",\"dataJson\":{\"company\":{\"name\":\"Grupo Castro Fallas\",\"website\":\"https://logisticacastrofallas.com\"},\"generated\":{\"date\":\"30/08/2026\"},\"rate\":{\"quoteNumber\":\"SMOKE-TEST\",\"clientName\":\"Validación Dhole\",\"route\":\"Origen → Destino\",\"carrier\":\"Naviera\",\"containerSummary\":\"1 x 40 HC\",\"transitTime\":\"Por confirmar\",\"freeDays\":0,\"validFrom\":\"30/08/2026\",\"validTo\":\"30/09/2026\",\"total\":\"USD 0.00\",\"includes\":\"\",\"subjectTo\":\"\",\"excludes\":\"\"},\"items\":[]},\"fileName\":\"pricing-smoke-test\",\"sheetName\":\"Tarifa\"}" "$REPORTS_URL/api/internal/reports/templates/pricing-fcl-client-quote/generate" --output "$REPORTS_SMOKE_FILE" --write-out "%{http_code}")"
-            if [ "$HTTP_CODE" != "200" ]; then cat "$REPORTS_SMOKE_FILE"; exit 1; fi
-            test -s "$REPORTS_SMOKE_FILE"
-            head -c 4 "$REPORTS_SMOKE_FILE" | grep -q "%PDF"
-            rm -f "$REPORTS_SMOKE_FILE"
+            trap "rm -f \"$REPORTS_SMOKE_FILE\"" EXIT
+            HTTP_CODE="$(curl --silent --show-error --connect-timeout 5 --max-time 120 -H "Content-Type: application/json" -H "$REPORTS_HEADER: $REPORTS_KEY" --data "{\"format\":\"pdf\",\"dataJson\":{\"company\":{\"name\":\"Grupo Castro Fallas\",\"website\":\"https://logisticacastrofallas.com\"},\"generated\":{\"date\":\"30/08/2026\"},\"rate\":{\"quoteNumber\":\"SMOKE-TEST\",\"clientName\":\"Validación Dhole\",\"route\":\"Origen → Destino\",\"carrier\":\"Naviera\",\"containerSummary\":\"1 x 40 HC\",\"transitTime\":\"Por confirmar\",\"freeDays\":0,\"validFrom\":\"30/08/2026\",\"validTo\":\"30/09/2026\",\"total\":\"USD 0.00\",\"includes\":\"\",\"subjectTo\":\"\",\"excludes\":\"\"},\"items\":[]},\"fileName\":\"pricing-smoke-test\",\"sheetName\":\"Tarifa\"}" "$REPORTS_URL/api/internal/reports/templates/pricing-fcl-client-quote/generate" --output "$REPORTS_SMOKE_FILE" --write-out "%{http_code}")"
+            echo "Reports template smoke HTTP status: $HTTP_CODE"
+            if [ "$HTTP_CODE" != "200" ]; then
+              echo "::error::Reports template generation returned HTTP $HTTP_CODE; verify credentials, route and template availability"
+              exit 1
+            fi
+            if ! test -s "$REPORTS_SMOKE_FILE" || ! head -c 4 "$REPORTS_SMOKE_FILE" | grep -q "%PDF"; then
+              echo "::error::Reports returned HTTP 200 without a valid PDF signature"
+              exit 1
+            fi
+            echo "Reports template PDF signature verified"
           '
       - name: Record 300 second deployment SLO
         if: always()

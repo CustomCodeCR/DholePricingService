@@ -1,3 +1,7 @@
+## [4.0.2] - 2026-12-13
+
+- Diagnose Pricing-to-Reports deployment smoke failures without logging credentials or response bodies. Validate matching independent machine credentials, bound HTTP timeouts, report HTTP status, and require PDF signature; retain deployment lease and fail closed. Coordinated candidate 7.0.23, CI and staging pending.
+
 ## [4.0.1] - 2026-12-13
 
 - Reconciled production history with granular scopes, accepted quote withdrawal, commercial freight policies and durable realtime candidate.
