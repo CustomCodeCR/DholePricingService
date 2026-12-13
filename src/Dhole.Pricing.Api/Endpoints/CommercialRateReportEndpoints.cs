@@ -35,9 +35,10 @@ public static class CommercialRateReportEndpoints
             .WithTags("Commercial quotations")
             .RequireAuthorization();
 
-        group.MapGet("/commercial-report", GetAsync).RequireScope(PricingConstants.Scopes.RateRequestViewAll);
+        group.MapGet("/commercial-report", GetAsync).RequireScope(PricingConstants.Scopes.RateRequestViewAll).RequireScope("dhole.pricing.quotation-reports.view-commercial");
         group.MapGet("/commercial-report.xlsx", ExportAsync)
-            .RequireAnyScope(PricingConstants.Scopes.RateRequestViewAll, PricingConstants.Scopes.RateReportExport);
+            .RequireAnyScope(PricingConstants.Scopes.RateRequestViewAll, PricingConstants.Scopes.RateReportExport)
+            .RequireScope("dhole.pricing.quotation-reports.export-commercial");
         return app;
     }
 
