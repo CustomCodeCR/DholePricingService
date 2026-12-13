@@ -46,7 +46,7 @@ public static class RateEndpoints
     {
         var group = app.MapGroup("/api/pricing/rates").WithTags("Rates").RequireAuthorization();
 
-        group.MapGet("/", GetRatesAsync).RequireScope(PricingConstants.Scopes.RateView);
+        group.MapGet("/", GetRatesAsync).RequireScope("dhole.pricing.rates.view-list");
 
         // A separate read-only operational contract; never authorize commercial RateDto routes.
         var operations = app.MapGroup("/api/pricing/operations-quotes").RequireAuthorization();
@@ -57,30 +57,30 @@ public static class RateEndpoints
         operations.MapGet("/{rateId:guid}", GetOperationsQuoteAsync)
             .RequireScope("operations.pricing.quote.read");
         group.MapGet("/realtime-access", () => Results.Ok())
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.realtime-access");
 
         group.MapGet("/crm-account/{accountId:guid}", GetAccountQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-crm-account");
         group.MapGet("/crm-account/{accountId:guid}/dashboard", GetAccountQuoteDashboardAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-crm-account-dashboard");
         group.MapPost("/crm-account/{accountId:guid}/sync-client", SyncCrmAccountQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate)
+            .RequireScope("dhole.pricing.rates.sync-crm-account")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
         group.MapGet("/crm-lead/{leadId:guid}", GetLeadQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-crm-lead");
         group.MapGet("/crm-lead/{leadId:guid}/dashboard", GetLeadQuoteDashboardAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-crm-lead-dashboard");
         group.MapPost("/crm-legacy-lead-reconcile", ReconcileLegacyLeadQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate)
+            .RequireScope("dhole.pricing.rates.reconcile-crm-legacy-lead")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
         group.MapGet("/crm-legacy-catalog", GetLegacyCatalogAsync)
-            .RequireScope(PricingConstants.Scopes.RateView)
+            .RequireScope("dhole.pricing.rates.view-crm-legacy-catalog")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
         group.MapGet("/crm-legacy-candidates", GetLegacyCandidatesAsync)
-            .RequireScope(PricingConstants.Scopes.RateView)
+            .RequireScope("dhole.pricing.rates.view-crm-legacy-candidates")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
         group.MapPost("/crm-legacy-reconcile", ReconcileLegacyQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate)
+            .RequireScope("dhole.pricing.rates.reconcile-crm-legacy")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
 
         group
@@ -102,7 +102,7 @@ public static class RateEndpoints
 
         group
             .MapPost("/{rateId:guid}/documents", GenerateRateDocumentAsync)
-            .RequireScope(PricingConstants.Scopes.RateReportGenerate);
+            .RequireScope("dhole.pricing.rates.generate-document");
 
         group
             .MapGet("/exchange-rate/usd-crc", GetUsdCrcExchangeRateAsync)
@@ -112,14 +112,14 @@ public static class RateEndpoints
             .MapGet("/exchange-rate/eur-usd", GetEurUsdExchangeRateAsync)
             .RequireScope("dhole.pricing.rates.view-eur-usd");
 
-        group.MapPost("/", CreateRateAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.RateCreate);
+        group.MapPost("/", CreateRateAsync).RequireIdempotency().RequireScope("dhole.pricing.rates.create");
         group.MapPost("/groups", CreateRateGroupAsync).RequireIdempotency().RequireScope("dhole.pricing.rates.create-group");
         group.MapGet("/groups/{rateId:guid}", GetRateGroupAsync).RequireScope("dhole.pricing.rates.view-group");
         group.MapPost("/groups/{rateId:guid}/select", SelectRateGroupAsync).RequireIdempotency().RequireScope("dhole.pricing.rates.select-group");
 
         group
             .MapPut("/{rateId:guid}", UpdateRateAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rates.edit");
 
         group
             .MapPost("/{rateId:guid}/duplicate", DuplicateRateAsync)
@@ -128,7 +128,7 @@ public static class RateEndpoints
 
         group
             .MapPost("/{rateId:guid}/margin/approve", ApproveRateMarginAsync)
-            .RequireScope(PricingConstants.Scopes.RateApproveLowMargin);
+            .RequireScope("dhole.pricing.rates.approve-margin");
 
         group
             .MapPost("/{rateId:guid}/margin/reject", RejectRateMarginAsync)
@@ -156,7 +156,7 @@ public static class RateEndpoints
             .RequireIdempotency()
             .RequireScope("dhole.pricing.rates.resend-acceptance-email");
 
-        group.MapDelete("/", DeleteRatesAsync).RequireScope(PricingConstants.Scopes.RateDelete);
+        group.MapDelete("/", DeleteRatesAsync).RequireScope("dhole.pricing.rates.delete");
 
         return app;
     }
