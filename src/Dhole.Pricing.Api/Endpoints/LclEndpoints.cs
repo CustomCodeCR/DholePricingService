@@ -29,10 +29,10 @@ public static class LclEndpoints
     {
         var group = endpoints.MapGroup("/api/pricing/lcl").RequireAuthorization();
 
-        group.MapGet("/rate-sources", ListRateSourcesAsync);
-        group.MapPost("/own-consolidations", CreateOwnConsolidationAsync).RequireIdempotency();
-        group.MapPost("/coloader-rates", CreateColoaderRateAsync).RequireIdempotency();
-        group.MapPost("/coloader-rates/{id:guid}/approve", ApproveColoaderRateAsync);
+        group.MapGet("/rate-sources", ListRateSourcesAsync).RequireScope("dhole.pricing.lcl.view-rate-sources");
+        group.MapPost("/own-consolidations", CreateOwnConsolidationAsync).RequireIdempotency().RequireScope("dhole.pricing.lcl.create-own-consolidation");
+        group.MapPost("/coloader-rates", CreateColoaderRateAsync).RequireIdempotency().RequireScope("dhole.pricing.lcl.create-coloader-rate");
+        group.MapPost("/coloader-rates/{id:guid}/approve", ApproveColoaderRateAsync).RequireScope("dhole.pricing.lcl.approve-coloader-rate");
         group.MapGet("/route-rules", GetRouteRules).RequireScope("dhole.pricing.lcl.view-route-rules");
         group.MapPost("/calculate-cargo", CalculateCargo).RequireScope("dhole.pricing.lcl.calculate-cargo");
 

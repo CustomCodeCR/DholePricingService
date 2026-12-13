@@ -43,10 +43,10 @@ public static class ExpiredRateUpdateApprovalEndpoints
         var group = app.MapGroup("/api/pricing").RequireAuthorization()
             .WithTags("Expired rate update approvals");
 
-        group.MapGet("/rates/{rateId:guid}/expired-update-approval", GetAsync);
+        group.MapGet("/rates/{rateId:guid}/expired-update-approval", GetAsync).RequireScope("dhole.pricing.rates.view-expired-update-approval");
         group.MapPost("/rates/{rateId:guid}/expired-update-approval", RequestAsync).RequireScope("dhole.pricing.rates.request-expired-update-approval");
-        group.MapGet("/expired-rate-updates/pending", PendingAsync);
-        group.MapPost("/expired-rate-updates/{approvalId:guid}/decision", DecideAsync);
+        group.MapGet("/expired-rate-updates/pending", PendingAsync).RequireScope("dhole.pricing.expired-rate-updates.view-pending");
+        group.MapPost("/expired-rate-updates/{approvalId:guid}/decision", DecideAsync).RequireScope("dhole.pricing.expired-rate-updates.decide");
 
         return app;
     }

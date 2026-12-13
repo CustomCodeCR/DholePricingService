@@ -135,7 +135,7 @@ public static class RateEndpoints
             .RequireScope("dhole.pricing.rates.reject-margin");
 
         group
-            .MapPatch("/{rateId:guid}/status", SetRateStatusAsync);
+            .MapPatch("/{rateId:guid}/status", SetRateStatusAsync).RequireScope("dhole.pricing.rates.edit-status");
 
         // Reenvío explícito de la revisión ya enviada que espera reaprobación
         // del vendedor. No se manipula el estado comercial para forzar un correo.

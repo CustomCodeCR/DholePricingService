@@ -1,3 +1,7 @@
+## [2.17.0] - 2026-12-13 (candidate batch 89)
+
+- Add eight independent status, LCL and expired approval endpoint gates. Retain conditional commercial checks, supervisor identity, ownership, idempotency and outbox. Sensitive approval grants require explicit staging provisioning; CI and staging pending.
+
 ## [2.16.0] - 2026-12-13 (candidate batch 88)
 
 - Add seven independent dashboard and read/calculation endpoint permissions; retain original administrative checks, DTOs and handlers. Auth baseline and role migration, CI and staging pending.
