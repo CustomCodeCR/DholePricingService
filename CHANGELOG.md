@@ -1,3 +1,7 @@
+## [2.11.0] - 2026-12-13 (candidate batch 83)
+
+- Require eight independent action scopes on comment edits, IDTRA assignment, expired-update requests and operations-review lease/revision routes; retain existing handler authorization, business checks and outbox. CI and coordinated staging pending.
+
 ## [2.10.0] - 2026-12-13 (candidate batch 82)
 
 - Require 13 independent scopes for rate-term items, LCL sources, Panama continuation, manual freight, CABYS, rate comments and update eligibility. Preserve handlers, routes, and idempotency; grant migration and coordinated validation pending.

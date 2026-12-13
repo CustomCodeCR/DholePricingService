@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Dhole.Pricing.Api.Authorization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dhole.Pricing.Application.Features.Rates.SetRateStatus;
@@ -109,7 +110,7 @@ public static class OperationsPricingReviewEndpoints
             catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
             return Results.Ok(new { token = review.LockToken, ownerName = review.LockedByName,
                 expiresAtUtc = review.LockExpiresAtUtc, review.WorkStatus, review.Version, review.WorkVersion });
-        });
+        }).RequireScope("dhole.pricing.operations-reviews.claim");
 
         api.MapPost("/{reviewId:guid}/heartbeat", async (Guid reviewId, WorkLeaseRequest input,
             HttpContext http, ServiceDbContext db, CancellationToken ct) =>
@@ -125,7 +126,7 @@ public static class OperationsPricingReviewEndpoints
                 .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.LockExpiresAtUtc, expiry), ct);
             return count == 1 ? Results.Ok(new { expiresAtUtc = expiry }) :
                 Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
-        });
+        }).RequireScope("dhole.pricing.operations-reviews.heartbeat");
 
         api.MapPost("/{reviewId:guid}/release", async (Guid reviewId, WorkLeaseRequest input,
             HttpContext http, ServiceDbContext db, CancellationToken ct) =>
@@ -139,7 +140,7 @@ public static class OperationsPricingReviewEndpoints
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
             return Results.NoContent();
-        });
+        }).RequireScope("dhole.pricing.operations-reviews.release");
 
         api.MapPatch("/{reviewId:guid}/work-status", async (Guid reviewId, WorkStatusRequest input,
             HttpContext http, ServiceDbContext db, CancellationToken ct) =>
@@ -155,7 +156,7 @@ public static class OperationsPricingReviewEndpoints
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
             return Results.Ok(new { review.WorkStatus, review.Version, review.WorkVersion });
-        });
+        }).RequireScope("dhole.pricing.operations-reviews.edit-work-status");
 
         api.MapPost("/{reviewId:guid}/decision", async (
             Guid reviewId, DecisionRequest input,
@@ -220,7 +221,7 @@ public static class OperationsPricingReviewEndpoints
         });
         // Separate from commercial acceptance: send the persisted cost projection
         // to Operations and keep the request open until its own comparison confirms it.
-        api.MapPost("/{reviewId:guid}/revision-saved", PublishSavedRevisionAsync);
+        api.MapPost("/{reviewId:guid}/revision-saved", PublishSavedRevisionAsync).RequireScope("dhole.pricing.operations-reviews.publish-saved-revision");
         return app;
     }
 

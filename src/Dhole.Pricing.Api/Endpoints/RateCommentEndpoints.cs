@@ -20,7 +20,7 @@ public static class RateCommentEndpoints
         group.MapGet("/{rateId:guid}/comments", GetCommentsAsync)
             .RequireScope("dhole.pricing.rates.view-comments");
 
-        group.MapPut("/{rateId:guid}/comments", SetCommentsAsync);
+        group.MapPut("/{rateId:guid}/comments", SetCommentsAsync).RequireScope("dhole.pricing.rates.edit-comments");
 
         return app;
     }
