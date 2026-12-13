@@ -1,3 +1,7 @@
+## [2.10.0] - 2026-12-13 (candidate batch 82)
+
+- Require 13 independent scopes for rate-term items, LCL sources, Panama continuation, manual freight, CABYS, rate comments and update eligibility. Preserve handlers, routes, and idempotency; grant migration and coordinated validation pending.
+
 ## [2.9.0] - 2026-12-13 (candidate batch 81)
 
 - Require 20 independent LCL consolidation, FOB scenario, route matrix, destination automation and schedule endpoint scopes. Align dormant duplicate mappings without counting them twice. Preserve handlers and idempotency; coordinated Auth migration, consumers and staging pending.

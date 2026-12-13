@@ -20,7 +20,7 @@ public static class ManualOceanFreightEndpoints
             .RequireIdempotency()
             .WithTags("Imported FCL Rates")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.ManualOceanFreightCreate);
+            .RequireScope("dhole.pricing.import-rates.create-manual-ocean-freight");
 
         return app;
     }

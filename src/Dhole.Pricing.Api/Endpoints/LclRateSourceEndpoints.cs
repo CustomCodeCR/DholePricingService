@@ -21,7 +21,7 @@ public static class LclRateSourceEndpoints
 
         group
             .MapGet("/coloaders", BrowseColoaderTariffsAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.lcl-rate-sources.view-coloaders");
 
         return app;
     }

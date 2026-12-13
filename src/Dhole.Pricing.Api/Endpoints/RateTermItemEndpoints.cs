@@ -13,12 +13,12 @@ public static class RateTermItemEndpoints
     public static IEndpointRouteBuilder MapRateTermItemEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/pricing/rate-term-items").WithTags("Rate terms").RequireAuthorization();
-        group.MapGet("/", GetAsync).RequireScope(PricingConstants.Scopes.RateTermView);
-        group.MapGet("/select", GetSelectAsync).RequireScope(PricingConstants.Scopes.RateTermSelect);
-        group.MapPost("/", CreateAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.RateTermCreate);
-        group.MapPut("/{id:guid}", UpdateAsync).RequireScope(PricingConstants.Scopes.RateTermUpdate);
-        group.MapPatch("/{id:guid}/set-active", SetActiveAsync).RequireScope(PricingConstants.Scopes.RateTermSetActive);
-        group.MapDelete("/{id:guid}", DeleteAsync).RequireScope(PricingConstants.Scopes.RateTermDelete);
+        group.MapGet("/", GetAsync).RequireScope("dhole.pricing.rate-term-items.view");
+        group.MapGet("/select", GetSelectAsync).RequireScope("dhole.pricing.rate-term-items.select");
+        group.MapPost("/", CreateAsync).RequireIdempotency().RequireScope("dhole.pricing.rate-term-items.create");
+        group.MapPut("/{id:guid}", UpdateAsync).RequireScope("dhole.pricing.rate-term-items.edit");
+        group.MapPatch("/{id:guid}/set-active", SetActiveAsync).RequireScope("dhole.pricing.rate-term-items.set-active");
+        group.MapDelete("/{id:guid}", DeleteAsync).RequireScope("dhole.pricing.rate-term-items.delete");
         return app;
     }
 

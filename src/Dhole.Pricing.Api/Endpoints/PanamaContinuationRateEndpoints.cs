@@ -17,12 +17,12 @@ public static class PanamaContinuationRateEndpoints
         app.MapGet("/api/pricing/import-rates/panama-continuation", GetPanamaContinuationRatesAsync)
             .WithTags("Imported FCL Rates")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.WorkspaceAccess);
+            .RequireScope("dhole.pricing.import-rates.view-panama-continuation");
 
         app.MapGet("/api/pricing/panama-continuation/land", GetPanamaLandContinuationAsync)
             .WithTags("FTL tariffs")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.CostSelect);
+            .RequireScope("dhole.pricing.panama-continuation.view-land");
 
         return app;
     }
