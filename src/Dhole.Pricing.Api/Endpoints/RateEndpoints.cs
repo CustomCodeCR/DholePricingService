@@ -51,11 +51,11 @@ public static class RateEndpoints
         // A separate read-only operational contract; never authorize commercial RateDto routes.
         var operations = app.MapGroup("/api/pricing/operations-quotes").RequireAuthorization();
         operations.MapGet("/", SearchOperationsQuotesAsync)
-            .RequireScope("operations.pricing.quote.read");
+            .RequireScope("dhole.pricing.operations-quotes.search");
         operations.MapGet("/consolidations", GetOperationsConsolidationsAsync)
-            .RequireScope("operations.pricing.quote.read");
+            .RequireScope("dhole.pricing.operations-quotes.view-consolidations");
         operations.MapGet("/{rateId:guid}", GetOperationsQuoteAsync)
-            .RequireScope("operations.pricing.quote.read");
+            .RequireScope("dhole.pricing.operations-quotes.view-detail");
         group.MapGet("/realtime-access", () => Results.Ok())
             .RequireScope("dhole.pricing.rates.realtime-access");
 

@@ -1,3 +1,7 @@
+## [2.15.0] - 2026-12-13 (candidate batch 87)
+
+- Segregate three operational quotation read endpoints; preserve logistics-only projections. Coordinated CI, consumer verification and staging pending.
+
 ## [2.14.0] - 2026-12-13 (candidate batch 86)
 
 - Segregate 15 competitor tariff and competitor analysis endpoints. Preserve existing handlers, input validation, import processing, storage references and idempotency. CI and coordinated staging pending.
