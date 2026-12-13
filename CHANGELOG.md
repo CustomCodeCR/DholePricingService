@@ -1,3 +1,7 @@
+## [2.0.0] - 2026-12-12 (partial candidate; not deployable)
+
+- MAJOR, batch 35: require the exact Pricing route inventory machine scope and source/target claims. Reject legacy, wildcard-only, user sessions and impersonation. Coordinated Gateway rollout required; business REST, pricing calculations, Redis and outbox contracts unchanged.
+
 ## [1.40.1] - 2026-12-11 (candidate)
 
 - PATCH: authorize accepted QUO withdrawal independently of notification recipient lookup. Preserve actor, reason, original QUO/IDTRA and transactional audit/outbox; resolve exactly two explicitly scoped recipients at worker dispatch with existing durable retries, no fallback. Distinguish missing permission from invalid status and suppress repeated terminal effects. Upgrade worker before API. Regression tests added; CI/staging pending.
