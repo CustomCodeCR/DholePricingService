@@ -36,65 +36,65 @@ public static class ImportRateEndpoints
 
         group
             .MapGet("/", GetImportRatesAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.import-rates.view");
 
         group
             .MapGet("/select", GetImportRatesForSelectAsync)
-            .RequireScope(PricingConstants.Scopes.WorkspaceAccess);
+            .RequireScope("dhole.pricing.import-rates.select");
 
         group
             .MapGet("/decision-dashboard", GetPricingDecisionDashboardAsync)
-            .RequireScope(PricingConstants.Scopes.WorkspaceAccess);
+            .RequireScope("dhole.pricing.import-rates.view-decision-dashboard");
 
         group
             .MapGet("/{importRateId:guid}", GetImportRateByIdAsync)
             // Pricing necesita releer inmediatamente una fuente creada manualmente desde
             // Pantalla 6. La revisión/aprobación sigue protegida por ImportFclRateReview,
             // pero consultar una fuente individual es parte normal del workspace.
-            .RequireScope(PricingConstants.Scopes.WorkspaceAccess);
+            .RequireScope("dhole.pricing.import-rates.view-detail");
 
         group
             .MapPost("/", CreateImportRateAsync)
             .RequireIdempotency()
-            .RequireScope(PricingConstants.Scopes.ImportFclRateCreate);
+            .RequireScope("dhole.pricing.import-rates.create");
 
         group
             .MapGet("/extract/jobs/{jobId:guid}", GetExtractImportJobAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateCreate);
+            .RequireScope("dhole.pricing.import-rates.view-extraction-job");
 
         group
             .MapPost("/extract", ExtractImportRateFromFileAsync)
             .RequireIdempotency()
             .DisableAntiforgery()
-            .RequireScope(PricingConstants.Scopes.ImportFclRateCreate);
+            .RequireScope("dhole.pricing.import-rates.extract");
 
         group
             .MapPost("/approve", ApproveImportRatesAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.import-rates.approve-batch");
 
         group
             .MapPost("/{importRateId:guid}/approve", ApproveImportRateAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.import-rates.approve");
 
         group
             .MapPut("/{importRateId:guid}/poe", AssignImportRatePoeAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.import-rates.edit-poe");
 
         group
             .MapPut("/{importRateId:guid}/review", ReviewImportRateAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.import-rates.review");
 
         group
             .MapPost("/reject", RejectImportRatesAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.import-rates.reject-batch");
 
         group
             .MapPost("/{importRateId:guid}/reject", RejectImportRateAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.import-rates.reject");
 
         group
             .MapDelete("/", DeleteImportRatesAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateDelete);
+            .RequireScope("dhole.pricing.import-rates.delete-batch");
 
         return app;
     }

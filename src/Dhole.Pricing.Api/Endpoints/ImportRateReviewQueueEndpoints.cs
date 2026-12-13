@@ -18,12 +18,12 @@ public static class ImportRateReviewQueueEndpoints
         app.MapGet("/api/pricing/import-rates/review-queue", GetReviewQueueAsync)
             .WithTags("Imported FCL Rates")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.import-rates.view-review-queue");
 
         app.MapPost("/api/pricing/import-rates/{importRateId:guid}/inactivate", InactivateImportRateAsync)
             .WithTags("Imported FCL Rates")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.import-rates.inactivate");
 
         return app;
     }

@@ -1,3 +1,7 @@
+## [2.8.0] - 2026-12-13 (candidate batch 80)
+
+- Require 17 independent imported-rate scopes for list, selection, detail, extraction, review, approval, rejection, POE assignment, deletion and inactivation. Preserve routes, handlers, idempotency and antiforgery metadata. Coordinated grant migration and staging pending.
+
 ## [2.7.0] - 2026-12-13 (candidate batch 79)
 
 - Segregate 28 Pricing cost, logistics news, commercial term, free-day, rate-term-block and FTL tariff endpoints. Keep handlers, idempotency and REST routes intact; migration, consumers, CI and staging require coordinated validation.
