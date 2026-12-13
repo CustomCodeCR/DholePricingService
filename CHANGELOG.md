@@ -1,3 +1,7 @@
+## [2.1.0] - 2026-12-13 (candidate batch 55)
+
+- Require 14 independent rate scopes while preserving endpoint handlers and idempotency.
+
 ## [2.0.0] - 2026-12-12 (partial candidate; not deployable)
 
 - MAJOR, batch 35: require the exact Pricing route inventory machine scope and source/target claims. Reject legacy, wildcard-only, user sessions and impersonation. Coordinated Gateway rollout required; business REST, pricing calculations, Redis and outbox contracts unchanged.
