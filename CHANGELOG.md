@@ -1,3 +1,9 @@
+## [4.0.1] - 2026-12-13
+
+- Reconciled production history with granular scopes, accepted quote withdrawal, commercial freight policies and durable realtime candidate.
+- Restored hosted PR-only builds, exact artifact retry and SLO instrumentation; retained host lease and dedicated Reports credential. Smoke reports use container-local temporary files.
+- Restored master-only release CI, regression test and historical release records; runtime/staging validation pending.
+
 ## [4.0.0] - 2026-12-13 (breaking authorization candidate)
 
 - Use separate fail-closed machine credentials for Reports template, grouped quote and tabular generation. Send credentials per request, reject missing or reused credentials, disable redirects and update deploy smoke configuration. Coordinated Reports deployment and protected environment provisioning required; CI/staging pending.
