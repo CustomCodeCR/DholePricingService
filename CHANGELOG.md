@@ -1,3 +1,7 @@
+## [2.7.0] - 2026-12-13 (candidate batch 79)
+
+- Segregate 28 Pricing cost, logistics news, commercial term, free-day, rate-term-block and FTL tariff endpoints. Keep handlers, idempotency and REST routes intact; migration, consumers, CI and staging require coordinated validation.
+
 ## [2.6.0] - 2026-12-13 (candidate batch 78)
 
 - Require ten independent scopes on specialized cost reads, export, route relations, payees and logistics-news writes. Preserve REST, idempotency, cache invalidation and current business logic. Auth grant migration and coordinated staging required; no production deployment.

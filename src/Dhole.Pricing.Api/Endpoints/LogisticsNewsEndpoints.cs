@@ -41,11 +41,11 @@ public static class LogisticsNewsEndpoints
 
         group
             .MapGet("/", ListAsync)
-            .RequireScope(PricingConstants.Scopes.WorkspaceAccess);
+            .RequireScope("dhole.pricing.logistics-news.view");
 
         group
             .MapGet("/{newsId:guid}/impacts", GetImpactsAsync)
-            .RequireScope(PricingConstants.Scopes.WorkspaceAccess);
+            .RequireScope("dhole.pricing.logistics-news.view-impacts");
 
         group
             .MapPost("/", CreateAsync)

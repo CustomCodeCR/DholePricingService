@@ -26,10 +26,10 @@ public static class CostEndpoints
     {
         var group = app.MapGroup("/api/pricing/costs").WithTags("Costs").RequireAuthorization();
 
-        group.MapGet("/", GetCostsAsync).RequireScope(PricingConstants.Scopes.CostView);
+        group.MapGet("/", GetCostsAsync).RequireScope("dhole.pricing.costs.view");
         // Authenticated collection subscription; the same scope can read cost selects.
         group.MapGet("/realtime-access", () => Results.Ok())
-            .RequireScope(PricingConstants.Scopes.WorkspaceAccess);
+            .RequireScope("dhole.pricing.costs.realtime-access");
 
         // Seleccionar costos forma parte del flujo normal de crear/cotizar una tarifa.
         // Mantener la administración del catálogo de costos protegida por sus scopes
@@ -37,13 +37,13 @@ public static class CostEndpoints
         // de Pricing consuma los costos aplicables en el wizard.
         group
             .MapGet("/select", GetCostsForSelectAsync)
-            .RequireScope(PricingConstants.Scopes.WorkspaceAccess);
+            .RequireScope("dhole.pricing.costs.select");
 
         // One HTTP response contains the active catalog plus the route-specific costs.
         // The backend hydrates relations once and applies the same strict matcher as /select.
         group
             .MapGet("/wizard-bundle", GetWizardCostsAsync)
-            .RequireScope(PricingConstants.Scopes.WorkspaceAccess);
+            .RequireScope("dhole.pricing.costs.view-wizard-bundle");
 
         group
             .MapGet("/export.xlsx", ExportActiveCostsAsync)
@@ -53,19 +53,19 @@ public static class CostEndpoints
             .MapGet("/{costId:guid}", GetCostByIdAsync)
             .RequireScope("dhole.pricing.costs.view-detail");
 
-        group.MapPost("/", CreateCostAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.CostCreate);
+        group.MapPost("/", CreateCostAsync).RequireIdempotency().RequireScope("dhole.pricing.costs.create");
 
         group
             .MapPut("/{costId:guid}", UpdateCostAsync)
-            .RequireScope(PricingConstants.Scopes.CostUpdate);
+            .RequireScope("dhole.pricing.costs.edit");
 
         group
             .MapPatch("/{costId:guid}/active", SetCostActiveAsync)
-            .RequireScope(PricingConstants.Scopes.CostSetActive);
+            .RequireScope("dhole.pricing.costs.set-active");
 
         group
             .MapDelete("/{costId:guid}", DeleteCostAsync)
-            .RequireScope(PricingConstants.Scopes.CostDelete);
+            .RequireScope("dhole.pricing.costs.delete");
 
         return app;
     }
