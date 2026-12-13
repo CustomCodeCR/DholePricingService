@@ -1,3 +1,7 @@
+## [2.4.0] - 2026-12-13 (candidate batch 71)
+
+- Separate nine Market Benchmark and Auto Pricing endpoint permissions, including coverage and recalculation. Preserve existing business handlers, REST contracts and event behavior. Coordinated Auth rollout, CI and staging pending.
+
 ## [2.3.0] - 2026-12-13 (candidate batch 68)
 
 - Add twelve independent commercial visibility and report endpoint scopes. Preserve existing seller ACLs, report access predicates, financial category restrictions and assignment administration. Shared authenticated rate-options remains pending consumer review. No REST shape or realtime contract changes; coordinated Auth/Web CI and staging required.

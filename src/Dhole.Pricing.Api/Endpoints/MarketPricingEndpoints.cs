@@ -36,12 +36,12 @@ public static class MarketPricingEndpoints
 
         benchmark
             .MapPost("/calculate", CalculateMarketBenchmarkAsync)
-            .RequireScope(PricingConstants.Scopes.MarketBenchmarkCalculate);
+            .RequireScope("dhole.pricing.market-benchmark.calculate");
 
         // Read-only coverage explanation; pricing eligibility is never relaxed.
         benchmark
             .MapPost("/coverage", DiagnoseMarketCoverageAsync)
-            .RequireScope(PricingConstants.Scopes.MarketBenchmarkCalculate);
+            .RequireScope("dhole.pricing.market-benchmark.view-coverage");
 
         var rates = app
             .MapGroup("/api/pricing/rates/{rateId:guid}")
@@ -50,31 +50,31 @@ public static class MarketPricingEndpoints
 
         rates
             .MapGet("/market-benchmark", GetRateMarketBenchmarkAsync)
-            .RequireScope(PricingConstants.Scopes.MarketBenchmarkView);
+            .RequireScope("dhole.pricing.market-benchmark.view");
 
         rates
             .MapPost("/auto-pricing/calculate", CalculateAutoPricingAsync)
-            .RequireScope(PricingConstants.Scopes.AutoPricingCalculate);
+            .RequireScope("dhole.pricing.auto-pricing.calculate");
 
         rates
             .MapPost("/auto-pricing/recalculate", RecalculateAutoPricingAsync)
-            .RequireScope(PricingConstants.Scopes.AutoPricingCalculate);
+            .RequireScope("dhole.pricing.auto-pricing.recalculate");
 
         rates
             .MapGet("/auto-pricing", GetAutoPricingAsync)
-            .RequireScope(PricingConstants.Scopes.AutoPricingView);
+            .RequireScope("dhole.pricing.auto-pricing.view");
 
         rates
             .MapPost("/auto-pricing/apply", ApplyAutoPricingAsync)
-            .RequireScope(PricingConstants.Scopes.AutoPricingApply);
+            .RequireScope("dhole.pricing.auto-pricing.apply");
 
         rates
             .MapPost("/auto-pricing/override", OverrideAutoPricingAsync)
-            .RequireScope(PricingConstants.Scopes.AutoPricingOverride);
+            .RequireScope("dhole.pricing.auto-pricing.override");
 
         rates
             .MapPost("/auto-pricing/approve", ApproveAutoPricingAsync)
-            .RequireScope(PricingConstants.Scopes.AutoPricingApprove);
+            .RequireScope("dhole.pricing.auto-pricing.approve");
 
         return app;
     }
