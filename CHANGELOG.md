@@ -1,3 +1,7 @@
+## [2.14.0] - 2026-12-13 (candidate batch 86)
+
+- Segregate 15 competitor tariff and competitor analysis endpoints. Preserve existing handlers, input validation, import processing, storage references and idempotency. CI and coordinated staging pending.
+
 ## [2.13.0] - 2026-12-13 (candidate batch 85)
 
 - Segregate 16 core quotation endpoints, CRM account/lead reads and privileged historical reconciliation. Retain SuperAdmin filters, handlers, idempotency and realtime contracts. CI and coordinated staging pending.
