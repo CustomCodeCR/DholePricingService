@@ -1,3 +1,7 @@
+## [4.0.4] - 2026-12-13
+
+- Align HTTP/1 and HTTP/2 request header limits with the bounded 128 KiB granular JWT budget used by Gateway and Auth. Retain all existing authorization, realtime and request body limits. CI/staging pending.
+
 ## [4.0.3] - 2026-12-13
 
 - Isolate staging pull-request builds from the serialized deployment concurrency group; restrict host deploys to develop. Retain host lease, migrations, Reports PDF smoke and all existing deployment safeguards. CI and staging pending.
