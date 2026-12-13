@@ -1,3 +1,4 @@
+using Dhole.Pricing.Api.Authorization;
 using System.Text.Json;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Application.Imports;
@@ -15,7 +16,11 @@ public static class DataExtractionImportEndpoints
         app.MapPost("/api/pricing/rate-import-batches/from-extraction", ImportFromExtractionAsync)
             .RequireIdempotency()
             .WithTags("Imported FCL Rates")
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .AddEndpointFilter(async (context, next) =>
+                ExtractionMachineAuthorization.Allows(context.HttpContext,
+                    context.HttpContext.RequestServices.GetRequiredService<IConfiguration>(), true)
+                    ? await next(context) : Results.Unauthorized());
 
         // Retrieval feedback for DataExtraction. Approved rows are positive examples;
         // rejected rows are negative examples. The AI still treats the current source
@@ -25,7 +30,11 @@ public static class DataExtractionImportEndpoints
                 GetLearningContextAsync
             )
             .WithTags("Imported FCL Rates")
-            .AllowAnonymous();
+            .AllowAnonymous()
+            .AddEndpointFilter(async (context, next) =>
+                ExtractionMachineAuthorization.Allows(context.HttpContext,
+                    context.HttpContext.RequestServices.GetRequiredService<IConfiguration>(), false)
+                    ? await next(context) : Results.Unauthorized());
 
         return app;
     }

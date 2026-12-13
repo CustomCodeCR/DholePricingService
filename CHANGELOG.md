@@ -1,3 +1,7 @@
+## [3.0.0] - 2026-12-13 (breaking candidate batch 91)
+
+- Require distinct fail-closed machine credentials for extraction imports and learning context. Preserve payloads and idempotency. Coordinated client migration, key provisioning and CI/staging required.
+
 ## [2.17.0] - 2026-12-13 (candidate batch 89)
 
 - Add eight independent status, LCL and expired approval endpoint gates. Retain conditional commercial checks, supervisor identity, ownership, idempotency and outbox. Sensitive approval grants require explicit staging provisioning; CI and staging pending.
