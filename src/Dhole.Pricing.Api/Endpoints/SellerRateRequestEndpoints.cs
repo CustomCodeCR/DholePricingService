@@ -43,7 +43,8 @@ public static class SellerRateRequestEndpoints
 
         app.MapGet("/api/pricing/rate-requests/dashboard", GetAdminDashboardAsync)
             .WithTags("Seller dashboards")
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .RequireScope("dhole.pricing.rate-requests.view-dashboard");
 
         return app;
     }

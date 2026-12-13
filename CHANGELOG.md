@@ -1,3 +1,7 @@
+## [2.16.0] - 2026-12-13 (candidate batch 88)
+
+- Add seven independent dashboard and read/calculation endpoint permissions; retain original administrative checks, DTOs and handlers. Auth baseline and role migration, CI and staging pending.
+
 ## [2.15.0] - 2026-12-13 (candidate batch 87)
 
 - Segregate three operational quotation read endpoints; preserve logistics-only projections. Coordinated CI, consumer verification and staging pending.

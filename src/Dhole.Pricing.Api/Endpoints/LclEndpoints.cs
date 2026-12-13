@@ -1,3 +1,4 @@
+using Dhole.Pricing.Api.Authorization;
 using System.Data;
 using Dhole.Pricing.Domain.Costs.Enums;
 using Dhole.Pricing.Domain.Rates.Enums;
@@ -32,8 +33,8 @@ public static class LclEndpoints
         group.MapPost("/own-consolidations", CreateOwnConsolidationAsync).RequireIdempotency();
         group.MapPost("/coloader-rates", CreateColoaderRateAsync).RequireIdempotency();
         group.MapPost("/coloader-rates/{id:guid}/approve", ApproveColoaderRateAsync);
-        group.MapGet("/route-rules", GetRouteRules);
-        group.MapPost("/calculate-cargo", CalculateCargo);
+        group.MapGet("/route-rules", GetRouteRules).RequireScope("dhole.pricing.lcl.view-route-rules");
+        group.MapPost("/calculate-cargo", CalculateCargo).RequireScope("dhole.pricing.lcl.calculate-cargo");
 
         return endpoints;
     }

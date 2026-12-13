@@ -1,3 +1,4 @@
+using Dhole.Pricing.Api.Authorization;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Domain.Shared;
 
@@ -26,8 +27,8 @@ public static class PricingConfigCatalogEndpoints
             .WithTags("Pricing Config")
             .RequireAuthorization();
 
-        group.MapGet("/catalogs/{groupSlug}", GetCatalogAsync);
-        group.MapGet("/health", GetConfigHealthAsync);
+        group.MapGet("/catalogs/{groupSlug}", GetCatalogAsync).RequireScope("dhole.pricing.config.view-catalog");
+        group.MapGet("/health", GetConfigHealthAsync).RequireScope("dhole.pricing.config.view-health");
 
         return app;
     }

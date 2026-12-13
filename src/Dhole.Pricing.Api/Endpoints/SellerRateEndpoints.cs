@@ -36,7 +36,8 @@ public static class SellerRateEndpoints
 
         app.MapGet("/api/pricing/seller-rates/dashboard", GetAdminDashboardAsync)
             .WithTags("Seller dashboards")
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .RequireScope("dhole.pricing.seller-rates.view-dashboard");
 
         return app;
     }

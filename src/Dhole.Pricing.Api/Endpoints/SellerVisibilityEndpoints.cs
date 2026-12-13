@@ -23,7 +23,7 @@ public static class SellerVisibilityEndpoints
         // Los formularios de creación, edición y continuación de solicitudes usan el
         // mismo directorio comercial. El grupo ya exige autenticación; no se ata este
         // select a un único scope para que también funcione al editar/completar tarifas.
-        group.MapGet("/rate-options", GetRateOptionsAsync);
+        group.MapGet("/rate-options", GetRateOptionsAsync).RequireScope("dhole.pricing.seller-visibility.view-rate-options");
 
         group.MapGet("/options", GetAssignmentOptionsAsync)
             .RequireScope(SellerAssignmentManageScope)
