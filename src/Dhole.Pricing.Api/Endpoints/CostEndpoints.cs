@@ -255,11 +255,21 @@ public static class CostEndpoints
         return Results.Ok(applicable.Select(cost =>
         {
             payees.TryGetValue(cost.Id, out var payee);
+            // An explicitly configured payee is authoritative. If absent, use a
+            // single matching catalog provider, never an arbitrary case provider.
+            var providers = new[] {
+                cost.Carriers?.FirstOrDefault(x => x.Id == carrierId)?.Name
+                    ?? (cost.CarrierId.HasValue && cost.CarrierId == carrierId ? cost.CarrierName : null),
+                cost.Agents?.FirstOrDefault(x => x.Id == agentId)?.Name
+                    ?? (cost.AgentId.HasValue && cost.AgentId == agentId ? cost.AgentName : null)
+            }.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             return new {
                 id = cost.Id, name = cost.Name, costDetailType = cost.CostDetailType,
                 chargeBasis = cost.ChargeBasis, currencyCode = cost.CurrencyCode,
-                supplierId = payee?.SupplierId, supplierName = payee?.SupplierName,
-                portRole = cost.PortRole
+                supplierId = payee?.SupplierId,
+                supplierName = payee?.SupplierName ?? (providers.Length == 1 ? providers[0] : null),
+                portRole = cost.PortRole,
+                equipmentSpecific = CostPricingRules.UsesContainerType(cost.PricingRulesJson)
             };
         }).ToArray());
     }
