@@ -4,6 +4,8 @@ using CustomCodeFramework.Cqrs.Dispatching;
 using Dhole.Pricing.Api.Authorization;
 using Dhole.Pricing.Api.Extensions;
 using Dhole.Pricing.Application.Abstractions.Repositories;
+using Dhole.Pricing.Application.Abstractions.Services;
+using Dhole.Pricing.Persistence.DbContexts;
 using Dhole.Pricing.Application.Abstractions.Reports;
 using Dhole.Pricing.Application.Features.Costs.Create;
 using Dhole.Pricing.Application.Features.Costs.Delete;
@@ -44,6 +46,11 @@ public static class CostEndpoints
         group
             .MapGet("/wizard-bundle", GetWizardCostsAsync)
             .RequireScope("dhole.pricing.costs.view-wizard-bundle");
+
+        // Operations needs the applicable catalog identity and billing metadata, never
+        // the commercial prices, margins, minimums or the original pricing-rule JSON.
+        group.MapGet("/operations-select", GetOperationalCostsAsync)
+            .RequireScope("dhole.pricing.costs.select-operational");
 
         group
             .MapGet("/export.xlsx", ExportActiveCostsAsync)
@@ -215,6 +222,56 @@ public static class CostEndpoints
             });
         }
         return EndpointResults.FromResult(result, httpContext);
+    }
+
+    private static async Task<IResult> GetOperationalCostsAsync(
+        Guid? carrierId, Guid? agentId, Guid? polId, Guid? poeId, Guid? podId,
+        Guid? incotermId, ShipmentMode? shipmentMode, Guid? containerTypeId,
+        decimal? weightKg, int? packages, IPricingConfigCatalogClient configCatalog,
+        IQueryDispatcher dispatcher, ServiceDbContext db, HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        if (!polId.HasValue || !poeId.HasValue || !shipmentMode.HasValue)
+            return Results.BadRequest(new { code = "PRICING_OPERATIONAL_COST_CONTEXT_REQUIRED" });
+
+        // Additional charges can introduce a service not present in the accepted
+        // quote (for example pickup). Match all active services, not just the
+        // originally purchased services; retain the wizard's route/party matcher.
+        var services = await configCatalog.GetActiveByGroupAsync("pricing-services", cancellationToken);
+        var result = await dispatcher.DispatchAsync(new GetWizardCostsQuery(
+            carrierId, agentId, polId, poeId, podId, incotermId, shipmentMode,
+            services.Select(service => service.Id).ToArray(),
+            WeightKg: weightKg, Packages: packages, ContainerTypeId: containerTypeId,
+            MetadataOnly: true), cancellationToken);
+        if (!result.IsSuccess)
+            return EndpointResults.FromResult(result, httpContext);
+
+        var applicable = result.Value.Applicable;
+        var payees = new Dictionary<Guid, CostSupplierPayeeSnapshot>();
+        foreach (var batch in applicable.Select(cost => cost.Id).Distinct().Chunk(100))
+            foreach (var pair in await CostRoutePortEndpoints.LoadPayeesAsync(batch, db, cancellationToken))
+                payees[pair.Key] = pair.Value;
+
+        return Results.Ok(applicable.Select(cost =>
+        {
+            payees.TryGetValue(cost.Id, out var payee);
+            // An explicitly configured payee is authoritative. If absent, use a
+            // single matching catalog provider, never an arbitrary case provider.
+            var providers = new[] {
+                cost.Carriers?.FirstOrDefault(x => x.Id == carrierId)?.Name
+                    ?? (cost.CarrierId.HasValue && cost.CarrierId == carrierId ? cost.CarrierName : null),
+                cost.Agents?.FirstOrDefault(x => x.Id == agentId)?.Name
+                    ?? (cost.AgentId.HasValue && cost.AgentId == agentId ? cost.AgentName : null)
+            }.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            return new {
+                id = cost.Id, name = cost.Name, costDetailType = cost.CostDetailType,
+                chargeBasis = cost.ChargeBasis, currencyCode = cost.CurrencyCode,
+                supplierId = payee?.SupplierId,
+                supplierName = payee?.SupplierName ?? (providers.Length == 1 ? providers[0] : null),
+                portRole = cost.PortRole,
+                equipmentSpecific = CostPricingRules.UsesContainerType(cost.PricingRulesJson)
+            };
+        }).ToArray());
     }
 
     private static async Task<IResult> GetCostByIdAsync(

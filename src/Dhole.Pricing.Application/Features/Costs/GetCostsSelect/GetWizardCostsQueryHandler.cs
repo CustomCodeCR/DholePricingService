@@ -122,9 +122,12 @@ public sealed class GetWizardCostsQueryHandler(
 
         // Catalog is the raw master snapshot; applicable charges carry effective
         // prices for the requested cargo. Never persist calculated values here.
-        var priced = CostWizardTierProjection.ResolveApplicable(
-            applicable, request.WeightKg, request.Packages,
-            request.ContainerTypeId, request.StorageDays);
+        var priced = request.MetadataOnly
+            ? applicable.Where(cost => CostPricingRules.MatchesOperationalContext(
+                cost.PricingRulesJson, request.WeightKg, request.Packages, request.ContainerTypeId)).ToArray()
+            : CostWizardTierProjection.ResolveApplicable(
+                applicable, request.WeightKg, request.Packages,
+                request.ContainerTypeId, request.StorageDays);
         return Result.Success(new CostWizardBundleDto(orderedCatalog, priced));
     }
 
