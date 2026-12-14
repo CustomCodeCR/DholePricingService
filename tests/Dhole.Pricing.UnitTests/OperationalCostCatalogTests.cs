@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Dhole.Pricing.Domain.Costs.Entities;
+using Dhole.Pricing.Application.Abstractions.Services;
+using Dhole.Pricing.Application.Services;
 
 namespace Dhole.Pricing.UnitTests;
 
@@ -30,5 +32,22 @@ public sealed class OperationalCostCatalogTests
         Assert.IsTrue(CostPricingRules.MatchesOperationalContext(rules, 250, null, null));
         Assert.IsFalse(CostPricingRules.MatchesOperationalContext(rules, 501, null, null));
         Assert.IsFalse(CostPricingRules.MatchesOperationalContext(rules, null, null, null));
+    }
+    [TestMethod]
+    public void CurrencyUsesCatalogValueNotAdministrativeCode()
+    {
+        var usd = Guid.NewGuid();
+        var eur = Guid.NewGuid();
+        var invalid = Guid.NewGuid();
+        var rows = new[] {
+            new PricingConfigCatalogItem(usd, "currencies", "CUR-2026-001", "dollar", "Dollar", " usd ", null),
+            new PricingConfigCatalogItem(eur, "currencies", "CUR-2026-002", "euro", "Euro", "EUR", null),
+            new PricingConfigCatalogItem(invalid, "currencies", "USD", "invalid", "Invalid", "CUR-2026-001", null),
+        };
+        Assert.AreEqual("USD", OperationalCostCurrency.Resolve(usd, rows));
+        Assert.AreEqual("EUR", OperationalCostCurrency.Resolve(eur, rows));
+        Assert.AreEqual(string.Empty, OperationalCostCurrency.Resolve(invalid, rows));
+        Assert.AreEqual(string.Empty, OperationalCostCurrency.Resolve(Guid.NewGuid(), rows));
+        Assert.AreEqual(string.Empty, OperationalCostCurrency.Resolve(usd, rows.Concat(new[] { rows[0] })));
     }
 }

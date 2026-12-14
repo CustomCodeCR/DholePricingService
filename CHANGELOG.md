@@ -1,3 +1,7 @@
+## [4.1.1] - 2026-12-14
+
+- Resolve operational charge currency from the active Config catalog Value by CurrencyId. Never return internal identifiers or assume a currency when the reference is invalid.
+
 ## [4.1.0] - 2026-12-14
 
 - Expose contextual operational charge metadata without financial amounts, using the existing quote matcher and catalog supplier. Ecosystem 7.4.0; CI and staging pending.
