@@ -1,3 +1,7 @@
+## [4.1.0] - 2026-12-14
+
+- Expose contextual operational charge metadata without financial amounts, using the existing quote matcher and catalog supplier. Ecosystem 7.4.0; CI and staging pending.
+
 ## [4.0.4] - 2026-12-13
 
 - Align HTTP/1 and HTTP/2 request header limits with the bounded 128 KiB granular JWT budget used by Gateway and Auth. Retain all existing authorization, realtime and request body limits. CI/staging pending.
