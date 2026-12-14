@@ -3,8 +3,8 @@
   "ecosystem": "Dhole",
   "component": "DholePricingService",
   "version": "4.1.1",
-  "ecosystemVersion": "7.5.1",
-  "releaseId": "DH-20261214-OPS-CURRENCY-VALUE-751",
+  "ecosystemVersion": "7.5.3",
+  "releaseId": "DH-20261214-QUO-CURRENCY-SUPPLIER-753",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261214-OPS-CURRENCY-VALUE-751"
+  "businessReleaseId": "DH-20261214-QUO-CURRENCY-SUPPLIER-753"
 }
