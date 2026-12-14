@@ -5,6 +5,7 @@ using Dhole.Pricing.Api.Authorization;
 using Dhole.Pricing.Api.Extensions;
 using Dhole.Pricing.Application.Abstractions.Repositories;
 using Dhole.Pricing.Application.Abstractions.Services;
+using Dhole.Pricing.Application.Services;
 using Dhole.Pricing.Persistence.DbContexts;
 using Dhole.Pricing.Application.Abstractions.Reports;
 using Dhole.Pricing.Application.Features.Costs.Create;
@@ -247,6 +248,7 @@ public static class CostEndpoints
             return EndpointResults.FromResult(result, httpContext);
 
         var applicable = result.Value.Applicable;
+        var currencies = await configCatalog.GetActiveByGroupAsync("currencies", cancellationToken);
         var payees = new Dictionary<Guid, CostSupplierPayeeSnapshot>();
         foreach (var batch in applicable.Select(cost => cost.Id).Distinct().Chunk(100))
             foreach (var pair in await CostRoutePortEndpoints.LoadPayeesAsync(batch, db, cancellationToken))
@@ -265,7 +267,7 @@ public static class CostEndpoints
             }.Where(name => !string.IsNullOrWhiteSpace(name)).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             return new {
                 id = cost.Id, name = cost.Name, costDetailType = cost.CostDetailType,
-                chargeBasis = cost.ChargeBasis, currencyCode = cost.CurrencyCode,
+                chargeBasis = cost.ChargeBasis, currencyCode = OperationalCostCurrency.Resolve(cost.CurrencyId, currencies),
                 supplierId = payee?.SupplierId,
                 supplierName = payee?.SupplierName ?? (providers.Length == 1 ? providers[0] : null),
                 portRole = cost.PortRole,

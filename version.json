@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "4.1.0",
-  "ecosystemVersion": "7.4.0",
-  "releaseId": "DH-20261212-GRANULAR-SCOPES-4000",
+  "version": "4.1.1",
+  "ecosystemVersion": "7.5.3",
+  "releaseId": "DH-20261214-QUO-CURRENCY-SUPPLIER-753",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261212-GRANULAR-SCOPES-4000"
+  "businessReleaseId": "DH-20261214-QUO-CURRENCY-SUPPLIER-753"
 }
