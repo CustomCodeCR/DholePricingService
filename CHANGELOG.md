@@ -1,3 +1,7 @@
+## [4.2.0] - 2026-12-15
+
+- Project separate HBL maritime freight, origin EXW charges and exact Panama–Costa Rica international road freight from authorized QUO sale subtotals. Never expose internal costs or combine currencies.
+
 ## [4.1.12] - 2026-12-15
 
 - Verify the Pricing lease and exact legacy request before forwarding explicit recovery through the common Operations/Sales modification endpoint. Allow resolving the canonical existing commercial review by its case, rate and business request identity.

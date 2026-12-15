@@ -389,4 +389,28 @@ public sealed class RateCommercialQuoteSnapshotTests
         containerQuantity: 1, clientName: "Prueba de todas las bases", idtraNumber: null, quoNumber: null,
         includes: null, subjectTo: null, excludes: null, transitTime: null,
         rateType: RateType.Spot, createdBy: null);
+    [TestMethod]
+    public void HblSeparatesMaritimeOriginAndOnlyBaseInternationalLandFreight()
+    {
+        var rate = CreateRate();
+        rate.ConfigureShipment(ShipmentMode.Fcl, 2, 1, 33234m, 119.408m, 500m, null, null);
+        void Add(string name, CostDetailType type, decimal sale, decimal qty) =>
+            rate.AddRateDetail(rate.Id, null, name, type, CostType.Variable, ChargeBasis.PerShipment,
+                rate.CurrencyId, "USD", "USD", 0m, sale, null, qty, null);
+        Add("Flete internacional marítimo", CostDetailType.Freight, 850m, 2m);
+        Add("Cargos en origen", CostDetailType.OriginCharge, 100m, 2m);
+        Add("Trámite de exportación", CostDetailType.CustomsCharge, 80m, 1m);
+        Add("Flete Internacional Terrestre PTY - CRC", CostDetailType.InlandTransport, 300m, 2m);
+        Add("Bunker Flete Internacional Terrestre", CostDetailType.Freight, 99m, 1m);
+        Add("Manejos en destino", CostDetailType.DestinationCharge, 50m, 1m);
+        Assert.AreEqual(("USD", 1700m), RateCommercialQuoteSnapshot.InternationalDocumentFreight(rate, _ => "USD")!.Value);
+        Assert.AreEqual(("USD", 280m), RateCommercialQuoteSnapshot.SumDocumentCharges(rate,
+            rate.RateDetails.Where(x => RateCommercialQuoteSnapshot.IsDocumentOriginCharge(x, RateOperationType.Import)), _ => "USD")!.Value);
+        Assert.AreEqual(("USD", 600m), RateCommercialQuoteSnapshot.SumDocumentCharges(rate,
+            rate.RateDetails.Where(RateCommercialQuoteSnapshot.IsDocumentLandFreight), _ => "USD")!.Value);
+        Assert.IsTrue(RateCommercialQuoteSnapshot.IsDocumentCountryCode("PAPTY", "PA"));
+        Assert.IsFalse(RateCommercialQuoteSnapshot.IsDocumentCountryCode("PAPANAMA", "PA"));
+        Assert.IsTrue(RateCommercialQuoteSnapshot.IsDocumentCountryCode("CRSJO", "CR"));
+    }
+
 }
