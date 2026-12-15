@@ -59,6 +59,16 @@ builder.Services.AddHttpClient("DholeCrmQuoteDelivery", client =>
     client.BaseAddress = new Uri(baseAddress.TrimEnd('/') + "/");
     client.Timeout = TimeSpan.FromSeconds(15);
 }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+// Only the fixed, internal Operations service receives the caller's bearer token.
+builder.Services.AddHttpClient("DholeOperationsModification", client =>
+{
+    var address = builder.Configuration["Operations:Client:BaseAddress"] ?? "http://operations-api:8080/";
+    client.BaseAddress = new Uri(address.TrimEnd('/') + "/");
+    client.Timeout = TimeSpan.FromSeconds(20);
+}).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+{
+    AllowAutoRedirect = false, UseCookies = false,
+});
 builder.Services.AddScoped<CrmQuoteDeliveryRecipientResolver>();
 builder.Services.AddScoped<CrmTariffClientIdentityResolver>();
 builder.Services.AddScoped<GroupCommercialQuotePdfService>();

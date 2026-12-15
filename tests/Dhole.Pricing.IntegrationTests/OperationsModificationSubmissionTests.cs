@@ -1,0 +1,98 @@
+using System.Net;
+using System.Security.Claims;
+using System.Text.Json;
+using Dhole.Pricing.Api.Endpoints;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace Dhole.Pricing.IntegrationTests;
+
+[TestClass]
+public sealed class OperationsModificationSubmissionTests
+{
+    private sealed class CaptureHandler : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+        public string? Path { get; private set; }
+        public string? Authorization { get; private set; }
+        public string? Body { get; private set; }
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Calls++;
+            Path = request.RequestUri!.AbsolutePath;
+            Authorization = request.Headers.Authorization?.ToString();
+            Body = await request.Content!.ReadAsStringAsync(ct);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("{\"reviewId\":\"example\",\"duplicate\":false}", System.Text.Encoding.UTF8, "application/json")
+            };
+        }
+    }
+
+    private static ServiceProvider Services(CaptureHandler handler)
+    {
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddAuthorization(options => options.AddPolicy("Scope:operations.case.read",
+            policy => policy.RequireAuthenticatedUser().RequireClaim("scope", "operations.case.read")));
+        services.AddHttpClient("DholeOperationsModification", client =>
+            client.BaseAddress = new Uri("http://operations-api:8080/"))
+            .ConfigurePrimaryHttpMessageHandler(() => handler);
+        return services.BuildServiceProvider();
+    }
+
+    private static DefaultHttpContext Context(IServiceProvider services, bool allowed)
+    {
+        var context = new DefaultHttpContext { RequestServices = services };
+        context.User = new ClaimsPrincipal(new ClaimsIdentity(new[] {
+            new Claim("sub", Guid.NewGuid().ToString()),
+            new Claim("scope", allowed ? "operations.case.read" : "dhole.pricing.seller-rates.create-modification")
+        }, "test"));
+        context.Request.Headers.Authorization = "Bearer original-user-token";
+        return context;
+    }
+
+    [TestMethod]
+    public async Task DelegationUsesSameActorExactQuoteAndVerifiedCaseCommand()
+    {
+        var handler = new CaptureHandler();
+        using var services = Services(handler);
+        var rate = Guid.NewGuid();
+        var caseId = Guid.NewGuid();
+        var reviewId = Guid.NewGuid();
+        var input = new SellerRateRequestEndpoints.CreateSellerRateModificationRequest("Green",
+            JsonSerializer.SerializeToElement(new { }),
+            new(caseId, 12, new string('A', 64), "Costo real", reviewId, true));
+        var result = await SellerRateRequestEndpoints.SubmitOperationsModificationAsync(rate, input,
+            Context(services, true), CancellationToken.None);
+        Assert.AreEqual(200, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.AreEqual(1, handler.Calls);
+        Assert.AreEqual($"/api/operations/cases/{caseId:D}/commercial/comparison/review", handler.Path);
+        Assert.AreEqual("Bearer original-user-token", handler.Authorization);
+        using var doc = JsonDocument.Parse(handler.Body!);
+        Assert.AreEqual(rate, doc.RootElement.GetProperty("expectedRateId").GetGuid());
+        Assert.AreEqual(reviewId, doc.RootElement.GetProperty("reviewId").GetGuid());
+        Assert.IsTrue(doc.RootElement.GetProperty("costOnly").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task SellerOnlyScopeCannotDelegateAndOperationsCannotSmuggleSaleEdits()
+    {
+        var handler = new CaptureHandler();
+        using var services = Services(handler);
+        var rate = Guid.NewGuid();
+        var operations = new SellerRateRequestEndpoints.OperationsModification(Guid.NewGuid(), 1,
+            new string('A', 64), "Cambio");
+        var input = new SellerRateRequestEndpoints.CreateSellerRateModificationRequest("Green",
+            JsonSerializer.SerializeToElement(new { }), operations);
+        var denied = await SellerRateRequestEndpoints.SubmitOperationsModificationAsync(rate, input,
+            Context(services, false), CancellationToken.None);
+        // Forbid is represented by its result type, not an exception.
+        Assert.IsInstanceOfType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(denied);
+        var malformed = await SellerRateRequestEndpoints.SubmitOperationsModificationAsync(rate,
+            input with { Payload = JsonSerializer.SerializeToElement(new { saleAmount = 1 }) },
+            Context(services, true), CancellationToken.None);
+        Assert.AreEqual(400, ((IStatusCodeHttpResult)malformed).StatusCode);
+        Assert.AreEqual(0, handler.Calls);
+    }
+}

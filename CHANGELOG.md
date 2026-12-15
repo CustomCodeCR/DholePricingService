@@ -1,3 +1,7 @@
+## [4.1.7] - 2026-12-15
+
+- Share the existing seller modification POST entry point with Operations while preserving seller authorization and accepted-quote restrictions. Delegate case-authorized, revision-bound Operations submissions to the existing transactional command; preserve retry and reconciliation semantics. Coordinated CI and staging pending.
+
 ## [4.1.6] - 2026-12-15
 
 - Separate hosted PR image validation from staging and production deployment triggers. Preserve EF migration checks and both image builds, with no PR artifact export. Retain exact-commit images, host lease, health checks and Reports smoke tests for deployments. Upgrade staging actions to Node.js 24 compatible releases; production action versions unchanged pending runner verification. CI and staging pending; production not authorized.
