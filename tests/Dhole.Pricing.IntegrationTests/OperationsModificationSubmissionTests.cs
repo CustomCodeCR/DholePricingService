@@ -33,8 +33,13 @@ public sealed class OperationsModificationSubmissionTests
     {
         var services = new ServiceCollection();
         services.AddLogging();
-        services.AddAuthorization(options => options.AddPolicy("Scope:operations.case.read",
-            policy => policy.RequireAuthenticatedUser().RequireClaim("scope", "operations.case.read")));
+        services.AddAuthorization(options =>
+        {
+            options.AddPolicy("Scope:operations.case.read",
+                policy => policy.RequireAuthenticatedUser().RequireClaim("scope", "operations.case.read"));
+            options.AddPolicy("Scope:dhole.pricing.operations-reviews.claim",
+                policy => policy.RequireAuthenticatedUser().RequireClaim("scope", "dhole.pricing.operations-reviews.claim"));
+        });
         services.AddHttpClient("DholeOperationsModification", client =>
             client.BaseAddress = new Uri("http://operations-api:8080/"))
             .ConfigurePrimaryHttpMessageHandler(() => handler);
@@ -73,6 +78,26 @@ public sealed class OperationsModificationSubmissionTests
         Assert.AreEqual(rate, doc.RootElement.GetProperty("expectedRateId").GetGuid());
         Assert.AreEqual(reviewId, doc.RootElement.GetProperty("reviewId").GetGuid());
         Assert.IsTrue(doc.RootElement.GetProperty("costOnly").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task LegacyRecoveryCannotDelegateWithoutCompleteReservationAndPricingClaimScope()
+    {
+        var handler = new CaptureHandler();
+        using var services = Services(handler);
+        var rate = Guid.NewGuid();
+        var operations = new SellerRateRequestEndpoints.OperationsModification(Guid.NewGuid(), 1,
+            new string('A', 64), "Recuperación", Guid.NewGuid(), false, Guid.NewGuid());
+        var input = new SellerRateRequestEndpoints.CreateSellerRateModificationRequest("Green",
+            JsonSerializer.SerializeToElement(new { }), operations);
+        var malformed = await SellerRateRequestEndpoints.SubmitOperationsModificationAsync(rate, input,
+            Context(services, true), CancellationToken.None);
+        Assert.AreEqual(400, ((IStatusCodeHttpResult)malformed).StatusCode);
+        var denied = await SellerRateRequestEndpoints.SubmitOperationsModificationAsync(rate,
+            input with { Operations = operations with { LegacyLeaseToken = Guid.NewGuid() } },
+            Context(services, true), CancellationToken.None);
+        Assert.IsInstanceOfType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(denied);
+        Assert.AreEqual(0, handler.Calls);
     }
 
     [TestMethod]

@@ -47,7 +47,8 @@ public static class OperationsPricingReviewEndpoints
         });
 
         api.MapGet("/", async (
-            int? page, int? pageSize, string? status, bool? activeOnly, Guid? reviewId, HttpContext http, ServiceDbContext db,
+            int? page, int? pageSize, string? status, bool? activeOnly, Guid? reviewId,
+            Guid? operationsRequestId, Guid? caseId, Guid? acceptedOptionId, HttpContext http, ServiceDbContext db,
             CancellationToken ct) =>
         {
             if (!IsPricingReviewer(http.User)) return Results.Forbid();
@@ -55,6 +56,17 @@ public static class OperationsPricingReviewEndpoints
             var limit = Math.Clamp(pageSize ?? 25, 1, 100);
             var query = db.OperationsReviewRequests.AsNoTracking();
             if (reviewId.HasValue) query = query.Where(x => x.Id == reviewId.Value);
+            // Resolve an already-open canonical review for this exact case and QUO,
+            // never choose a different request by QUO number or mutable text.
+            if (operationsRequestId.HasValue || caseId.HasValue || acceptedOptionId.HasValue)
+            {
+                if (operationsRequestId is not Guid requestId || requestId == Guid.Empty ||
+                    caseId is not Guid sourceCaseId || sourceCaseId == Guid.Empty ||
+                    acceptedOptionId is not Guid sourceRateId || sourceRateId == Guid.Empty)
+                    return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_REFERENCE_INVALID" });
+                query = query.Where(x => x.OperationsRequestId == requestId && x.CaseId == sourceCaseId &&
+                    x.AcceptedOptionId == sourceRateId && x.ServiceCode == "QUOTE_DISCREPANCY");
+            }
             if (activeOnly == true) query = query.Where(x => x.Status == "PENDING_REVIEW" || x.Status == "REVISION_REQUIRED");
             if (!string.IsNullOrWhiteSpace(status))
             {

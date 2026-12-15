@@ -1,3 +1,7 @@
+## [4.1.12] - 2026-12-15
+
+- Verify the Pricing lease and exact legacy request before forwarding explicit recovery through the common Operations/Sales modification endpoint. Allow resolving the canonical existing commercial review by its case, rate and business request identity.
+
 ## [4.1.11] - 2026-12-15
 
 - Resolve the exact historical Operations review Incoterm from its catalog identity without rewriting immutable Pricing snapshot JSON. Expose a separate verified reference code and retain the existing revision/lease contracts.
