@@ -1,3 +1,7 @@
+## [4.1.3] - 2026-12-14
+
+- Route legacy EXW recovery requests explicitly to the Operations Redis stream in the Pricing publisher configuration. Preserve the original work item, lease and immutable accepted-quote safeguards. CI and authenticated staging acceptance required.
+
 ## [4.1.2] - 2026-12-14
 
 - Request verified recovery of linked pending legacy EXW pickup through the existing Pricing lease and transactional outbox; preserve existing work item identity and commercial decision safeguards when Operations delivers canonical evidence. Candidate 7.5.7; CI and staging pending.
