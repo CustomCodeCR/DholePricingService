@@ -25,7 +25,7 @@ internal static class RateRevisionSnapshotFactory
             rate.LclGroupAgentId, rate.LclGroupAgentName, rate.LclGroupAgentCode, rate.CarrierId, rate.CarrierName, rate.CarrierCode,
             rate.PolId, rate.PolName, rate.PolCode, rate.PoeId, rate.PoeName, rate.PoeCode,
             rate.PodId, rate.PodName, rate.PodCode, rate.ContainerTypeId, rate.ContainerTypeName, rate.ContainerTypeCode,
-            rate.IncotermId, rate.IncotermName, rate.IncotermCode, rate.WarehouseId, rate.PickupAddress, rate.PickupLatitude, rate.PickupLongitude, rate.PickupLocationsJson,
+            rate.IncotermId, rate.IncotermName, rate.IncotermCode, rate.WarehouseId, rate.PickupAddress, rate.PickupLatitude, rate.PickupLongitude, rate.PickupLocationsJson, rate.InlandServiceLocationsJson,
             rate.CurrencyId, rate.CurrencyName, rate.CurrencyCode, rate.ExchangeRatePurchase, rate.ExchangeRateSale,
             rate.ExchangeRateApplied, rate.ExchangeRateDate, rate.ExchangeRateSource, rate.FreeDays, rate.ValidFrom, rate.ValidTo,
             rate.ContainerQuantity, rate.ShipmentMode, rate.OperationType, rate.CargoValue, rate.StorageDays, rate.TotalPackages, rate.TotalPallets,
