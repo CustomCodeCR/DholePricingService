@@ -111,7 +111,7 @@ public sealed class RateCommercialQuoteSnapshot
     {
         if (detail.CostDetailType == CostDetailType.Freight || IsDocumentLandFreight(detail)) return false;
         var name = DocumentRubric(detail.Name);
-        if (IsTerrestrialRubric(detail.Name) || Regex.IsMatch(name, @"\b(destino|destination|entrega|delivery)\b")) return false;
+        if (Regex.IsMatch(name, @"\b(destino|destination|entrega|delivery)\b|flete.*terrestre|land freight")) return false;
         // The same origin/pickup categories used in the commercial quotation.
         if (Regex.IsMatch(name, @"\b(origen|origin)\b|recole|pick\s*up")) return true;
         if (portRole is CostPortRole.Poe or CostPortRole.Pod || destinationOnlyRoute) return false;
