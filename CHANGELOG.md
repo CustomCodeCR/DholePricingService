@@ -1,3 +1,7 @@
+## [4.1.8] - 2026-12-15
+
+- Recover original persisted historical operational discrepancy evidence and exact accepted revision through existing messaging; preserve identity and verified EXW pickup. Full request lifecycle parity remains outside this patch.
+
 ## [4.1.7] - 2026-12-15
 
 - Share the existing seller modification POST entry point with Operations while preserving seller authorization and accepted-quote restrictions. Delegate case-authorized, revision-bound Operations submissions to the existing transactional command; preserve retry and reconciliation semantics. Coordinated CI and staging pending.
