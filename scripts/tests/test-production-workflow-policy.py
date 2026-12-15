@@ -18,11 +18,25 @@ assert 'cancel-in-progress: false' in workflow
 assert 'Keep only master and develop branches' not in workflow
 print('PASS: automatic master deployment with Dynamics/FTL/migration/health and rollback guards.')
 
-# PR builds must not evict pending develop deployments.
+# Deploy workflows are branch-exclusive; PRs use hosted Docker validation.
 staging = Path('.github/workflows/deploy-staging.yml').read_text(encoding='utf-8')
-assert "group: dhole-pricing-staging-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}" in staging
-assert 'cancel-in-progress: false' in staging
-assert "if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'" in staging
+ci = Path('.github/workflows/pricing-docker-pr.yml').read_text(encoding='utf-8')
+for content, branch, group in ((staging, 'develop', 'staging'), (workflow, 'master', 'production')):
+    trigger = content.split('\npermissions:', 1)[0]
+    assert 'pull_request:' not in trigger, 'Deployment workflows must never run on PRs'
+    assert f'group: dhole-pricing-{group}-deploy' in content
+    assert 'cancel-in-progress: false' in content
+    assert content.count(f"if: github.ref == 'refs/heads/{branch}' && github.event_name != 'pull_request'") == 2
+    assert 'Export commit-specific Pricing images' in content
+    assert 'sha256sum -c SHA256SUMS' in content
 assert 'Acquire host deployment lease (shared)' in staging
 assert 'Reports template smoke HTTP status' in staging
-print('PASS: staging PR and deployment concurrency isolation, develop-only host access and smoke guards.')
+assert 'pull_request:' in ci and 'branches: [develop, master]' in ci
+assert 'runs-on: ubuntu-latest' in ci and 'dhole-staging' not in ci
+assert 'Verify EF migrations are synchronized' in ci
+assert 'Dhole.Pricing.Api/Dockerfile' in ci and 'Dhole.Pricing.Workers/Dockerfile' in ci
+assert 'upload-artifact' not in ci and 'docker save' not in ci
+assert 'deploy:' not in ci and 'contents: write' not in ci
+assert 'actions/checkout@v5' in staging and 'actions/upload-artifact@v6' in staging
+assert 'actions/download-artifact@v7' in staging
+print('PASS: isolated PR Docker CI, branch-only deploys, exact-image and smoke guards.')

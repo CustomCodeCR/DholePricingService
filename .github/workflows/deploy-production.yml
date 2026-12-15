@@ -3,8 +3,6 @@ name: Deploy Dhole Pricing - Production
 on:
   push:
     branches: [master]
-  pull_request:
-    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -12,7 +10,7 @@ permissions:
   contents: write
   packages: read
 concurrency:
-  group: dhole-pricing-production-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+  group: dhole-pricing-production-deploy
   cancel-in-progress: false
 env:
   COMPOSE_FILE: .dhole-system/deploy/docker-compose.services.yml
@@ -21,6 +19,7 @@ env:
   COMPOSE_PROJECT: dhole
 jobs:
   build:
+    if: github.ref == 'refs/heads/master' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
