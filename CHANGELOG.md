@@ -1,3 +1,7 @@
+## [4.1.5] - 2026-12-15
+
+- Expose the exact current accepted QUO revision through opt-in historical reference lookup without creating a history row or replacing a different revision. Coordinated CI and authenticated staging acceptance pending.
+
 ## [4.1.4] - 2026-12-15
 
 - Validate the optional preferred Pricing step against immutable Operations evidence and expose the derived step without changing historical requests. Coordinated candidate; CI and authenticated staging pending.
