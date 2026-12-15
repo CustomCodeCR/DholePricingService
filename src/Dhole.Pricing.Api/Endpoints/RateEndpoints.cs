@@ -1091,9 +1091,9 @@ public static class RateEndpoints
     }
 
     private static async Task<IResult> GetRateRevisionsAsync(
-        Guid rateId, IQueryDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken)
+        Guid rateId, int? acceptedReferenceRevision, IQueryDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken)
     {
-        var result = await dispatcher.DispatchAsync(new GetRateRevisionsQuery(rateId), cancellationToken);
+        var result = await dispatcher.DispatchAsync(new GetRateRevisionsQuery(rateId, acceptedReferenceRevision), cancellationToken);
         return EndpointResults.FromResult(result, httpContext);
     }
 
