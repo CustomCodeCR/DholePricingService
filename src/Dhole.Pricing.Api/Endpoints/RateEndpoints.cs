@@ -1036,7 +1036,8 @@ public static class RateEndpoints
     }
 
     private sealed record HblFreightReference(Guid CaseId, long CaseVersion, Guid AccountId,
-        string Idtra, string Modality, Guid? QuoteId, Guid? RateId);
+        string Idtra, string Modality, Guid? QuoteId, Guid? RateId, bool Multimodal = false,
+        Guid? PoeId = null, Guid? PodId = null, bool PanamaCostaRicaRouteVerified = false);
 
     private static async Task<IResult> GetOperationsDocumentFreightAsync(Guid caseId,
         HttpContext http, ServiceDbContext db, IHttpClientFactory clients,
@@ -1094,19 +1095,42 @@ public static class RateEndpoints
         var parent = parents.Length == 1 ? parents[0] : selected.Id;
         if (reference.QuoteId.HasValue && reference.QuoteId.Value != parent) return Results.NotFound();
 
+        var routeMatches = (!reference.PoeId.HasValue || reference.PoeId == selected.PoeId) &&
+            (!reference.PodId.HasValue || reference.PodId == selected.PodId);
+        var panamaCostaRica = reference.Multimodal && routeMatches &&
+            ((RateCommercialQuoteSnapshot.IsDocumentCountryCode(selected.PoeCode, "PA") &&
+              RateCommercialQuoteSnapshot.IsDocumentCountryCode(selected.PodCode, "CR")) ||
+             (reference.PanamaCostaRicaRouteVerified && reference.PoeId.HasValue && reference.PodId.HasValue &&
+              reference.PoeId == selected.PoeId && reference.PodId == selected.PodId));
+        if (reference.Multimodal && !panamaCostaRica)
+            return Results.Conflict(new { code = "PRICING_HBL_MULTIMODAL_ROUTE_UNVERIFIED" });
+
         var currencies = await catalog.GetActiveByGroupAsync(PricingConstants.CatalogSlugs.Currencies, ct);
-        var freight = RateCommercialQuoteSnapshot.InternationalDocumentFreight(selected, detail =>
+        string? ResolveCurrency(RateDetail detail)
         {
             var iso = Dhole.Pricing.Application.Services.OperationalCostCurrency.Resolve(detail.CurrencyId, currencies);
-            if (!string.IsNullOrEmpty(iso)) return iso;
-            // An inactive historical currency may still have its exact business
-            // ISO stored on the accepted row. Never infer USD from a blank value.
-            return RateCommercialQuoteSnapshot.DocumentFreightCurrency(detail.CurrencyCode, detail.CurrencyName);
-        });
-        if (freight is not { } amount) return Results.NotFound(new { code = "PRICING_HBL_FREIGHT_UNAVAILABLE" });
+            return !string.IsNullOrEmpty(iso) ? iso :
+                RateCommercialQuoteSnapshot.DocumentFreightCurrency(detail.CurrencyCode, detail.CurrencyName);
+        }
+        var freight = RateCommercialQuoteSnapshot.InternationalDocumentFreight(selected, ResolveCurrency);
+        var costIds = selected.RateDetails.Where(x => x.CostId.HasValue).Select(x => x.CostId!.Value).Distinct().ToArray();
+        var sourceCosts = await db.Costs.AsNoTracking().Where(x => costIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var origin = RateCommercialQuoteSnapshot.SumDocumentCharges(selected, selected.RateDetails.Where(detail =>
+        {
+            var source = detail.CostId.HasValue && sourceCosts.TryGetValue(detail.CostId.Value, out var cost) &&
+                cost.CostDetailType == detail.CostDetailType ? cost : null;
+            return RateCommercialQuoteSnapshot.IsDocumentOriginCharge(detail, selected.OperationType, source?.PortRole,
+                source?.PolId == selected.PolId && source?.PoeId is null && source?.PodId is null,
+                source?.PolId is null && ((source?.PoeId.HasValue == true && source.PoeId == selected.PoeId) ||
+                    (source?.PodId.HasValue == true && source.PodId == selected.PodId)));
+        }), ResolveCurrency);
+        var land = panamaCostaRica ? RateCommercialQuoteSnapshot.SumDocumentCharges(selected,
+            selected.RateDetails.Where(RateCommercialQuoteSnapshot.IsDocumentLandFreight), ResolveCurrency) : null;
         http.Response.Headers.CacheControl = "private, no-store";
         return Results.Ok(new { caseId, reference.CaseVersion, quoteId = parent,
-            rateId = selected.Id, currency = amount.Currency, amount = amount.Amount });
+            rateId = selected.Id, currency = freight?.Currency, amount = freight?.Amount,
+            originCurrency = origin?.Currency, originAmount = origin?.Amount,
+            landCurrency = land?.Currency, landAmount = land?.Amount, panamaCostaRica });
     }
 
     private static async Task<IResult> GetOperationsQuoteAsync(
