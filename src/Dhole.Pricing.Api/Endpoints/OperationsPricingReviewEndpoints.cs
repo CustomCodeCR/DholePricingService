@@ -107,7 +107,7 @@ public static class OperationsPricingReviewEndpoints
             review.LockExpiresAtUtc = now.Add(WorkLeaseDuration);
             review.WorkStatus ??= "Working";
             review.WorkVersion++;
-            var recoveryPending = review.CanRecoverLegacyExw;
+            var recoveryPending = review.CanRecoverLegacyExw || review.CanRecoverMissingEvidence;
             if (recoveryPending)
                 await integrationEvents.WriteAsync("pricing.operations-review.recovery-requested.v1",
                     "pricing.operations-review.recovery-requested.v1",

@@ -44,6 +44,14 @@ public sealed class PricingOperationsReviewRequest
         string.Equals(Reason, LegacyExwReason, StringComparison.Ordinal);
     public bool CanRecoverLegacyExw => IsLegacyExwPickup && Status == "PENDING_REVIEW" &&
         DecidedAtUtc is null && PreparedRevisionNumber is null && string.IsNullOrWhiteSpace(EvidenceJson);
+    // A persisted discrepancy from an older producer may not yet have its
+    // immutable evidence. Recover it by request identity, never by comparing the
+    // current quote or inventing a new request.
+    public bool CanRecoverMissingEvidence => ServiceCode == "QUOTE_DISCREPANCY" &&
+        ServiceId != Guid.Empty && ServiceId == OperationsRequestId && QuoteId.HasValue &&
+        AcceptedOptionId.HasValue && Status == "PENDING_REVIEW" && DecidedAtUtc is null &&
+        PreparedRevisionNumber is null && string.IsNullOrWhiteSpace(EvidenceJson);
+
     public bool IsOpen => Status is "PENDING_REVIEW" or "REVISION_REQUIRED";
 
     // Pure read projection. Historical evidence remains immutable and old

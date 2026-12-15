@@ -66,6 +66,25 @@ public sealed class OperationsReviewRequestIdentityTests
     }
 
     [TestMethod]
+    public void HistoricalDiscrepancyWithoutEvidenceCanRecoverOnlyItsOwnOpenRequest()
+    {
+        var request = Original();
+        request.ServiceId = request.OperationsRequestId;
+        Assert.IsTrue(request.CanRecoverMissingEvidence);
+        request.EvidenceJson = "{}";
+        Assert.IsFalse(request.CanRecoverMissingEvidence);
+        request.EvidenceJson = null;
+        request.PreparedRevisionNumber = 2;
+        Assert.IsFalse(request.CanRecoverMissingEvidence);
+        request.PreparedRevisionNumber = null;
+        request.Status = "RESOLVED_MODIFIED";
+        Assert.IsFalse(request.CanRecoverMissingEvidence);
+        request.Status = "PENDING_REVIEW";
+        request.ServiceId = Guid.NewGuid();
+        Assert.IsFalse(request.CanRecoverMissingEvidence);
+    }
+
+    [TestMethod]
     public void IdenticalReplayStillMatchesAfterCommercialDecision()
     {
         var stored = Original();
