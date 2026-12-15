@@ -80,6 +80,31 @@ public sealed class RateCommercialQuoteSnapshot
 
     public RateCommercialLineSnapshot For(RateDetail detail) => _lines[detail.Id];
 
+    // Customer-facing HBL amount, using the very same quantity and sale
+    // projection as the commercial quotation. No tax, cost or other service.
+    public static (string Currency, decimal Amount)? InternationalDocumentFreight(RateHeader rate,
+        Func<RateDetail, string?> resolveCurrency)
+    {
+        var details = rate.RateDetails.Where(detail => detail.CostDetailType == CostDetailType.Freight).ToArray();
+        if (details.Length == 0) return null;
+        var commercial = Create(rate);
+        var currency = resolveCurrency(details[0]);
+        if (currency is not { Length: 3 } || !currency.All(ch => ch is >= 'A' and <= 'Z') ||
+            details.Any(detail => resolveCurrency(detail) != currency ||
+                commercial.For(detail).SaleSubtotal is < 0m or > 1000000000m)) return null;
+        var amount = decimal.Round(details.Sum(detail => commercial.For(detail).SaleSubtotal), 2, MidpointRounding.AwayFromZero);
+        return amount <= 1000000000m ? (currency, amount) : null;
+    }
+
+    public static string? DocumentFreightCurrency(string? code, string? name)
+    {
+        var c = code?.Trim().ToUpperInvariant();
+        var n = name?.Trim().ToUpperInvariant();
+        static bool Iso(string? value) => value is { Length: 3 } && value.All(ch => ch is >= 'A' and <= 'Z') && value != "CUR";
+        if (Iso(c)) return Iso(n) && c != n ? null : c;
+        return Iso(n) && (string.IsNullOrEmpty(c) || c.StartsWith("CUR-") || c.StartsWith("CUR_")) ? n : null;
+    }
+
     private static bool IsOwnLclCfs(RateHeader rate, RateDetail detail) =>
         rate.ShipmentMode == ShipmentMode.Lcl
         && string.Equals(detail.Name.Trim(), "CFS", StringComparison.OrdinalIgnoreCase)

@@ -1,3 +1,7 @@
+## [4.1.9] - 2026-12-15
+
+- Recover the accepted QUO international freight sale subtotal for a case-authorized HBL, verifying its exact IDTRA/customer/option and catalog currency without exposing commercial DTOs, costs or margins.
+
 ## [4.1.8] - 2026-12-15
 
 - Recover original persisted historical operational discrepancy evidence and exact accepted revision through existing messaging; preserve identity and verified EXW pickup. Full request lifecycle parity remains outside this patch.
