@@ -50,6 +50,22 @@ public sealed class OperationsReviewRequestIdentityTests
     }
 
     [TestMethod]
+    public void CurrentAcceptedReferenceIsExplicitExactAndNeverASubstituteForHistory()
+    {
+        var accepted = Dhole.Pricing.Domain.Rates.Enums.RateStatus.AcceptedByClient;
+        var open = Dhole.Pricing.Domain.Rates.Enums.RateStatus.Open;
+        bool Project(int? expected, int actual, Dhole.Pricing.Domain.Rates.Enums.RateStatus status, bool pending = false, bool acceptedAt = true, bool exists = false)
+            => Dhole.Pricing.Application.Features.Rates.GetRateRevisions.GetRateRevisionsQueryHandler.CanProjectAcceptedReference(expected, actual, status, pending, acceptedAt, exists);
+        Assert.IsTrue(Project(2, 2, accepted));
+        Assert.IsFalse(Project(null, 2, accepted));
+        Assert.IsFalse(Project(1, 2, accepted));
+        Assert.IsFalse(Project(2, 2, open));
+        Assert.IsFalse(Project(2, 2, accepted, pending: true));
+        Assert.IsFalse(Project(2, 2, accepted, acceptedAt: false));
+        Assert.IsFalse(Project(2, 2, accepted, exists: true));
+    }
+
+    [TestMethod]
     public void IdenticalReplayStillMatchesAfterCommercialDecision()
     {
         var stored = Original();
