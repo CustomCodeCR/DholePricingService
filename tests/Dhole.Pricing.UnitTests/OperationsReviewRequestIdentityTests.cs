@@ -23,6 +23,17 @@ public sealed class OperationsReviewRequestIdentityTests
     };
 
     [TestMethod]
+    public void HistoricalIncotermReferenceRequiresOneUnambiguousBusinessCode()
+    {
+        static string? Resolve(string? value) =>
+            Dhole.Pricing.Application.Features.Rates.GetRateRevisions.GetRateRevisionsQueryHandler.NormalizeIncotermReference(value);
+        Assert.AreEqual("FOB", Resolve("FOB - Free on Board"));
+        Assert.AreEqual("EXW", Resolve("exw"));
+        Assert.IsNull(Resolve("INC-2026-004"));
+        Assert.IsNull(Resolve("FOB / EXW"));
+    }
+
+    [TestMethod]
     public void LegacyExwRecoveryUsesOperationsStreamAndPreservesDeploymentOverride()
     {
         const string key = "Redis:Streams:Destinations:pricing.operations-review.recovery-requested.v1";

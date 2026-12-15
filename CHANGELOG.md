@@ -1,3 +1,7 @@
+## [4.1.11] - 2026-12-15
+
+- Resolve the exact historical Operations review Incoterm from its catalog identity without rewriting immutable Pricing snapshot JSON. Expose a separate verified reference code and retain the existing revision/lease contracts.
+
 ## [4.1.10] - 2026-12-15
 
 - Recover authorized HBL international freight sale from the linked accepted QUO without exposing internal costs; preserve commercial handoff 7.8.9.
