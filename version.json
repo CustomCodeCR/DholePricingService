@@ -3,8 +3,8 @@
   "ecosystem": "Dhole",
   "component": "DholePricingService",
   "version": "4.1.9",
-  "ecosystemVersion": "7.8.8",
-  "releaseId": "DH-20261215-COMMERCIAL-HANDOFF-DATA-788",
+  "ecosystemVersion": "7.8.9",
+  "releaseId": "DH-20261215-COMMERCIAL-HANDOFF-DATA-789",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261215-COMMERCIAL-HANDOFF-DATA-788"
+  "businessReleaseId": "DH-20261215-COMMERCIAL-HANDOFF-DATA-789"
 }
