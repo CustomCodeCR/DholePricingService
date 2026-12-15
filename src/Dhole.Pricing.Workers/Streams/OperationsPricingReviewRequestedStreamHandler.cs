@@ -132,14 +132,14 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 throw new InvalidOperationException("Conflicting evidence for the same amendment version.");
             if (review.EvidenceJson is not null)
             {
-                if (previous.EvidenceJson is not null && previous.EvidenceJson != review.EvidenceJson)
+                if (!string.IsNullOrWhiteSpace(previous.EvidenceJson) && previous.EvidenceJson != review.EvidenceJson)
                     throw new InvalidOperationException("Conflicting immutable Operations review evidence.");
-                if (previous.EvidenceJson is null)
+                if (string.IsNullOrWhiteSpace(previous.EvidenceJson))
                 {
                     var persisted = await db.OperationsReviewRequests.SingleAsync(x => x.Id == previous.Id, cancellationToken);
-                    if (persisted.EvidenceJson is not null && persisted.EvidenceJson != review.EvidenceJson)
+                    if (!string.IsNullOrWhiteSpace(persisted.EvidenceJson) && persisted.EvidenceJson != review.EvidenceJson)
                         throw new InvalidOperationException("Conflicting immutable Operations review evidence.");
-                    if (persisted.EvidenceJson is null)
+                    if (string.IsNullOrWhiteSpace(persisted.EvidenceJson))
                     {
                         persisted.EvidenceJson = review.EvidenceJson;
                         persisted.Version++;
