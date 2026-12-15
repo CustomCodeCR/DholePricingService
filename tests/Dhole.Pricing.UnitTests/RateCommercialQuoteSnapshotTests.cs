@@ -60,6 +60,22 @@ public sealed class RateCommercialQuoteSnapshotTests
     }
 
     [TestMethod]
+    public void HblFreightUsesPersistedQuoteSaleAndBusinessIsoOnly()
+    {
+        var rate = CreateRate();
+        rate.ConfigureShipment(ShipmentMode.Fcl, 2, 1, 33234m, 119.408m, 500m, null, null);
+        rate.AddRateDetail(rate.Id, null, "Flete internacional", CostDetailType.Freight,
+            CostType.Variable, ChargeBasis.PerContainer, rate.CurrencyId, "USD", "CUR-2026-000001", 600m, 850m, null, 2m, null);
+        rate.AddRateDetail(rate.Id, null, "Documentación", CostDetailType.Documentation,
+            CostType.Fixed, ChargeBasis.PerDocument, rate.CurrencyId, "USD", "CUR-2026-000001", 30m, 80m, null, 1m, null);
+        var amount = RateCommercialQuoteSnapshot.InternationalDocumentFreight(rate,
+            line => RateCommercialQuoteSnapshot.DocumentFreightCurrency(line.CurrencyCode, line.CurrencyName));
+        Assert.AreEqual(("USD", 1700m), amount!.Value);
+        Assert.IsNull(RateCommercialQuoteSnapshot.DocumentFreightCurrency("EUR", "USD"));
+        Assert.IsNull(RateCommercialQuoteSnapshot.DocumentFreightCurrency("CUR-2026-000001", null));
+    }
+
+    [TestMethod]
     public void AcceptedOperationsSnapshotKeepsOriginalAndCanonicalCommercialAmounts()
     {
         var rate = CreateRate();
