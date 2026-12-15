@@ -1,3 +1,7 @@
+## [4.1.4] - 2026-12-15
+
+- Validate the optional preferred Pricing step against immutable Operations evidence and expose the derived step without changing historical requests. Coordinated candidate; CI and authenticated staging pending.
+
 ## [4.1.3] - 2026-12-14
 
 - Route legacy EXW recovery requests explicitly to the Operations Redis stream in the Pricing publisher configuration. Preserve the original work item, lease and immutable accepted-quote safeguards. CI and authenticated staging acceptance required.

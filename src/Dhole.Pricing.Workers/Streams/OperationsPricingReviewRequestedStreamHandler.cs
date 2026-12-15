@@ -22,7 +22,8 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
         Guid CaseId, string Idtra, Guid CompanyId, Guid ReviewRequestId,
         Guid ServiceId, string ServiceCode, string Reason, Guid RequestedBy,
         Guid? QuoteId, Guid? AcceptedOptionId, DateTimeOffset? RequestedAtUtc, string? EvidenceJson = null,
-        Guid? LegacyServiceId = null, string? LegacyServiceCode = null, long? RecoveryPricingVersion = null);
+        Guid? LegacyServiceId = null, string? LegacyServiceCode = null, long? RecoveryPricingVersion = null,
+        int? PreferredPricingStep = null);
 
     private static void ValidateEvidence(string? evidence)
     {
@@ -63,6 +64,12 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             throw new InvalidOperationException("Operations commercial review event is invalid.");
 
         ValidateEvidence(message.EvidenceJson);
+        // New producers include the routing hint; old events remain compatible.
+        // Always validate it against the immutable commercial rows.
+        if (message.PreferredPricingStep.HasValue &&
+            message.PreferredPricingStep != PricingOperationsReviewRequest.PreferredPricingStepFor(
+                message.ServiceCode.Trim().ToUpperInvariant(), message.EvidenceJson))
+            throw new InvalidOperationException("Operations review step disagrees with the persisted evidence.");
         var isRecovery = message.LegacyServiceId.HasValue || message.LegacyServiceCode is not null || message.RecoveryPricingVersion.HasValue;
         if (isRecovery && (message.LegacyServiceId is null || message.LegacyServiceId == Guid.Empty ||
             message.LegacyServiceId == message.ReviewRequestId || string.IsNullOrWhiteSpace(message.LegacyServiceCode) ||
