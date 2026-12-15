@@ -1,3 +1,7 @@
+## [4.1.10] - 2026-12-15
+
+- Recover authorized HBL international freight sale from the linked accepted QUO without exposing internal costs; preserve commercial handoff 7.8.9.
+
 ## [4.1.9] - 2026-12-15
 
 - Include persisted inland pickup and delivery locations in immutable rate revision snapshots used by the shared commercial modification handoff. Existing revisions remain immutable; no backfill of unknown addresses from current quotes.
