@@ -88,7 +88,7 @@ public static class OperationsPricingReviewEndpoints
         });
 
         api.MapPost("/{reviewId:guid}/claim", async (Guid reviewId, WorkLeaseRequest input,
-            HttpContext http, ServiceDbContext db, CancellationToken ct) =>
+            HttpContext http, ServiceDbContext db, IIntegrationEventOutboxWriter integrationEvents, CancellationToken ct) =>
         {
             if (!CanUpdateRate(http.User)) return Results.Forbid();
             var actor = UserId(http.User);
@@ -106,10 +106,19 @@ public static class OperationsPricingReviewEndpoints
             review.LockExpiresAtUtc = now.Add(WorkLeaseDuration);
             review.WorkStatus ??= "Working";
             review.WorkVersion++;
+            var recoveryPending = review.CanRecoverLegacyExw;
+            if (recoveryPending)
+                await integrationEvents.WriteAsync("pricing.operations-review.recovery-requested.v1",
+                    "pricing.operations-review.recovery-requested.v1",
+                    new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId, review.CompanyId,
+                        review.ServiceId, review.ServiceCode, review.QuoteId, review.AcceptedOptionId,
+                        review.RequestedBy, review.RequestedAtUtc, expectedVersion = review.Version, requestedByPricing = actor },
+                    correlationId: $"pricing-review-recovery:{review.OperationsRequestId:D}:{review.Version}:{review.WorkVersion}",
+                    cancellationToken: ct);
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
             return Results.Ok(new { token = review.LockToken, ownerName = review.LockedByName,
-                expiresAtUtc = review.LockExpiresAtUtc, review.WorkStatus, review.Version, review.WorkVersion });
+                expiresAtUtc = review.LockExpiresAtUtc, review.WorkStatus, review.Version, review.WorkVersion, recoveryPending });
         }).RequireScope("dhole.pricing.operations-reviews.claim");
 
         api.MapPost("/{reviewId:guid}/heartbeat", async (Guid reviewId, WorkLeaseRequest input,
@@ -185,6 +194,8 @@ public static class OperationsPricingReviewEndpoints
                     currentVersion = review.Version });
             if (review.Status is "NO_PRICE_CHANGE_REQUIRED" or "RESOLVED_MODIFIED" or "REJECTED")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED" });
+            if (review.CanRecoverLegacyExw && decision != "REJECTED")
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_EXW_RECOVERY_REQUIRED" });
             if (review.ServiceCode == "QUOTE_DISCREPANCY" && decision == "NO_PRICE_CHANGE_REQUIRED")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
             review.Status = decision;
