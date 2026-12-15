@@ -24,18 +24,21 @@ public sealed class GetRateRevisionsQueryHandler(IRateHeaderRepository rates, IR
         // accepted QUO. Operations needs that exact revision before the first edit.
         // Opt-in reference only: do not insert a history row or substitute a newer
         // revision. Reuse the same snapshot format as historical revisions.
-        if (query.AcceptedReferenceRevision is > 0 &&
-            rate.RevisionNumber == query.AcceptedReferenceRevision.Value &&
-            rate.Status == RateStatus.AcceptedByClient && !rate.PendingReapproval &&
-            rate.AcceptedAtUtc.HasValue &&
-            !result.Any(x => x.RevisionNumber == query.AcceptedReferenceRevision.Value))
+        if (CanProjectAcceptedReference(query.AcceptedReferenceRevision, rate.RevisionNumber, rate.Status,
+            rate.PendingReapproval, rate.AcceptedAtUtc.HasValue,
+            result.Any(x => x.RevisionNumber == rate.RevisionNumber)))
         {
             var reference = RateRevisionSnapshotFactory.Capture(rate);
             result.Insert(0, new RateRevisionDto(rate.Id, rate.Id, rate.RevisionNumber,
                 reference.Status, reference.RateName, reference.IdtraNumber, reference.QuoNumber,
                 reference.TotalSaleUsd, reference.TotalSaleCrc, reference.MarginPercentage,
-                rate.AcceptedAtUtc.Value, null, reference.Json));
+                rate.AcceptedAtUtc.GetValueOrDefault(), null, reference.Json));
         }
         return Result.Success<IReadOnlyCollection<RateRevisionDto>>(result);
     }
+
+    internal static bool CanProjectAcceptedReference(int? requested, int actual, RateStatus status,
+        bool pendingReapproval, bool acceptedAt, bool historyExists)
+        => requested is > 0 && requested.Value == actual && status == RateStatus.AcceptedByClient &&
+            !pendingReapproval && acceptedAt && !historyExists;
 }
