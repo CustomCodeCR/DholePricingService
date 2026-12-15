@@ -25,6 +25,15 @@ namespace Dhole.Pricing.Infrastructure.DependencyInjection;
 
 public static class InfrastructureServiceCollectionExtensions
 {
+    // Recovery is an Operations command, not a Pricing event. Both hosts must
+    // use the same destination before Redis publisher options are bound.
+    public static void EnsureOperationsReviewRecoveryRoute(IConfiguration configuration)
+    {
+        const string key = "Redis:Streams:Destinations:pricing.operations-review.recovery-requested.v1";
+        if (string.IsNullOrWhiteSpace(configuration[key]))
+            configuration[key] = "dhole.operations.events";
+    }
+
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration
@@ -41,6 +50,7 @@ public static class InfrastructureServiceCollectionExtensions
             options.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
         });
 
+        EnsureOperationsReviewRecoveryRoute(configuration);
         services.AddCustomCodeRedis(configuration);
         services.AddCustomCodeMongo(configuration);
 
@@ -63,6 +73,7 @@ public static class InfrastructureServiceCollectionExtensions
         IConfiguration configuration
     )
     {
+        EnsureOperationsReviewRecoveryRoute(configuration);
         services.AddCustomCodeRedis(configuration);
         services.AddCustomCodeMongo(configuration);
 
