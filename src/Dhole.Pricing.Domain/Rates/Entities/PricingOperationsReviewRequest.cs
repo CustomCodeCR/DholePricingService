@@ -46,6 +46,37 @@ public sealed class PricingOperationsReviewRequest
         DecidedAtUtc is null && PreparedRevisionNumber is null && string.IsNullOrWhiteSpace(EvidenceJson);
     public bool IsOpen => Status is "PENDING_REVIEW" or "REVISION_REQUIRED";
 
+    // Pure read projection. Historical evidence remains immutable and old
+    // service-only requests must not be mistaken for structured cost changes.
+    public static int? PreferredPricingStepFor(string? serviceCode, string? evidenceJson)
+    {
+        if (serviceCode != "QUOTE_DISCREPANCY" || string.IsNullOrWhiteSpace(evidenceJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(evidenceJson);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("schemaVersion", out var schema) || schema.ValueKind != JsonValueKind.Number ||
+                !schema.TryGetInt32(out var schemaVersion) || schemaVersion != 1 ||
+                !root.TryGetProperty("commercialRevision", out var revision) || revision.ValueKind != JsonValueKind.Number ||
+                !revision.TryGetInt32(out var revisionNumber) || revisionNumber < 1 ||
+                !root.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array ||
+                rows.GetArrayLength() == 0) return null;
+            var costOnly = true;
+            foreach (var row in rows.EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Object ||
+                    !row.TryGetProperty("Field", out var field) || field.ValueKind != JsonValueKind.String ||
+                    string.IsNullOrWhiteSpace(field.GetString()) ||
+                    !row.TryGetProperty("Status", out var status) || status.ValueKind != JsonValueKind.String ||
+                    status.GetString() != "CHANGED") return null;
+                costOnly &= field.GetString()!.StartsWith("cost:", StringComparison.Ordinal);
+            }
+            return costOnly ? 7 : 5;
+        }
+        catch (JsonException) { return null; }
+    }
+
     private bool MatchesBusinessIdentity(PricingOperationsReviewRequest other) =>
         OperationsRequestId == other.OperationsRequestId && CaseId == other.CaseId &&
         CompanyId == other.CompanyId && QuoteId == other.QuoteId && AcceptedOptionId == other.AcceptedOptionId &&
