@@ -319,7 +319,8 @@ public static class SellerRateRequestEndpoints
     }
 
     internal sealed record OperationsModification(Guid CaseId, long ExpectedVersion,
-        string Fingerprint, string? Comment, Guid? ReviewId = null, bool CostOnly = false);
+        string Fingerprint, string? Comment, Guid? ReviewId = null, bool CostOnly = false,
+        Guid? LegacyPricingReviewId = null, Guid? LegacyLeaseToken = null);
 
     internal sealed record CreateSellerRateModificationRequest(string Priority, JsonElement Payload,
         OperationsModification? Operations = null);
@@ -340,6 +341,27 @@ public static class SellerRateRequestEndpoints
             request.Payload.EnumerateObject().Any())
             return Results.BadRequest(new { code = "OPERATIONS_DISCREPANCY_INVALID" });
 
+        long? legacyRecoveryPricingVersion = null;
+        if (input.LegacyPricingReviewId.HasValue || input.LegacyLeaseToken.HasValue)
+        {
+            if (input.LegacyPricingReviewId is not Guid pricingReviewId || pricingReviewId == Guid.Empty ||
+                input.LegacyLeaseToken is not Guid token || token == Guid.Empty ||
+                input.ReviewId is not Guid operationsReviewId || input.CostOnly)
+                return Results.BadRequest(new { code = "OPERATIONS_LEGACY_RECOVERY_INVALID" });
+            if (!(await authorization.AuthorizeAsync(http.User, null, "Scope:dhole.pricing.operations-reviews.claim")).Succeeded)
+                return Results.Forbid();
+            var actor = http.GetCurrentUserId();
+            if (actor is null || actor == Guid.Empty) return Results.Unauthorized();
+            var db = http.RequestServices.GetRequiredService<ServiceDbContext>();
+            var existing = await db.OperationsReviewRequests.AsNoTracking().SingleOrDefaultAsync(x =>
+                x.Id == pricingReviewId && x.OperationsRequestId == operationsReviewId &&
+                x.CaseId == input.CaseId && x.AcceptedOptionId == rateId, ct);
+            if (existing is null || !existing.CanRecoverLegacyExw ||
+                !existing.OwnsLease(actor.Value, token, DateTimeOffset.UtcNow))
+                return Results.Conflict(new { code = "OPERATIONS_LEGACY_RECOVERY_LEASE_OR_REFERENCE_CHANGED" });
+            legacyRecoveryPricingVersion = existing.Version;
+        }
+
         var bearer = http.Request.Headers.Authorization.ToString();
         if (!bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
             return Results.Unauthorized();
@@ -351,7 +373,8 @@ public static class SellerRateRequestEndpoints
         message.Content = JsonContent.Create(new
         {
             input.ExpectedVersion, input.Fingerprint, input.Comment, input.ReviewId,
-            input.CostOnly, expectedRateId = rateId
+            input.CostOnly, expectedRateId = rateId,
+            legacyRecoveryPricingVersion
         });
         try
         {
