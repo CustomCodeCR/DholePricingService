@@ -4,17 +4,12 @@ on:
   push:
     branches: [develop]
   workflow_dispatch:
-  pull_request:
-    branches: [develop, master]
-    paths:
-      - '.github/workflows/deploy-staging.yml'
-      - '.github/workflows/deploy-production.yml'
 permissions:
   contents: read
   actions: read
   packages: read
 concurrency:
-  group: dhole-pricing-staging-${{ github.event_name == 'pull_request' && github.ref || 'deploy' }}
+  group: dhole-pricing-staging-deploy
   cancel-in-progress: false
 env:
   COMPOSE_FILE: .dhole-system/deploy/docker-compose.services.yml
@@ -24,9 +19,10 @@ env:
   COMPOSE_PROJECT: dhole-staging
 jobs:
   build:
+    if: github.ref == 'refs/heads/develop' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Verify EF migrations are synchronized
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -73,7 +69,7 @@ jobs:
           SHA_TAG="${GITHUB_SHA::12}"
           docker save dhole/pricing-api:staging "dhole/pricing-api:staging-$SHA_TAG" dhole/pricing-workers:staging "dhole/pricing-workers:staging-$SHA_TAG" | gzip -1 > image-bundle/images.tar.gz
           (cd image-bundle && sha256sum images.tar.gz > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: pricing-images-${{ github.sha }}
           path: image-bundle/
@@ -127,7 +123,7 @@ jobs:
         run: |
           [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
           echo "DHOLE_DEPLOY_STARTED=$(date +%s)" >> "$GITHUB_ENV"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Load Dhole deployment infrastructure
         timeout-minutes: 1
         run: |
@@ -164,7 +160,7 @@ jobs:
           bash scripts/tests/test-check-dynamics-pricing-credential.sh
       - name: Download exact image (attempt 1)
         id: download_primary
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         timeout-minutes: 1
         continue-on-error: true
         with:
@@ -177,7 +173,7 @@ jobs:
           rm -rf image-bundle
       - name: Download exact image (attempt 2)
         if: ${{ !cancelled() && steps.download_primary.outcome != 'success' }}
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         timeout-minutes: 1
         with:
           name: pricing-images-${{ github.sha }}
