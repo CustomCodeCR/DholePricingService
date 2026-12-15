@@ -44,6 +44,14 @@ public sealed class PricingOperationsReviewRequest
         string.Equals(Reason, LegacyExwReason, StringComparison.Ordinal);
     public bool CanRecoverLegacyExw => IsLegacyExwPickup && Status == "PENDING_REVIEW" &&
         DecidedAtUtc is null && PreparedRevisionNumber is null && string.IsNullOrWhiteSpace(EvidenceJson);
+    // A persisted discrepancy from an older producer may not yet have its
+    // immutable evidence. Recover it by request identity, never by comparing the
+    // current quote or inventing a new request.
+    public bool CanRecoverMissingEvidence => ServiceCode == "QUOTE_DISCREPANCY" &&
+        ServiceId != Guid.Empty && ServiceId == OperationsRequestId && QuoteId.HasValue &&
+        AcceptedOptionId.HasValue && Status == "PENDING_REVIEW" && DecidedAtUtc is null &&
+        PreparedRevisionNumber is null && string.IsNullOrWhiteSpace(EvidenceJson);
+
     public bool IsOpen => Status is "PENDING_REVIEW" or "REVISION_REQUIRED";
 
     // Pure read projection. Historical evidence remains immutable and old
@@ -117,10 +125,13 @@ public sealed class PricingOperationsReviewRequest
             !MatchesBusinessIdentity(canonical) || canonical.ServiceId != OperationsRequestId ||
             canonical.ServiceCode != "QUOTE_DISCREPANCY" || string.IsNullOrWhiteSpace(canonical.EvidenceJson)) return false;
         var node = JsonNode.Parse(canonical.EvidenceJson)?.AsObject();
-        if (node?["rows"] is not JsonArray rows || !rows.OfType<JsonObject>().Any(row =>
-                row["Field"]?.ToString() == "incoterm" && row["Current"]?.ToString() == "EXW" && row["Status"]?.ToString() == "CHANGED") ||
-            !rows.OfType<JsonObject>().Any(row => row["Field"]?.ToString() == "pickupAddress" &&
-                row["Status"]?.ToString() == "CHANGED" && !string.IsNullOrWhiteSpace(row["Current"]?.ToString()))) return false;
+        if (node?["rows"] is not JsonArray rows) return false;
+        var terms = rows.OfType<JsonObject>().Where(row =>
+            row["Field"]?.ToString() == "incoterm" && row["Current"]?.ToString() == "EXW" &&
+            row["Status"]?.ToString() == "CHANGED").ToArray();
+        if (terms.Length != 1 || (!rows.OfType<JsonObject>().Any(row => row["Field"]?.ToString() == "pickupAddress" &&
+                row["Status"]?.ToString() == "CHANGED" && !string.IsNullOrWhiteSpace(row["Current"]?.ToString())) &&
+            string.IsNullOrWhiteSpace(terms[0]["ConfirmedPickupAddress"]?.ToString()))) return false;
         node["recoveredLegacyServiceId"] = ServiceId.ToString("D");
         node["recoveredLegacyServiceCode"] = ServiceCode;
         ServiceId = canonical.ServiceId;

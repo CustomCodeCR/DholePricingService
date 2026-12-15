@@ -1,3 +1,7 @@
+## [4.1.8] - 2026-12-15
+
+- Request replay of immutable historical Operations discrepancy evidence when Pricing claims an open request without structured evidence. Preserve request identity and existing authorization, lease and acceptance checks. Partial candidate; coordinated CI and authenticated staging pending.
+
 ## [4.1.7] - 2026-12-15
 
 - Share the existing seller modification POST entry point with Operations while preserving seller authorization and accepted-quote restrictions. Delegate case-authorized, revision-bound Operations submissions to the existing transactional command; preserve retry and reconciliation semantics. Coordinated CI and staging pending.
