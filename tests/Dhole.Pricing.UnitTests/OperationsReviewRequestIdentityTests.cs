@@ -23,6 +23,20 @@ public sealed class OperationsReviewRequestIdentityTests
     };
 
     [TestMethod]
+    public void LegacyExwRecoveryUsesOperationsStreamAndPreservesDeploymentOverride()
+    {
+        const string key = "Redis:Streams:Destinations:pricing.operations-review.recovery-requested.v1";
+        var config = new Microsoft.Extensions.Configuration.ConfigurationManager();
+        config["Redis:Streams:DefaultStreamName"] = "dhole.pricing.events";
+        Dhole.Pricing.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions.EnsureOperationsReviewRecoveryRoute(config);
+        Assert.AreEqual("dhole.operations.events", config[key]);
+        config[key] = "isolated.operations.events";
+        Dhole.Pricing.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions.EnsureOperationsReviewRecoveryRoute(config);
+        Assert.AreEqual("isolated.operations.events", config[key]);
+        Assert.AreEqual("dhole.pricing.events", config["Redis:Streams:DefaultStreamName"]);
+    }
+
+    [TestMethod]
     public void IdenticalReplayStillMatchesAfterCommercialDecision()
     {
         var stored = Original();
