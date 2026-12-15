@@ -37,6 +37,19 @@ public sealed class OperationsReviewRequestIdentityTests
     }
 
     [TestMethod]
+    public void PreferredPricingStepIsDerivedFromStructuredDifferencesNotTheReason()
+    {
+        const string cost = """{"schemaVersion":1,"commercialRevision":2,"rows":[{"Field":"cost:freight","Status":"CHANGED"}]}""";
+        const string mixed = """{"schemaVersion":1,"commercialRevision":2,"rows":[{"Field":"cost:freight","Status":"CHANGED"},{"Field":"incoterm","Status":"CHANGED"}]}""";
+        const string empty = """{"schemaVersion":1,"commercialRevision":2,"rows":[]}""";
+        Assert.AreEqual(7, PricingOperationsReviewRequest.PreferredPricingStepFor("QUOTE_DISCREPANCY", cost));
+        Assert.AreEqual(5, PricingOperationsReviewRequest.PreferredPricingStepFor("QUOTE_DISCREPANCY", mixed));
+        Assert.IsNull(PricingOperationsReviewRequest.PreferredPricingStepFor("QUOTE_DISCREPANCY", empty));
+        Assert.IsNull(PricingOperationsReviewRequest.PreferredPricingStepFor("PICKUP", cost));
+        Assert.IsNull(PricingOperationsReviewRequest.PreferredPricingStepFor("QUOTE_DISCREPANCY", "{"));
+    }
+
+    [TestMethod]
     public void IdenticalReplayStillMatchesAfterCommercialDecision()
     {
         var stored = Original();
