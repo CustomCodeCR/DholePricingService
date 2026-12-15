@@ -73,6 +73,36 @@ public sealed class OperationsReviewRequestIdentityTests
     }
 
     [TestMethod]
+    public void VerifiedExwRecoveryPreservesExistingRequestAndRejectsMismatchedIdentity()
+    {
+        var original = Original();
+        original.ServiceCode = "PICKUP";
+        original.Reason = PricingOperationsReviewRequest.LegacyExwReason;
+        var replay = Copy(original);
+        var proposal = Copy(original);
+        proposal.ServiceId = original.OperationsRequestId;
+        proposal.ServiceCode = "QUOTE_DISCREPANCY";
+        proposal.Reason = "Recotización integral requerida: Incoterm FOB → EXW";
+        proposal.EvidenceJson = """{"schemaVersion":1,"commercialRevision":1,"rows":[{"Field":"incoterm","Current":"EXW","Status":"CHANGED"},{"Field":"pickupAddress","Current":"Factory A","Status":"CHANGED"}]}""";
+        var id = original.Id;
+        var time = original.RequestedAtUtc;
+        var token = Guid.NewGuid();
+        original.LockToken = token;
+        Assert.IsFalse(original.TryRecoverLegacyExw(proposal, replay.ServiceId, "OTHER", 1));
+        Assert.IsFalse(original.TryRecoverLegacyExw(proposal, replay.ServiceId, replay.ServiceCode, 2));
+        Assert.IsTrue(original.TryRecoverLegacyExw(proposal, replay.ServiceId, replay.ServiceCode, 1));
+        Assert.AreEqual(id, original.Id);
+        Assert.AreEqual(time, original.RequestedAtUtc);
+        Assert.AreEqual(token, original.LockToken);
+        Assert.AreEqual(2L, original.Version);
+        Assert.IsTrue(original.IsRecoveredLegacyReplay(replay));
+        replay.ServiceId = Guid.NewGuid();
+        Assert.IsFalse(original.IsRecoveredLegacyReplay(replay));
+        original.PreserveRecoveredLegacyIdentity(proposal);
+        Assert.AreEqual(original.EvidenceJson, proposal.EvidenceJson);
+    }
+
+    [TestMethod]
     public void SameRequestIdWithDifferentImmutableContentIsNotReplay()
     {
         var original = Original();
