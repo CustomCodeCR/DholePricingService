@@ -318,13 +318,13 @@ public static class SellerRateRequestEndpoints
             changes = comparison.Count });
     }
 
-    private sealed record OperationsModification(Guid CaseId, long ExpectedVersion,
+    internal sealed record OperationsModification(Guid CaseId, long ExpectedVersion,
         string Fingerprint, string? Comment, Guid? ReviewId = null, bool CostOnly = false);
 
-    private sealed record CreateSellerRateModificationRequest(string Priority, JsonElement Payload,
+    internal sealed record CreateSellerRateModificationRequest(string Priority, JsonElement Payload,
         OperationsModification? Operations = null);
 
-    private static async Task<IResult> SubmitOperationsModificationAsync(
+    internal static async Task<IResult> SubmitOperationsModificationAsync(
         Guid rateId, CreateSellerRateModificationRequest request, HttpContext http, CancellationToken ct)
     {
         var input = request.Operations!;
