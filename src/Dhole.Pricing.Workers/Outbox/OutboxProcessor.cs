@@ -58,6 +58,29 @@ internal sealed class OutboxProcessor(
                     continue;
                 }
 
+                // Older queued acceptance payloads omitted a single already assigned IDTRA.
+                // Never publish a new allocation for a quote that now has an IDTRA.
+                // The historical scanner publishes each authoritative explicit identifier.
+                if (message.EventName == "pricing.quote.accepted.v1")
+                {
+                    using var acceptance = JsonDocument.Parse(message.PayloadJson);
+                    var root = acceptance.RootElement;
+                    var hasHistorical = root.TryGetProperty("historicalIdtra", out var historical)
+                        && historical.ValueKind == JsonValueKind.String
+                        && !string.IsNullOrWhiteSpace(historical.GetString());
+                    if (!hasHistorical && root.TryGetProperty("rateId", out var rateElement)
+                        && rateElement.ValueKind == JsonValueKind.String && rateElement.TryGetGuid(out var acceptedRateId)
+                        && await OpeningNotificationIdtraGuard.HasAssignedIdtraAsync(dbContext, acceptedRateId, cancellationToken))
+                    {
+                        logger.LogInformation("Stale automatic acceptance {EventId} superseded by explicit IDTRA reconciliation.", message.EventId);
+                        message.Status = OutboxMessageStatus.Processed;
+                        message.ProcessedAtUtc = DateTime.UtcNow;
+                        message.ErrorMessage = null;
+                        processedCount++;
+                        continue;
+                    }
+                }
+
                 // An authorized withdrawal was committed with its audit/outbox entry.
                 // Resolve exactly the two permitted directory users before publishing.
                 // Failure follows the existing durable retry/Failed path; never publish an empty list.
