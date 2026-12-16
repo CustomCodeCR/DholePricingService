@@ -31,6 +31,13 @@ public static class RateIdtraEndpoints
         return app;
     }
 
+    internal static bool IsPricingIdtraActor(ClaimsPrincipal user) =>
+        user.Identity?.IsAuthenticated == true &&
+        (new[] { "Pricing", "SuperAdmin", "SuperUsuario", "SuperUser" }.Any(user.IsInRole) ||
+         user.Claims.Where(c => c.Type is ClaimTypes.Role or "role" or "roles")
+             .SelectMany(c => c.Value.Split([',', ';'], StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+             .Any(role => new[] { "Pricing", "SuperAdmin", "SuperUsuario", "SuperUser" }.Contains(role, StringComparer.OrdinalIgnoreCase)));
+
     private static async Task<IResult> AssignAsync(
         Guid rateId,
         AssignIdtraRequest request,
@@ -40,6 +47,7 @@ public static class RateIdtraEndpoints
         ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
+        if (!IsPricingIdtraActor(http.User) || !HasScope(http.User, "pricing.idtra.link")) return Results.Forbid();
         if (!HasScope(http.User, PricingConstants.Scopes.RateUpdate) &&
             !HasScope(http.User, PricingConstants.Scopes.RateApproveLowMargin))
             return Results.Forbid();

@@ -1,3 +1,7 @@
+## [4.3.0] - 2026-12-16
+
+- Candidate: protect explicit IDTRA assignment and commercial acceptance with Pricing role and dedicated permission. Pre-acceptance reservation pending. CI and staging pending.
+
 ## [4.2.6] - 2026-12-16
 
 - Route Dynamics QUO delivery and diagnostics through the environment-local Gateway, log the actual API-hosted worker, and resume only confirmed pre-write authorization failures with the original job identity. CI and staging pending.
