@@ -1,3 +1,7 @@
+## [4.2.1] - 2026-12-15
+
+- Explicitly recover the authenticated owner’s Operations QUO reservation without permitting foreign lease takeover; preserve the existing revision evidence and shared wizard. CI and authenticated staging pending.
+
 ## [4.2.0] - 2026-12-15
 
 - Project separate HBL maritime freight, origin EXW charges and exact Panama–Costa Rica international road freight from authorized QUO sale subtotals. Never expose internal costs or combine currencies.
