@@ -18,8 +18,7 @@ public sealed class DynamicsQuoteDeliveryWorker(
     : BackgroundService
 {
     private const int MaxAttempts = 10;
-    private const string Url =
-        "https://api.logisticacastrofallas.com/api/dynamics-connector/keyed/templates/crear_oferta";
+    private string Url => DynamicsQuoteEndpoint.Template(configuration);
     // Readiness blocks QUO creation when Dynamics permissions are incomplete.
     // Recheck quickly during a block; use a longer interval when healthy.
     private static readonly TimeSpan HealthyReadinessInterval = TimeSpan.FromSeconds(30);
@@ -34,6 +33,7 @@ public sealed class DynamicsQuoteDeliveryWorker(
         if (!configuration.GetValue("DynamicsQuoteSync:Enabled", true))
         {
             workerState.Report(false, "DYNAMICS_SYNC_DISABLED");
+            logger.LogInformation("Dynamics quote delivery disabled in pricing-api.");
             return;
         }
         var apiKey = configuration["DynamicsQuoteSync:ApiKey"];
@@ -44,6 +44,17 @@ public sealed class DynamicsQuoteDeliveryWorker(
             return;
         }
 
+        try
+        {
+            _ = Url;
+        }
+        catch (InvalidOperationException)
+        {
+            workerState.Report(false, "DYNAMICS_ENDPOINT_INVALID");
+            logger.LogError("Dynamics quote delivery cannot start in pricing-api: invalid configured endpoint.");
+            return;
+        }
+        logger.LogInformation("Dynamics quote delivery started in pricing-api; checking the environment-local connector.");
         await Task.Delay(TimeSpan.FromSeconds(1), stoppingToken);
         // Repair only historic failures that explicitly prove no POST was
         // attempted. Legacy unclassified failures remain untouched.
@@ -100,6 +111,7 @@ public sealed class DynamicsQuoteDeliveryWorker(
         var quoteWritesReady = false;
         var lastReadinessCode = "";
         var nextReadinessCheckUtc = DateTime.MinValue;
+        var nextHeartbeatLogUtc = DateTime.MinValue;
         workerState.Report(false, "DYNAMICS_WORKER_STARTING");
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -109,6 +121,7 @@ public sealed class DynamicsQuoteDeliveryWorker(
             if (DateTime.UtcNow >= nextReadinessCheckUtc)
             {
                 var probe = await ProbeWriteReadinessAsync(apiKey, stoppingToken);
+                var becameReady = probe.Ready && !quoteWritesReady;
                 quoteWritesReady = probe.Ready;
                 workerState.Report(probe.Ready, probe.Code);
                 nextReadinessCheckUtc = DateTime.UtcNow.Add(quoteWritesReady
@@ -121,6 +134,15 @@ public sealed class DynamicsQuoteDeliveryWorker(
                         logger.LogWarning("Dynamics quote queue paused. Reason: {Code}. No quote was sent.", probe.Code);
                     lastReadinessCode = probe.Code;
                 }
+                if (becameReady)
+                {
+                    try { await RecoverAuthorizationFailuresAsync(stoppingToken); }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { throw; }
+                    catch (Exception ex)
+                    {
+                        logger.LogWarning("Dynamics authorization recovery failed ({Type}).", ex.GetType().Name);
+                    }
+                }
             }
             try
             {
@@ -132,6 +154,11 @@ public sealed class DynamicsQuoteDeliveryWorker(
                     var processed = await ProcessNextAsync(apiKey, stoppingToken);
                     // A successful database claim check clears a previous iteration error.
                     workerState.Report(true, "DYNAMICS_QUOTE_WRITES_READY");
+                    if (DateTime.UtcNow >= nextHeartbeatLogUtc)
+                    {
+                        logger.LogInformation("Dynamics quote delivery heartbeat in pricing-api: ready; database claim check completed.");
+                        nextHeartbeatLogUtc = DateTime.UtcNow.AddMinutes(1);
+                    }
                     if (processed) continue;
                 }
             }
@@ -142,9 +169,54 @@ public sealed class DynamicsQuoteDeliveryWorker(
                 logger.LogError("Dynamics quote worker iteration failed ({Type}).",
                     ex.GetType().Name);
             }
+            if (!quoteWritesReady && DateTime.UtcNow >= nextHeartbeatLogUtc)
+            {
+                logger.LogInformation("Dynamics quote delivery heartbeat in pricing-api: paused ({Code}).", lastReadinessCode);
+                nextHeartbeatLogUtc = DateTime.UtcNow.AddMinutes(1);
+            }
             try { await Task.Delay(Poll, stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
         }
+    }
+
+    // Only proven GET failures are automatically recovered. Never reset the
+    // attempts, recovery generation or idempotency identity of a job.
+    private async Task RecoverAuthorizationFailuresAsync(CancellationToken ct)
+    {
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ServiceDbContext>();
+        var recovered = await db.Database.ExecuteSqlRawAsync(
+            """
+            UPDATE pricing."DynamicsQuoteSyncJobs" j
+               SET "Status" = 'Retry',
+                   "NextAttemptAtUtc" = now(),
+                   "LeaseExpiresAtUtc" = NULL
+             WHERE j."Status" = 'NeedsAttention'
+               AND j."Attempts" < 10
+               AND j."RecoveryAttempt" = 0
+               AND j."ResponseJson" IS NOT NULL
+               AND CASE WHEN j."ResponseJson" IS JSON OBJECT THEN
+                   j."ResponseJson"::jsonb->>'stage' IN ('schema', 'currency')
+                   AND j."ResponseJson"::jsonb->'postAttempted' = 'false'::jsonb
+                   AND j."ResponseJson"::jsonb->>'httpStatus' IN ('401', '403')
+                   AND j."ResponseJson"::jsonb->>'providerCode' IN ('integration_key_invalid', 'crud_key_invalid')
+                   ELSE false END
+               AND EXISTS (
+                   SELECT 1 FROM pricing."RateHeaders" r
+                    WHERE r.id = j."RateId"
+                      AND r.revision_number = j."RevisionNumber"
+                      AND r.status = 'AcceptedByClient'
+                      AND r.is_deleted = false
+                      AND NULLIF(btrim(r.idtra_number), '') IS NOT NULL
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM pricing."DynamicsQuoteSyncJobs" newer
+                    WHERE newer."RateId" = j."RateId"
+                      AND newer."RevisionNumber" > j."RevisionNumber"
+               )
+            """, ct);
+        if (recovered > 0)
+            logger.LogInformation("Dynamics resumed {Count} confirmed pre-write authorization failures; original job identities preserved.", recovered);
     }
 
     private async Task<(bool Ready, string Code)> ProbeWriteReadinessAsync(string apiKey, CancellationToken ct)

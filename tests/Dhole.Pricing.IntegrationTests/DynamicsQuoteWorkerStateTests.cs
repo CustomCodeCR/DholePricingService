@@ -7,6 +7,31 @@ namespace Dhole.Pricing.IntegrationTests;
 public sealed class DynamicsQuoteWorkerStateTests
 {
     [TestMethod]
+    public void DefaultRouteUsesEnvironmentLocalGatewayNotPublicProduction()
+    {
+        var config = new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build();
+        Assert.AreEqual("http://api-gateway:8080/api/dynamics-connector/keyed/templates/crear_oferta",
+            DynamicsQuoteEndpoint.Template(config));
+    }
+
+    [TestMethod]
+    public void ExplicitConnectorRoutePreservesPrefix()
+    {
+        var config = new Microsoft.Extensions.Configuration.ConfigurationManager();
+        config["DynamicsQuoteSync:BaseUrl"] = "http://dynamics-api:8080/api/v1/";
+        Assert.AreEqual("http://dynamics-api:8080/api/v1/keyed/templates/crear_oferta",
+            DynamicsQuoteEndpoint.Template(config));
+    }
+
+    [TestMethod]
+    public void InvalidConnectorRouteCannotSendCredentials()
+    {
+        var config = new Microsoft.Extensions.Configuration.ConfigurationManager();
+        config["DynamicsQuoteSync:BaseUrl"] = "http://user:secret@host/api?key=bad";
+        Assert.ThrowsExactly<InvalidOperationException>(() => DynamicsQuoteEndpoint.Template(config));
+    }
+
+    [TestMethod]
     public void OnlyExactAdminRecoveryMarkerCanAuthorizeSingleLineAdoption()
     {
         var rateId = Guid.Parse("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa");
