@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "4.2.2",
-  "ecosystemVersion": "7.9.4",
-  "releaseId": "DH-20261215-REPORTS-DEPLOY-RECOVERY-794",
+  "version": "4.2.3",
+  "ecosystemVersion": "7.9.5",
+  "releaseId": "DH-20261215-PRODUCTION-RECOVERY-795",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261215-REPORTS-DEPLOY-RECOVERY-794"
+  "businessReleaseId": "DH-20261215-PRODUCTION-RECOVERY-795"
 }
