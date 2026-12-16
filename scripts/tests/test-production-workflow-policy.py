@@ -40,3 +40,10 @@ assert 'deploy:' not in ci and 'contents: write' not in ci
 assert 'actions/checkout@v5' in staging and 'actions/upload-artifact@v6' in staging
 assert 'actions/download-artifact@v7' in staging
 print('PASS: isolated PR Docker CI, branch-only deploys, exact-image and smoke guards.')
+
+for content in (staging, workflow):
+    assert "REPORTS_COMPOSE_OVERRIDE" in content
+    assert "validate_reports_mapping.py" in content
+    assert content.index("Verify active Reports credentials before Pricing replacement") < content.index("up -d --no-deps --force-recreate --pull never pricing-workers")
+    assert all('$REPORTS_COMPOSE_OVERRIDE' in line for line in content.splitlines() if 'docker compose --env-file' in line)
+print("PASS: Reports credential mapping preflight occurs before Pricing replacement.")
