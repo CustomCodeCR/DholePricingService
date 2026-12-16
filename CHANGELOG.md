@@ -1,3 +1,7 @@
+## [4.2.6] - 2026-12-16
+
+- Route Dynamics QUO delivery and diagnostics through the environment-local Gateway, log the actual API-hosted worker, and resume only confirmed pre-write authorization failures with the original job identity. CI and staging pending.
+
 ## [4.2.5] - 2026-12-16
 
 - Replay the identified historical QUO with its persisted quotation and eligible completed same-option request attachment references, using a distinct durable correlation key. CI and staging pending.

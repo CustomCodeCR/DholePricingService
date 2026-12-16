@@ -597,7 +597,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             return new(false, "DYNAMICS_API_KEY_MISSING",
                 "Falta configurar DynamicsQuoteSync__ApiKey en el servicio de Pricing.");
 
-        const string url = "https://api.logisticacastrofallas.com/api/dynamics-connector/keyed/templates/crear_oferta/write-readiness?connectionCode=principal";
+        var url = DynamicsQuoteEndpoint.Template(configuration) + "/write-readiness?connectionCode=principal";
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -837,7 +837,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         LegacyLinkProof? proof;
         try
         {
-            const string endpoint = "https://api.logisticacastrofallas.com/api/dynamics-connector/keyed/templates/crear_oferta/legacy-link-status";
+            var endpoint = DynamicsQuoteEndpoint.Template(configuration) + "/legacy-link-status";
             var url = endpoint + "?connectionCode=principal&dholeRateId=" +
                 Uri.EscapeDataString(rateId.ToString("D")) +
                 "&revisionNumber=" + rate.RevisionNumber;
@@ -953,8 +953,8 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         ConfirmedWriteResult? proof;
         try
         {
-            const string endpoint =
-                "https://api.logisticacastrofallas.com/api/dynamics-connector/keyed/templates/crear_oferta/write-result";
+            var endpoint =
+                DynamicsQuoteEndpoint.Template(configuration) + "/write-result";
             var url = endpoint + "?connectionCode=principal&dholeRateId=" +
                 Uri.EscapeDataString(rateId.ToString("D")) +
                 "&revisionNumber=" + rate.RevisionNumber.ToString(
@@ -1094,8 +1094,8 @@ public static class DynamicsQuoteDiagnosticsEndpoints
 
         // Never trust a browser-submitted CRM record ID. Recheck the two
         // EXACT durable write operations on the connector using Pricing's key.
-        const string prefix =
-            "https://api.logisticacastrofallas.com/api/dynamics-connector/keyed/templates/crear_oferta";
+        var prefix =
+            DynamicsQuoteEndpoint.Template(configuration);
         var url = prefix + "/write-result?connectionCode=principal&dholeRateId=" +
             Uri.EscapeDataString(rateId.ToString("D")) +
             "&revisionNumber=" + job.RevisionNumber.ToString(
@@ -1310,7 +1310,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             var attempt = job.RecoveryAttempt + 1;
             // Verify every attempted generation with the existing read-only
             // connector policy; never create, retry or enqueue a Dynamics write.
-            var url = "https://api.logisticacastrofallas.com/api/dynamics-connector/keyed/templates/crear_oferta/recovery-eligibility?connectionCode=principal" +
+            var url = DynamicsQuoteEndpoint.Template(configuration) + "/recovery-eligibility?connectionCode=principal" +
                 "&dholeRateId=" + rateId.ToString("D") +
                 "&revisionNumber=" + target.ToString(System.Globalization.CultureInfo.InvariantCulture) +
                 "&nextAttempt=" + attempt.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -1436,7 +1436,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         if (string.IsNullOrWhiteSpace(apiKey))
             return Results.Conflict(new { code = "dynamics_key_missing" });
         var client = clients.CreateClient("DynamicsQuoteSync");
-        var prefix = "https://api.logisticacastrofallas.com/api/dynamics-connector/keyed/templates/crear_oferta";
+        var prefix = DynamicsQuoteEndpoint.Template(configuration);
         var nextAttempt = job.RecoveryAttempt + 1;
 
         // Read-only connector ledger verification, scoped to the active key.
@@ -1572,7 +1572,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                 message = "La clave API no está configurada en Pricing."
             });
 
-        const string url = "https://api.logisticacastrofallas.com/api/dynamics-connector/keyed/templates/crear_oferta/schema?connectionCode=principal";
+        var url = DynamicsQuoteEndpoint.Template(configuration) + "/schema?connectionCode=principal";
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -1594,13 +1594,13 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             var schema = DynamicsQuotePayloadBuilder.ReadSchema(text);
             var body = await BuildQuotePayloadForReadOnlyChecksAsync(
                 clients.CreateClient("DynamicsQuoteSync"), apiKey,
-                "https://api.logisticacastrofallas.com/api/dynamics-connector/keyed/templates/crear_oferta",
+                DynamicsQuoteEndpoint.Template(configuration),
                 job.PayloadJson, schema, configuration, cancellationToken);
             // Validate each exact-name lookup using the same active
             // template and approved read grants as execute-with-total.
             // This POST is a READ-ONLY preview: no quote is created.
             using var lookupRequest = new HttpRequestMessage(HttpMethod.Post,
-                "https://api.logisticacastrofallas.com/api/dynamics-connector/keyed/templates/crear_oferta/validate-lookups")
+                DynamicsQuoteEndpoint.Template(configuration) + "/validate-lookups")
             {
                 Content = new StringContent(JsonSerializer.Serialize(body),
                     System.Text.Encoding.UTF8, "application/json")

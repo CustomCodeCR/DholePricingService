@@ -223,3 +223,8 @@ The explicit source key `26PIES7TONFTL` maps to the existing `26" FTL` Dataverse
 ## Orden de entrega por RateId (v1.35.40)
 
 Una revisión posterior no se reclama mientras exista una anterior pendiente, en reintento o procesándose. Si una revisión posterior ya inició la entrega, cualquier trabajo histórico pendiente, en reintento o con lease vencido pasa a NeedsAttention sin nuevo POST y sin eliminar su evidencia de conciliación. No equivale a Superseded ni a una prueba de ausencia de escritura. Una incidencia ambigua necesita conciliación; no se altera el flujo de aceptación comercial. El cambio no confirma el estado real de ninguna QUO existente.
+
+
+### Operación del worker
+
+El worker de entrega vive en `pricing-api`, no en `pricing-workers`. Consultar los logs de `pricing-api` para el arranque, el estado de readiness y el heartbeat periódico. `DynamicsQuoteSync__BaseUrl` permite seleccionar la raíz del conector en el ambiente; el valor predeterminado es `http://api-gateway:8080/api/dynamics-connector`. No se modifica `DYNAMICS_JOBS_ENABLED`, que controla los jobs del conector. La recuperación automática solo incluye fallos de autorización confirmados antes del POST, en la revisión vigente aceptada con IDTRA y con intentos disponibles, conservando la identidad existente.
