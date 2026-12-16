@@ -1,3 +1,4 @@
+using Dhole.Pricing.Api.Authorization;
 using Dhole.Pricing.Api.Extensions;
 using Dhole.Pricing.Api.Services;
 using Dhole.Pricing.Domain.Rates.Enums;
@@ -17,7 +18,8 @@ public static class RateOperationsReportEndpoints
     {
         app.MapGet("/api/pricing/rate-requests/operational-report", GetAsync)
             .WithTags("Rate requests")
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .RequireScope("dhole.pricing.rate-requests.view-operational-report");
         return app;
     }
 

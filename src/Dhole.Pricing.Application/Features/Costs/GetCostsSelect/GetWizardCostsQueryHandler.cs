@@ -122,11 +122,15 @@ public sealed class GetWizardCostsQueryHandler(
 
         // Catalog is the raw master snapshot; applicable charges carry effective
         // prices for the requested cargo. Never persist calculated values here.
-        var priced = CostWizardTierProjection.ResolveApplicable(
-            applicable, request.WeightKg, request.Packages,
-            request.ContainerTypeId, request.StorageDays);
+        var priced = request.MetadataOnly
+            ? applicable.Where(cost => CostPricingRules.MatchesOperationalContext(
+                cost.PricingRulesJson, request.WeightKg, request.Packages, request.ContainerTypeId)).ToArray()
+            : CostWizardTierProjection.ResolveApplicable(
+                applicable, request.WeightKg, request.Packages,
+                request.ContainerTypeId, request.StorageDays);
         return Result.Success(new CostWizardBundleDto(orderedCatalog, priced));
     }
+
     internal static bool IsRequiredPanamaLtlCharge(string name)
     {
         var n = NormalizePort(name);
@@ -186,9 +190,10 @@ public static class CostWizardTierProjection
                 out var amountCost, out var amountSale,
                 storageDays is > 0 ? storageDays : null))
                 continue;
-            // A zero-value variable is an editable offer; a matching zero-value tier
-            // is valid (e.g., Panama LTL gastos up to 500 kg). Do not collapse
-            // an absent WeightKg band to zero or import unpriced Fixed charges.
+            // Zero-valued Variable templates (Recolecta/Entrega) are billable editable
+            // choices, and a matched zero-valued tier (Gastos Panamá 1-500 kg)
+            // is a VALID band, not an absent price. Only hide unconfigured
+            // 0/0 Fixed/Optional templates with no pricing rules.
             if (amountCost == 0m && amountSale == 0m
                 && string.IsNullOrWhiteSpace(cost.PricingRulesJson)
                 && !string.Equals(cost.CostType, "Variable", StringComparison.OrdinalIgnoreCase))

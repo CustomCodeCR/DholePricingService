@@ -15,10 +15,10 @@
       "version": "1.9.12"
     }
   ],
-  "summary": "Permitir decisiones del vendedor y solicitudes de modificación sobre tarifas vencidas sin renovar su vigencia.",
+  "summary": "Permitir decisiones y solicitudes de modificación sobre tarifas vencidas por vendedor propietario, preservando vigencia original, autorizaciones, auditoría y revisiones publicadas.",
   "compatibility": {
-    "rest": "contratos existentes conservados",
-    "realtime": "sin cambios"
+    "rest": "sin cambios en contratos",
+    "realtime": "sin cambios en contratos SignalR existentes"
   },
   "validation": {
     "build": "pending",
@@ -26,5 +26,5 @@
     "staging": "pending",
     "masterPromotion": "pending"
   },
-  "rollback": "Revertir ambos commits coordinadamente."
+  "rollback": "Revertir el release coordinadamente en los dos componentes."
 }

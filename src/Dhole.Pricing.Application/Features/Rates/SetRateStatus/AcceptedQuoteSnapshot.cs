@@ -1,0 +1,143 @@
+using Dhole.Pricing.Domain.Rates;
+using Dhole.Pricing.Domain.Rates.Entities;
+
+namespace Dhole.Pricing.Application.Features.Rates.SetRateStatus;
+
+/// <summary>Same persisted commercial data for live acceptance and historical recovery.</summary>
+public static class AcceptedQuoteSnapshot
+{
+    public static bool TryReadHistoricalIdtras(string? source, out string[] identifiers)
+    {
+        identifiers = [];
+        if (string.IsNullOrWhiteSpace(source)) return false;
+        var values = source.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (values.Length == 0) return false;
+        var result = new List<string>();
+        var numbers = new Dictionary<long, string>();
+        foreach (var value in values)
+        {
+            var match = System.Text.RegularExpressions.Regex.Match(value, @"^IDTRA(?:999\.)?([0-9]+)$",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            if (value.Length > 32 || !match.Success ||
+                !long.TryParse(match.Groups[1].Value, out var number) || number is < 1 or > 999999999999L)
+                return false;
+            if (numbers.TryGetValue(number, out var previous))
+            {
+                if (previous != value) return false;
+                continue;
+            }
+            numbers.Add(number, value);
+            result.Add(value);
+        }
+        identifiers = result.ToArray();
+        return true;
+    }
+
+    public static object Build(RateHeader rate, Guid quoteId, Guid? acceptedActor, Guid? historicalActor = null, string? historicalIdtra = null, IReadOnlyList<string>? historicalIdtras = null, Guid? manualCaseId = null, Guid? quoteLinkRequestId = null)
+    {
+        var commercial = RateCommercialQuoteSnapshot.Create(rate);
+        var consolidation = rate.ShipmentMode.ToString().Equals("Lcl", StringComparison.OrdinalIgnoreCase)
+            ? OwnConsolidationReference.Read(rate.RateDetails.Select(detail => detail.Notes)) : ((Guid? Id, int? Number))(null, null);
+        return new
+                {
+                    schemaVersion = 1,
+                    rateId = rate.Id,
+                    quoteId = quoteId,
+                    acceptedOptionId = rate.Id,
+                    acceptedByUserId = acceptedActor,
+                    historicalSourceActorId = historicalActor,
+                    historicalIdtra = historicalIdtra,
+                    historicalIdtras = historicalIdtras,
+                    manualCaseId,
+                    quoteLinkRequestId,
+                    quoteNumber = rate.QuoNumber,
+                    commercialRevision = rate.RevisionNumber,
+                    acceptedAtUtc = rate.AcceptedAtUtc,
+                    crmAccountId = rate.ClientAccountId,
+                    crmLeadId = rate.ClientLeadId,
+                    clientName = rate.ClientName,
+                    commercialExecutiveName = rate.ExecutiveName,
+                    shipmentMode = rate.ShipmentMode.ToString(),
+                    operationType = rate.OperationType.ToString(),
+                    incoterm = rate.IncotermCode,
+                    incotermName = rate.IncotermName,
+                    consolidationId = consolidation.Id,
+                    consolidationNumber = consolidation.Number,
+                    pickupAddress = rate.PickupAddress,
+                    warehouseId = rate.WarehouseId,
+                    pickupLocationsJson = rate.PickupLocationsJson,
+                    inlandServiceLocationsJson = rate.InlandServiceLocationsJson,
+                    includes = rate.Includes,
+                    excludes = rate.Excludes,
+                    subjectTo = rate.SubjectTo,
+                    carrierRoute = rate.CarrierRoute,
+                    carrierComments = rate.CarrierComments,
+                    otherReferences = rate.OtherReferences,
+                    transitTime = rate.TransitTime,
+                    validFrom = rate.ValidFrom,
+                    validTo = rate.ValidTo,
+                    freeDays = rate.FreeDays,
+                    route = new {
+                        polId = rate.PolId, polName = rate.PolName, polCode = rate.PolCode,
+                        poeId = rate.PoeId, poeName = rate.PoeName, poeCode = rate.PoeCode,
+                        podId = rate.PodId, podName = rate.PodName, podCode = rate.PodCode
+                    },
+                    cargo = new {
+                        weightKg = rate.TotalWeightKg,
+                        volumeCbm = rate.TotalVolumeCbm,
+                        packages = rate.TotalPackages,
+                        pallets = rate.TotalPallets,
+                        chargeableQuantity = rate.ChargeableQuantity,
+                        cargoValue = rate.CargoValue,
+                        cargoLinesJson = rate.CargoLinesJson,
+                        overweight = rate.RateContainers.Any(item => RateContainerOverweightPolicy.CountOverweight(rate.PoeName, item.UnitWeightsKg) > 0) ? (bool?)true : null
+                    },
+                    providers = new {
+                        carrierId = rate.CarrierId, carrierName = rate.CarrierName,
+                        agentId = rate.AgentId, agentName = rate.AgentName,
+                        carrierCode = rate.CarrierCode, agentCode = rate.AgentCode,
+                        lclGroupAgentId = rate.LclGroupAgentId, lclGroupAgentName = rate.LclGroupAgentName,
+                        lclGroupAgentCode = rate.LclGroupAgentCode
+                    },
+                    services = rate.RateServices.Select(service => new {
+                        serviceId = service.ServiceId,
+                        serviceCode = service.ServiceCode,
+                        serviceName = service.ServiceName
+                    }).ToArray(),
+                    equipment = rate.RateContainers.Select(item => new {
+                        equipmentId = item.ContainerTypeId,
+                        equipmentCode = item.ContainerTypeCode,
+                        equipmentName = item.ContainerTypeName,
+                        quantity = item.Quantity,
+                        unitWeightsKg = item.UnitWeightsKg
+                    }).ToArray(),
+                    costLines = rate.RateDetails.Select(item => {
+                        var line = commercial.For(item);
+                        return new {
+                        rateDetailId = item.Id,
+                        sourceCostId = item.CostId,
+                        description = item.Name,
+                        costType = item.CostType.ToString(),
+                        costDetailType = item.CostDetailType.ToString(),
+                        chargeBasis = item.ChargeBasis.ToString(),
+                        quantity = item.Quantity,
+                        currencyCode = item.CurrencyCode,
+                        currencyName = item.CurrencyName,
+                        unitCost = item.CostAmount,
+                        unitSale = item.SaleAmount,
+                        applyDestinationTax = item.ApplyDestinationTax,
+                        destinationTaxRate = item.DestinationTaxRate,
+                        notes = item.Notes,
+                        commercialQuantity = line.Quantity,
+                        commercialUnitCost = line.UnitCost,
+                        commercialUnitSale = line.UnitSale,
+                        commercialCostSubtotal = line.CostSubtotal,
+                        commercialSaleSubtotal = line.SaleSubtotal,
+                        commercialTaxAmount = line.TaxAmount,
+                        commercialSaleTotal = line.SaleTotal
+                        };
+                    }).ToArray(),
+                    documentStorageIds = rate.FinalBackupStorageIds
+                };
+    }
+}

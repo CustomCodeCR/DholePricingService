@@ -60,6 +60,42 @@ public sealed class RateCommercialQuoteSnapshotTests
     }
 
     [TestMethod]
+    public void HblFreightUsesPersistedQuoteSaleAndBusinessIsoOnly()
+    {
+        var rate = CreateRate();
+        rate.ConfigureShipment(ShipmentMode.Fcl, 2, 1, 33234m, 119.408m, 500m, null, null);
+        rate.AddRateDetail(rate.Id, null, "Flete internacional", CostDetailType.Freight,
+            CostType.Variable, ChargeBasis.PerContainer, rate.CurrencyId, "USD", "CUR-2026-000001", 600m, 850m, null, 2m, null);
+        rate.AddRateDetail(rate.Id, null, "Documentación", CostDetailType.Documentation,
+            CostType.Fixed, ChargeBasis.PerDocument, rate.CurrencyId, "USD", "CUR-2026-000001", 30m, 80m, null, 1m, null);
+        var amount = RateCommercialQuoteSnapshot.InternationalDocumentFreight(rate,
+            line => RateCommercialQuoteSnapshot.DocumentFreightCurrency(line.CurrencyCode, line.CurrencyName));
+        Assert.AreEqual(("USD", 1700m), amount!.Value);
+        Assert.IsNull(RateCommercialQuoteSnapshot.DocumentFreightCurrency("EUR", "USD"));
+        Assert.IsNull(RateCommercialQuoteSnapshot.DocumentFreightCurrency("CUR-2026-000001", null));
+    }
+
+    [TestMethod]
+    public void AcceptedOperationsSnapshotKeepsOriginalAndCanonicalCommercialAmounts()
+    {
+        var rate = CreateRate();
+        rate.ConfigureShipment(ShipmentMode.Lcl, 1, 1, 20m, 0.118m, 500m, null, null);
+        var detail = rate.AddRateDetail(rate.Id, null, "CFS",
+            CostDetailType.OriginCharge, CostType.Fixed, ChargeBasis.PerCbm,
+            rate.CurrencyId, "USD", "USD", 8m, 8m,
+            "LCL PROPIO · Consolidado: #56", 0.118m, null);
+        var canonical = RateCommercialQuoteSnapshot.Create(rate).For(detail);
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(
+            Dhole.Pricing.Application.Features.Rates.SetRateStatus.AcceptedQuoteSnapshot.Build(rate, rate.Id, Guid.NewGuid())));
+        var row = json.RootElement.GetProperty("costLines")[0];
+        Assert.AreEqual(0.118m, row.GetProperty("quantity").GetDecimal());
+        Assert.AreEqual(canonical.Quantity, row.GetProperty("commercialQuantity").GetDecimal());
+        Assert.AreEqual(canonical.CostSubtotal, row.GetProperty("commercialCostSubtotal").GetDecimal());
+        Assert.AreEqual(canonical.SaleSubtotal, row.GetProperty("commercialSaleSubtotal").GetDecimal());
+        Assert.AreEqual(detail.Quantity, 0.118m);
+    }
+
+    [TestMethod]
     public void ZeroSale_CannotAppearInPdf_ButRemainsInPersistedExcelProjection()
     {
         var rate = CreateRate();
@@ -353,4 +389,29 @@ public sealed class RateCommercialQuoteSnapshotTests
         containerQuantity: 1, clientName: "Prueba de todas las bases", idtraNumber: null, quoNumber: null,
         includes: null, subjectTo: null, excludes: null, transitTime: null,
         rateType: RateType.Spot, createdBy: null);
+    [TestMethod]
+    public void HblSeparatesMaritimeOriginAndOnlyBaseInternationalLandFreight()
+    {
+        var rate = CreateRate();
+        rate.ConfigureShipment(ShipmentMode.Fcl, 2, 1, 33234m, 119.408m, 500m, null, null);
+        void Add(string name, CostDetailType type, decimal sale, decimal qty) =>
+            rate.AddRateDetail(rate.Id, null, name, type, CostType.Variable, qty > 1m ? ChargeBasis.PerContainer : ChargeBasis.PerShipment,
+                rate.CurrencyId, "USD", "USD", 0m, sale, null, qty, null);
+        Add("Flete internacional marítimo", CostDetailType.Freight, 850m, 2m);
+        Add("Cargos en origen", CostDetailType.OriginCharge, 100m, 2m);
+        Add("Trámite de exportación", CostDetailType.CustomsCharge, 80m, 1m);
+        Add("Recolección terrestre", CostDetailType.InlandTransport, 40m, 1m);
+        Add("Flete Internacional Terrestre PTY - CRC", CostDetailType.InlandTransport, 300m, 2m);
+        Add("Bunker Flete Internacional Terrestre", CostDetailType.Freight, 99m, 1m);
+        Add("Manejos en destino", CostDetailType.DestinationCharge, 50m, 1m);
+        Assert.AreEqual(("USD", 1700m), RateCommercialQuoteSnapshot.InternationalDocumentFreight(rate, _ => "USD")!.Value);
+        Assert.AreEqual(("USD", 320m), RateCommercialQuoteSnapshot.SumDocumentCharges(rate,
+            rate.RateDetails.Where(x => RateCommercialQuoteSnapshot.IsDocumentOriginCharge(x, RateOperationType.Import)), _ => "USD")!.Value);
+        Assert.AreEqual(("USD", 600m), RateCommercialQuoteSnapshot.SumDocumentCharges(rate,
+            rate.RateDetails.Where(RateCommercialQuoteSnapshot.IsDocumentLandFreight), _ => "USD")!.Value);
+        Assert.IsTrue(RateCommercialQuoteSnapshot.IsDocumentCountryCode("PAPTY", "PA"));
+        Assert.IsFalse(RateCommercialQuoteSnapshot.IsDocumentCountryCode("PAPANAMA", "PA"));
+        Assert.IsTrue(RateCommercialQuoteSnapshot.IsDocumentCountryCode("CRSJO", "CR"));
+    }
+
 }

@@ -41,24 +41,24 @@ public static class LogisticsNewsEndpoints
 
         group
             .MapGet("/", ListAsync)
-            .RequireScope(PricingConstants.Scopes.WorkspaceAccess);
+            .RequireScope("dhole.pricing.logistics-news.view");
 
         group
             .MapGet("/{newsId:guid}/impacts", GetImpactsAsync)
-            .RequireScope(PricingConstants.Scopes.WorkspaceAccess);
+            .RequireScope("dhole.pricing.logistics-news.view-impacts");
 
         group
             .MapPost("/", CreateAsync)
             .RequireIdempotency()
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.logistics-news.create");
 
         group
             .MapPost("/{newsId:guid}/reprocess", ReprocessAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.logistics-news.reprocess");
 
         group
             .MapPut("/{newsId:guid}/active", SetActiveAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.logistics-news.set-active");
 
         return app;
     }

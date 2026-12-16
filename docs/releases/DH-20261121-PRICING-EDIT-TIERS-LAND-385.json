@@ -3,7 +3,7 @@
   "type": "PATCH",
   "date": "2026-11-21",
   "ecosystemVersion": "1.108.18",
-  "branch": "fix/DH-20261121-PRICING-EDIT-TIERS-LAND-385",
+  "branch": "fix/DH-20261121-PRICING-EDIT-TIERS-LAND-385-develop",
   "changes": [
     "Do not silently reinsert removed quote charges",
     "Resolve contextual cost tiers from cargo dimensions",

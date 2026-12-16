@@ -25,6 +25,15 @@ namespace Dhole.Pricing.Infrastructure.DependencyInjection;
 
 public static class InfrastructureServiceCollectionExtensions
 {
+    // Recovery is an Operations command, not a Pricing event. Both hosts must
+    // use the same destination before Redis publisher options are bound.
+    public static void EnsureOperationsReviewRecoveryRoute(IConfiguration configuration)
+    {
+        const string key = "Redis:Streams:Destinations:pricing.operations-review.recovery-requested.v1";
+        if (string.IsNullOrWhiteSpace(configuration[key]))
+            configuration[key] = "dhole.operations.events";
+    }
+
     public static IServiceCollection AddInfrastructure(
         this IServiceCollection services,
         IConfiguration configuration
@@ -41,6 +50,7 @@ public static class InfrastructureServiceCollectionExtensions
             options.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
         });
 
+        EnsureOperationsReviewRecoveryRoute(configuration);
         services.AddCustomCodeRedis(configuration);
         services.AddCustomCodeMongo(configuration);
 
@@ -63,6 +73,7 @@ public static class InfrastructureServiceCollectionExtensions
         IConfiguration configuration
     )
     {
+        EnsureOperationsReviewRecoveryRoute(configuration);
         services.AddCustomCodeRedis(configuration);
         services.AddCustomCodeMongo(configuration);
 
@@ -220,7 +231,9 @@ public static class InfrastructureServiceCollectionExtensions
         {
             BaseAddress = configuration["Reports:Client:BaseAddress"] ?? "http://localhost:5208",
             InternalServiceKeyHeader = configuration["Reports:Client:InternalServiceKeyHeader"] ?? "X-Dhole-Service-Key",
-            InternalServiceKey = configuration["Reports:Client:InternalServiceKey"] ?? string.Empty,
+            TemplateKey = configuration["Reports:Client:InternalKeys:Template"] ?? string.Empty,
+            QuoteGroupKey = configuration["Reports:Client:InternalKeys:QuoteGroup"] ?? string.Empty,
+            TabularKey = configuration["Reports:Client:InternalKeys:Tabular"] ?? string.Empty,
             TimeoutSeconds = int.TryParse(configuration["Reports:Client:TimeoutSeconds"], out var timeout)
                 ? timeout
                 : 120
@@ -229,21 +242,14 @@ public static class InfrastructureServiceCollectionExtensions
         if (!Uri.TryCreate(options.BaseAddress, UriKind.Absolute, out var baseAddress))
             throw new InvalidOperationException("Reports:Client:BaseAddress debe ser una URL absoluta válida.");
 
+        services.AddSingleton(options);
         services.AddScoped<IRateReportDataFactory, RateReportDataFactory>();
         services.AddHttpClient<IPricingReportsClient, PricingReportsHttpClient>(client =>
         {
             client.BaseAddress = baseAddress;
             client.Timeout = TimeSpan.FromSeconds(Math.Max(15, options.TimeoutSeconds));
 
-            if (!string.IsNullOrWhiteSpace(options.InternalServiceKey))
-            {
-                client.DefaultRequestHeaders.Add(
-                    string.IsNullOrWhiteSpace(options.InternalServiceKeyHeader)
-                        ? "X-Dhole-Service-Key"
-                        : options.InternalServiceKeyHeader,
-                    options.InternalServiceKey);
-            }
-        });
+        }).ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 
         return services;
     }

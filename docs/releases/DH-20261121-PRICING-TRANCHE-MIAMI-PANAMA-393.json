@@ -8,7 +8,7 @@
   "components": [
     {
       "component": "DholeWeb",
-      "previous": "1.109.3",
+      "previous": "1.110.0",
       "next": "1.110.1"
     },
     {
@@ -42,8 +42,7 @@
     "dotnetBuild": "pending",
     "staging": "pending",
     "developIntegration": "pending",
-    "masterIntegration": "pending",
-    "ciOnDevelop": "success"
+    "masterIntegration": "pending"
   },
   "productionAuthorized": false,
   "stagingVerified": false,

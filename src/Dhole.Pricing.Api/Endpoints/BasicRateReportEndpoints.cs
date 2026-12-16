@@ -26,8 +26,8 @@ public static class BasicRateReportEndpoints
             .RequireAuthorization()
             .RequireScope(PricingConstants.Scopes.RateRequestViewAll);
 
-        group.MapGet("/basic-report", GetAsync);
-        group.MapGet("/basic-report.xlsx", ExportAsync);
+        group.MapGet("/basic-report", GetAsync).RequireScope("dhole.pricing.quotation-reports.view-basic");
+        group.MapGet("/basic-report.xlsx", ExportAsync).RequireScope("dhole.pricing.quotation-reports.export-basic");
         return app;
     }
 

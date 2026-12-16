@@ -27,24 +27,24 @@ public static class CompetitorTariffEndpoints
             .WithTags("Competitor tariffs")
             .RequireAuthorization();
 
-        group.MapGet("/", BrowseAsync).RequireScope(PricingConstants.Scopes.RateView);
-        group.MapGet("/matching", GetMatchingAsync).RequireScope(PricingConstants.Scopes.RateView);
-        group.MapPost("/import", ImportAsync).RequireScope(PricingConstants.Scopes.RateCreate);
+        group.MapGet("/", BrowseAsync).RequireScope("dhole.pricing.competitor-tariffs.view");
+        group.MapGet("/matching", GetMatchingAsync).RequireScope("dhole.pricing.competitor-tariffs.view-matching");
+        group.MapPost("/import", ImportAsync).RequireScope("dhole.pricing.competitor-tariffs.import");
         group.MapPost("/{competitorTariffId:guid}/retry", RetryImportAsync)
-            .RequireScope(PricingConstants.Scopes.RateCreate);
+            .RequireScope("dhole.pricing.competitor-tariffs.retry-import");
         group.MapPut("/{competitorTariffId:guid}/routes", CompetitorTariffRouteOverride.ApplyAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.competitor-tariffs.edit-routes");
         group.MapGet("/{competitorTariffId:guid}/observations", GetObservationsAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.competitor-tariffs.view-observations");
         group.MapPut(
                 "/{competitorTariffId:guid}/observations/{observationId:guid}",
                 ReviewObservationAsync
             )
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
-        group.MapGet("/{competitorTariffId:guid}", GetByIdAsync).RequireScope(PricingConstants.Scopes.RateView);
-        group.MapPost("/", CreateAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.RateCreate);
-        group.MapPut("/{competitorTariffId:guid}", UpdateAsync).RequireScope(PricingConstants.Scopes.RateUpdate);
-        group.MapDelete("/{competitorTariffId:guid}", DeleteAsync).RequireScope(PricingConstants.Scopes.RateDelete);
+            .RequireScope("dhole.pricing.competitor-tariffs.review-observation");
+        group.MapGet("/{competitorTariffId:guid}", GetByIdAsync).RequireScope("dhole.pricing.competitor-tariffs.view-detail");
+        group.MapPost("/", CreateAsync).RequireIdempotency().RequireScope("dhole.pricing.competitor-tariffs.create");
+        group.MapPut("/{competitorTariffId:guid}", UpdateAsync).RequireScope("dhole.pricing.competitor-tariffs.edit");
+        group.MapDelete("/{competitorTariffId:guid}", DeleteAsync).RequireScope("dhole.pricing.competitor-tariffs.delete");
 
         return app;
     }

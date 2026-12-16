@@ -12,10 +12,13 @@ using Dhole.Pricing.Domain.Rates.Entities;
 using Dhole.Pricing.Persistence.Auditing;
 using Dhole.Pricing.Persistence.Messaging;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace Dhole.Pricing.Persistence.DbContexts;
 
-public sealed class ServiceDbContext(DbContextOptions<ServiceDbContext> options)
+public sealed class ServiceDbContext(
+    DbContextOptions<ServiceDbContext> options,
+    IConfiguration? realtimeConfiguration = null)
     : AppDbContextBase(options)
 {
     private const string SourceService = "DholePricingService";
@@ -57,6 +60,8 @@ public sealed class ServiceDbContext(DbContextOptions<ServiceDbContext> options)
 
     public DbSet<RateRequest> RateRequests => Set<RateRequest>();
 
+    public DbSet<PricingOperationsReviewRequest> OperationsReviewRequests => Set<PricingOperationsReviewRequest>();
+
     public DbSet<RateComparison> RateComparisons => Set<RateComparison>();
 
     public DbSet<RateComparisonDetail> RateComparisonDetails => Set<RateComparisonDetail>();
@@ -72,6 +77,7 @@ public sealed class ServiceDbContext(DbContextOptions<ServiceDbContext> options)
         // Keep linked request labels consistent in the SAME SaveChanges transaction
         // as changes to the quotation. Historical payloads are never rewritten.
         await SynchronizeLinkedRequestIdentitiesAsync(cancellationToken);
+        AddRealtimeRateInvalidations();
         AddDomainEventsToOutbox();
         return await base.SaveChangesAsync(cancellationToken);
     }
@@ -79,6 +85,7 @@ public sealed class ServiceDbContext(DbContextOptions<ServiceDbContext> options)
     public override int SaveChanges()
     {
         SynchronizeLinkedRequestIdentities();
+        AddRealtimeRateInvalidations();
         AddDomainEventsToOutbox();
         return base.SaveChanges();
     }
@@ -123,6 +130,79 @@ public sealed class ServiceDbContext(DbContextOptions<ServiceDbContext> options)
                 request.SyncCrmClientIdentity(rates[rateId].ClientName, rates[rateId].ExecutiveName);
     }
 
+    // F6.02: reuse Pricing's durable EF Outbox. A business update and the
+    // notification row share the SAME EF SaveChanges/transaction; workers
+    // publish only committed Outbox entries, never raw entity data.
+    private void AddRealtimeRateInvalidations()
+    {
+        if (!PricingRealtimeInvalidation.IsEnabled(realtimeConfiguration))
+            return;
+
+        ChangeTracker.DetectChanges();
+        var modified = ChangeTracker.Entries<RateHeader>()
+            .Where(e => e.State is EntityState.Added or EntityState.Modified ||
+                        (e.State == EntityState.Deleted))
+            .ToList();
+
+        foreach (var tracked in modified)
+        {
+            var rate = tracked.Entity;
+            if (rate.Id == Guid.Empty) continue;
+            var kind = tracked.State == EntityState.Added ? "created" :
+                tracked.State == EntityState.Deleted || rate.IsDeleted ? "deleted" : "updated";
+            var eventType = PricingRealtimeInvalidation.EventType(kind);
+            var id = Guid.NewGuid();
+            var at = DateTimeOffset.UtcNow;
+            var envelope = PricingRealtimeInvalidation.Envelope(
+                id, rate.Id, Math.Max(1, rate.RevisionNumber), kind, at,
+                (AuditExecutionContextAccessor.Current?.CorrelationId ?? id).ToString("D"));
+            OutboxMessages.Add(new OutboxMessage
+            {
+                EventId = id,
+                EventType = eventType,
+                EventName = eventType,
+                SourceService = SourceService,
+                PayloadJson = envelope,
+                CorrelationId = id.ToString("D"),
+                Status = OutboxMessageStatus.Pending,
+                RetryCount = 0,
+                CreatedAtUtc = at.UtcDateTime,
+            });
+        }
+
+        // A new rate/cost GUID is unknown to existing open collection screens.
+        // Emit one metadata-only collection signal per changed collection, in
+        // the same EF SaveChanges transaction as the originating write.
+        // Incoming Operations reviews do not mutate RateHeader. They still change
+        // Pricing's work queue/dashboard; send a metadata-only invalidation atomically.
+        if (modified.Count != 0 || ChangeTracker.Entries<PricingOperationsReviewRequest>().Any(x =>
+                x.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+            AddCollectionInvalidation("rate-list");
+        if (ChangeTracker.Entries<Cost>().Any(x =>
+                x.State is EntityState.Added or EntityState.Modified or EntityState.Deleted))
+            AddCollectionInvalidation("cost-list");
+    }
+
+    private void AddCollectionInvalidation(string kind)
+    {
+        var eventId = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow;
+        var eventType = "pricing." + kind + ".changed.v1";
+        OutboxMessages.Add(new OutboxMessage
+        {
+            EventId = eventId,
+            EventType = eventType,
+            EventName = eventType,
+            SourceService = SourceService,
+            PayloadJson = PricingRealtimeInvalidation.CollectionEnvelope(eventId, kind, now,
+                (AuditExecutionContextAccessor.Current?.CorrelationId ?? eventId).ToString("D")),
+            CorrelationId = eventId.ToString("D"),
+            Status = OutboxMessageStatus.Pending,
+            RetryCount = 0,
+            CreatedAtUtc = now.UtcDateTime,
+        });
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("pricing");
@@ -130,6 +210,28 @@ public sealed class ServiceDbContext(DbContextOptions<ServiceDbContext> options)
         base.OnModelCreating(modelBuilder);
 
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(ServiceDbContext).Assembly);
+
+        modelBuilder.Entity<PricingOperationsReviewRequest>(entity =>
+        {
+            entity.ToTable("pricing_operations_review_requests");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Idtra).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.ServiceCode).HasMaxLength(60).IsRequired();
+            entity.Property(x => x.Status).HasMaxLength(40).IsRequired();
+            entity.Property(x => x.Reason).HasColumnType("text").IsRequired();
+            entity.Property(x => x.EvidenceJson).HasColumnType("text");
+            entity.Property(x => x.DecisionReason).HasColumnType("text");
+            entity.Property(x => x.Version).IsConcurrencyToken();
+            entity.Property(x => x.WorkVersion).IsConcurrencyToken().HasDefaultValue(0L);
+            entity.Property(x => x.LockedByName).HasMaxLength(200);
+            entity.Property(x => x.WorkStatus).HasMaxLength(32);
+            entity.Ignore(x => x.IsOpen);
+            entity.Ignore(x => x.SlaHours);
+            entity.Ignore(x => x.DueAtUtc);
+            entity.HasIndex(x => x.OperationsRequestId).IsUnique();
+            entity.HasIndex(x => new { x.Status, x.RequestedAtUtc });
+            entity.HasIndex(x => x.CaseId);
+        });
 
         modelBuilder.Entity<DynamicsQuoteSyncJob>(entity =>
         {

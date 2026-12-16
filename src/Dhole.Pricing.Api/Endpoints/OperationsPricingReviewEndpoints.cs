@@ -1,0 +1,446 @@
+using System.Security.Claims;
+using Dhole.Pricing.Api.Authorization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Dhole.Pricing.Application.Features.Rates.SetRateStatus;
+using Dhole.Pricing.Application.Abstractions.Messaging;
+using Dhole.Pricing.Application.Abstractions.Services;
+using Dhole.Pricing.Domain.Shared;
+using Dhole.Pricing.Persistence.DbContexts;
+using Dhole.Pricing.Domain.Rates;
+using Dhole.Pricing.Domain.Rates.Entities;
+using Dhole.Pricing.Domain.Rates.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace Dhole.Pricing.Api.Endpoints;
+
+/// <summary>Operations service additions are reviewed only by Pricing staff.
+/// Reviewing a request never rewrites an accepted quotation or grants low-margin approval.</summary>
+public static class OperationsPricingReviewEndpoints
+{
+    public sealed record DecisionRequest(string Outcome, string Reason, long ExpectedVersion);
+    public sealed record SavedRevisionRequest(Guid RateId, int RevisionNumber);
+    public sealed record WorkLeaseRequest(Guid? Token, bool RecoverOwnLease = false);
+    public sealed record WorkStatusRequest(Guid Token, string WorkStatus);
+    private static readonly TimeSpan WorkLeaseDuration = TimeSpan.FromMinutes(2);
+
+    public static IEndpointRouteBuilder MapOperationsPricingReviewEndpoints(
+        this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup("/api/pricing/operations-reviews")
+            .RequireAuthorization();
+
+        // Narrow read-only status for operational/financial closure checks.
+        // Never infer tenant from an IDTRA or expose the review's commercial evidence.
+        api.MapGet("/cases/{caseId:guid}/status", async (
+            Guid caseId, HttpContext http, ServiceDbContext db, CancellationToken ct) =>
+        {
+            var company = ReviewStatusCompany(http.User);
+            if (company is null) return Results.Forbid();
+            if (caseId == Guid.Empty) return Results.BadRequest();
+            var statuses = await db.OperationsReviewRequests.AsNoTracking()
+                .Where(x => x.CompanyId == company.Value && x.CaseId == caseId)
+                .GroupBy(x => x.Status).Select(g => new { status = g.Key, count = g.Count() })
+                .ToArrayAsync(ct);
+            return Results.Ok(new { caseId, total = statuses.Sum(x => x.count),
+                hasOpenReview = statuses.Any(x => x.status is "PENDING_REVIEW" or "REVISION_REQUIRED"), statuses });
+        });
+
+        api.MapGet("/", async (
+            int? page, int? pageSize, string? status, bool? activeOnly, Guid? reviewId,
+            Guid? operationsRequestId, Guid? caseId, Guid? acceptedOptionId, HttpContext http, ServiceDbContext db,
+            CancellationToken ct) =>
+        {
+            if (!IsPricingReviewer(http.User)) return Results.Forbid();
+            var offset = Math.Max(0, (page ?? 1) - 1);
+            var limit = Math.Clamp(pageSize ?? 25, 1, 100);
+            var query = db.OperationsReviewRequests.AsNoTracking();
+            if (reviewId.HasValue) query = query.Where(x => x.Id == reviewId.Value);
+            // Resolve an already-open canonical review for this exact case and QUO,
+            // never choose a different request by QUO number or mutable text.
+            if (operationsRequestId.HasValue || caseId.HasValue || acceptedOptionId.HasValue)
+            {
+                if (operationsRequestId is not Guid requestId || requestId == Guid.Empty ||
+                    caseId is not Guid sourceCaseId || sourceCaseId == Guid.Empty ||
+                    acceptedOptionId is not Guid sourceRateId || sourceRateId == Guid.Empty)
+                    return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_REFERENCE_INVALID" });
+                query = query.Where(x => x.OperationsRequestId == requestId && x.CaseId == sourceCaseId &&
+                    x.AcceptedOptionId == sourceRateId && x.ServiceCode == "QUOTE_DISCREPANCY");
+            }
+            if (activeOnly == true) query = query.Where(x => x.Status == "PENDING_REVIEW" || x.Status == "REVISION_REQUIRED");
+            if (!string.IsNullOrWhiteSpace(status))
+            {
+                var normalized = status.Trim().ToUpperInvariant();
+                if (normalized is not ("PENDING_REVIEW" or "REVISION_REQUIRED" or "NO_PRICE_CHANGE_REQUIRED" or "RESOLVED_MODIFIED" or "REJECTED"))
+                    return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_STATUS_INVALID" });
+                query = query.Where(x => x.Status == normalized);
+            }
+            var total = await query.CountAsync(ct);
+            var items = await query.OrderBy(x => x.Status == "PENDING_REVIEW" ? 0 : 1)
+                .ThenByDescending(x => x.RequestedAtUtc).ThenBy(x => x.Id)
+                .Skip(offset * limit).Take(limit)
+                .Select(x => new {
+                    x.Id, x.OperationsRequestId, x.Idtra,
+                    x.CaseId, x.QuoteId, x.AcceptedOptionId, x.ServiceCode,
+                    quoNumber = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId).Select(r => r.QuoNumber).FirstOrDefault(),
+                    quotedContext = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId)
+                        .Select(r => new { r.ClientName, r.ExecutiveName, r.PolName, r.PoeName, r.PodName,
+                            r.IncotermName, r.IncotermCode, r.ContainerTypeName, r.ContainerQuantity, r.ShipmentMode }).FirstOrDefault(),
+                    x.Reason, x.EvidenceJson, x.RequestedBy, x.Status, x.RequestedAtUtc, x.DecidedAtUtc,
+                    preferredPricingStep = PricingOperationsReviewRequest.PreferredPricingStepFor(x.ServiceCode, x.EvidenceJson),
+                    x.DecisionReason, x.Version, x.PreparedRevisionNumber,
+                    rateStatus = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId).Select(r => r.Status.ToString()).FirstOrDefault(),
+                    x.LockedByUserId, x.LockedByName, x.LockExpiresAtUtc, x.WorkStatus, x.WorkVersion,
+                    priority = x.Reason.StartsWith("Recotización integral requerida:") ? "Red" : "Yellow",
+                    dueAtUtc = x.RequestedAtUtc.AddHours(x.Reason.StartsWith("Recotización integral requerida:") ? 24 : 48)
+                })
+                .ToArrayAsync(ct);
+            return Results.Ok(new {
+                page = offset + 1, pageSize = limit, total, items
+            });
+        });
+
+        api.MapPost("/{reviewId:guid}/claim", async (Guid reviewId, WorkLeaseRequest input,
+            HttpContext http, ServiceDbContext db, IIntegrationEventOutboxWriter integrationEvents, CancellationToken ct) =>
+        {
+            if (!CanUpdateRate(http.User)) return Results.Forbid();
+            var actor = UserId(http.User);
+            if (actor == Guid.Empty) return Results.Forbid();
+            var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
+            if (review is null) return Results.NotFound();
+            var now = DateTimeOffset.UtcNow;
+            if (!review.IsOpen)
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED",
+                    message = "La solicitud ya no está abierta para modificación." });
+            // Only explicit recovery by the authenticated owner may rotate a lost token.
+            if (!review.CanClaim(actor, input.Token, now, input.RecoverOwnLease))
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_CLAIMED",
+                    ownerName = review.LockedByName, expiresAtUtc = review.LockExpiresAtUtc,
+                    message = review.LockedByUserId == actor
+                        ? "Tiene una reserva de esta solicitud en otra pestaña. Pulse Recuperar reserva para continuar aquí."
+                        : $"La solicitud está siendo atendida por {review.LockedByName ?? "otro usuario"}. Espere a que se libere la reserva." });
+            var name = (http.User.FindFirst(ClaimTypes.Name)?.Value ?? http.User.FindFirst("name")?.Value ??
+                http.User.FindFirst("preferred_username")?.Value ?? http.User.Identity?.Name ?? "Usuario de Pricing").Trim();
+            review.LockedByUserId = actor;
+            review.LockedByName = name[..Math.Min(name.Length, 200)];
+            review.LockToken = Guid.NewGuid();
+            review.LockExpiresAtUtc = now.Add(WorkLeaseDuration);
+            review.WorkStatus ??= "Working";
+            review.WorkVersion++;
+            var recoveryPending = review.CanRecoverLegacyExw || review.CanRecoverMissingEvidence;
+            if (recoveryPending)
+                await integrationEvents.WriteAsync("pricing.operations-review.recovery-requested.v1",
+                    "pricing.operations-review.recovery-requested.v1",
+                    new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId, review.CompanyId,
+                        review.ServiceId, review.ServiceCode, review.QuoteId, review.AcceptedOptionId,
+                        review.RequestedBy, review.RequestedAtUtc, expectedVersion = review.Version, requestedByPricing = actor },
+                    correlationId: $"pricing-review-recovery:{review.OperationsRequestId:D}:{review.Version}:{review.WorkVersion}",
+                    cancellationToken: ct);
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE", message = "La solicitud cambió durante la operación. Actualice y reintente." }); }
+            return Results.Ok(new { token = review.LockToken, ownerName = review.LockedByName,
+                expiresAtUtc = review.LockExpiresAtUtc, review.WorkStatus, review.Version, review.WorkVersion, recoveryPending });
+        }).RequireScope("dhole.pricing.operations-reviews.claim");
+
+        api.MapPost("/{reviewId:guid}/heartbeat", async (Guid reviewId, WorkLeaseRequest input,
+            HttpContext http, ServiceDbContext db, CancellationToken ct) =>
+        {
+            if (!CanUpdateRate(http.User) || UserId(http.User) == Guid.Empty || !input.Token.HasValue) return Results.Forbid();
+            var actor = UserId(http.User);
+            var now = DateTimeOffset.UtcNow;
+            var expiry = now.Add(WorkLeaseDuration);
+            // Renew only a currently owned active lease; never silently claim it again.
+            var count = await db.OperationsReviewRequests.Where(x => x.Id == reviewId &&
+                (x.Status == "PENDING_REVIEW" || x.Status == "REVISION_REQUIRED") &&
+                x.LockedByUserId == actor && x.LockToken == input.Token && x.LockExpiresAtUtc > now)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(x => x.LockExpiresAtUtc, expiry), ct);
+            return count == 1 ? Results.Ok(new { expiresAtUtc = expiry }) :
+                Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
+        }).RequireScope("dhole.pricing.operations-reviews.heartbeat");
+
+        api.MapPost("/{reviewId:guid}/release", async (Guid reviewId, WorkLeaseRequest input,
+            HttpContext http, ServiceDbContext db, CancellationToken ct) =>
+        {
+            if (!CanUpdateRate(http.User) || UserId(http.User) == Guid.Empty || !input.Token.HasValue) return Results.Forbid();
+            var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
+            if (review is null) return Results.NotFound();
+            if (review.LockedByUserId != UserId(http.User) || review.LockToken != input.Token) return Results.NoContent();
+            review.ClearLease();
+            review.WorkVersion++;
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
+            return Results.NoContent();
+        }).RequireScope("dhole.pricing.operations-reviews.release");
+
+        api.MapPatch("/{reviewId:guid}/work-status", async (Guid reviewId, WorkStatusRequest input,
+            HttpContext http, ServiceDbContext db, CancellationToken ct) =>
+        {
+            if (!CanUpdateRate(http.User)) return Results.Forbid();
+            if (input.WorkStatus is not ("Working" or "RequestedFromProvider")) return Results.BadRequest();
+            var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
+            if (review is null) return Results.NotFound();
+            if (!review.OwnsLease(UserId(http.User), input.Token, DateTimeOffset.UtcNow))
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
+            review.WorkStatus = input.WorkStatus;
+            review.WorkVersion++;
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
+            return Results.Ok(new { review.WorkStatus, review.Version, review.WorkVersion });
+        }).RequireScope("dhole.pricing.operations-reviews.edit-work-status");
+
+        api.MapPost("/{reviewId:guid}/decision", async (
+            Guid reviewId, DecisionRequest input,
+            HttpContext http, ServiceDbContext db,
+            IIntegrationEventOutboxWriter integrationEvents,
+            CancellationToken ct) =>
+        {
+            if (!IsPricingReviewer(http.User)) return Results.Forbid();
+            var userId = UserId(http.User);
+            if (userId == Guid.Empty) return Results.Forbid();
+            var decision = input.Outcome?.Trim().ToUpperInvariant() ?? "";
+            if (decision is not ("NO_PRICE_CHANGE_REQUIRED" or "REVISION_REQUIRED" or "REJECTED") ||
+                string.IsNullOrWhiteSpace(input.Reason) ||
+                input.Reason.Trim().Length is < 10 or > 2000 ||
+                input.ExpectedVersion < 1)
+                return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID" });
+
+            // The review, business Outbox and realtime invalidation are tracked by the
+            // same DbContext and persisted in one atomic SaveChanges. Do not start a
+            // user transaction outside Npgsql's retry execution strategy.
+            var review = await db.OperationsReviewRequests
+                .SingleOrDefaultAsync(x => x.Id == reviewId, ct);
+            if (review is null) return Results.NotFound();
+            if (review.Version != input.ExpectedVersion)
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_VERSION_CONFLICT",
+                    currentVersion = review.Version });
+            if (review.Status is "NO_PRICE_CHANGE_REQUIRED" or "RESOLVED_MODIFIED" or "REJECTED")
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED" });
+            if (review.CanRecoverLegacyExw && decision != "REJECTED")
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_EXW_RECOVERY_REQUIRED" });
+            if (review.ServiceCode == "QUOTE_DISCREPANCY" && decision == "NO_PRICE_CHANGE_REQUIRED")
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
+            review.Status = decision;
+            if (!review.IsOpen) { review.ClearLease(); review.WorkStatus = null; review.WorkVersion++; }
+            review.DecisionReason = input.Reason.Trim();
+            review.DecidedAtUtc = DateTimeOffset.UtcNow;
+            review.DecidedBy = userId;
+            review.Version++;
+
+            await integrationEvents.WriteAsync(
+                "pricing.operations-review.resolved.v1",
+                "pricing.operations-review.resolved.v1",
+                new {
+                    pricingReviewId = review.Id,
+                    review.OperationsRequestId, review.CaseId, review.CompanyId,
+                    review.ServiceId, review.QuoteId, review.AcceptedOptionId,
+                    review.Status, review.DecidedBy, review.DecidedAtUtc,
+                    review.DecisionReason, review.Version, amendmentVersion = review.EvidenceAmendmentVersion()
+                },
+                correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
+                cancellationToken: ct);
+            try
+            {
+                await db.SaveChangesAsync(ct);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" });
+            }
+            return Results.Ok(new {
+                review.Id, review.OperationsRequestId,
+                review.Status, review.Version, review.DecidedAtUtc
+            });
+        });
+        // Separate from commercial acceptance: send the persisted cost projection
+        // to Operations and keep the request open until its own comparison confirms it.
+        api.MapPost("/{reviewId:guid}/revision-saved", PublishSavedRevisionAsync).RequireScope("dhole.pricing.operations-reviews.publish-saved-revision");
+        return app;
+    }
+
+    internal static async Task<IResult> PublishSavedRevisionAsync(
+        Guid reviewId, SavedRevisionRequest input, HttpContext http, ServiceDbContext db,
+        IIntegrationEventOutboxWriter integrationEvents, IPricingConfigCatalogClient catalog, CancellationToken ct)
+    {
+        if (!IsPricingReviewer(http.User) || !CanUpdateRate(http.User)) return Results.Forbid();
+        var actor = UserId(http.User);
+        if (actor == Guid.Empty || input.RateId == Guid.Empty || input.RevisionNumber < 2)
+            return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVISION_INVALID" });
+        // The review, business Outbox and realtime invalidation are tracked by the
+        // same DbContext and persisted in one atomic SaveChanges. Do not start a
+        // user transaction outside Npgsql's retry execution strategy.
+        var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
+        if (review is null) return Results.NotFound();
+        if (review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
+            review.QuoteId is null || review.Status is "REJECTED" or "NO_PRICE_CHANGE_REQUIRED")
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
+        if (review.Status == "RESOLVED_MODIFIED")
+            return Results.Ok(new { review.Id, review.CaseId, review.Status, duplicate = true });
+        if (review.LockExpiresAtUtc > DateTimeOffset.UtcNow &&
+            (review.LockedByUserId != actor ||
+             !Guid.TryParse(http.Request.Headers["X-Rate-Request-Lease"].ToString(), out var token) ||
+             review.LockToken != token))
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
+        return await EnqueueSavedRevisionAsync(review, input, actor, db, integrationEvents, catalog, ct);
+    }
+
+    internal static async Task<IResult> EnqueueSavedRevisionAsync(
+        PricingOperationsReviewRequest review, SavedRevisionRequest input, Guid actor, ServiceDbContext db,
+        IIntegrationEventOutboxWriter integrationEvents, IPricingConfigCatalogClient catalog, CancellationToken ct,
+        bool legacyRecovery = false)
+    {
+        if (!review.IsOpen || review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
+            review.QuoteId is null || actor == Guid.Empty)
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
+        var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateDetails)
+            .Include(x => x.RateContainers).Include(x => x.RateServices).AsSplitQuery()
+            .SingleOrDefaultAsync(x => x.Id == input.RateId && !x.IsDeleted, ct);
+        var previous = await db.Set<RateRevision>().AsNoTracking().SingleOrDefaultAsync(x =>
+            x.RateHeaderId == input.RateId && x.RevisionNumber == input.RevisionNumber - 1, ct);
+        if (rate is null || rate.RevisionNumber != input.RevisionNumber ||
+            previous is null || (previous.CreatedBy != actor && previous.CreatedBy != review.DecidedBy) ||
+            previous.CreatedAtUtc < (review.EvidenceAmendedAtUtc() ?? review.RequestedAtUtc).UtcDateTime)
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_SAVED_REVISION_NOT_VERIFIED" });
+
+        // Save prepares the exact draft, but cannot approve it or reconcile Operations.
+        if (rate.PendingReapproval && string.Equals(rate.ReapprovalReason, "Solicitado por operativo", StringComparison.Ordinal))
+        {
+            return await PrepareRevisionAsync(review, input.RevisionNumber, previous.CreatedBy, rate.Status, db, ct);
+        }
+
+        // Acceptance clears ReapprovalReason. The persisted preparation, not a stale
+        // original AcceptedAtUtc or an HTTP save response, binds the approved revision.
+        if (review.PreparedRevisionNumber != input.RevisionNumber || rate.Status != RateStatus.AcceptedByClient ||
+            rate.PendingReapproval || rate.RequiredApproval || !rate.AcceptedAtUtc.HasValue)
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
+        var marker = PricingOperationsReviewRequest.ApprovedMarker(input.RevisionNumber);
+        if (review.DecisionReason == marker)
+        {
+            var correlation = $"pricing-review:{review.OperationsRequestId:D}:{review.Version}";
+            if (await db.OutboxMessages.AsNoTracking().AnyAsync(x =>
+                x.EventName == "pricing.operations-review.revision-saved.v1" && x.CorrelationId == correlation, ct))
+                return Results.Ok(new { review.Id, review.CaseId, review.Status, review.PreparedRevisionNumber,
+                    awaitingApproval = false, duplicate = true });
+        }
+        else
+        {
+            review.Status = "REVISION_REQUIRED";
+            review.DecisionReason = marker;
+            review.DecidedAtUtc = DateTimeOffset.UtcNow;
+            review.DecidedBy = previous.CreatedBy;
+            review.Version++;
+        }
+        // Catalog ID is authoritative; do not infer currency from the amount or name.
+        // Send the verified alias with each line, not a global USD fallback.
+        var currencies = await catalog.GetActiveByGroupAsync(PricingConstants.CatalogSlugs.Currencies, ct);
+        var commercial = RateCommercialQuoteSnapshot.Create(rate);
+        var costs = rate.RateDetails.Select(line => {
+            var projection = commercial.For(line);
+            var item = currencies.SingleOrDefault(x => x.Id == line.CurrencyId);
+            var iso = item?.Value?.Trim().ToUpperInvariant();
+            if (iso is not { Length: 3 } || !iso.All(c => c is >= 'A' and <= 'Z') ||
+                !(string.Equals(line.CurrencyCode, iso, StringComparison.OrdinalIgnoreCase) ||
+                  string.Equals(line.CurrencyCode, item?.Code, StringComparison.OrdinalIgnoreCase)))
+                iso = null;
+            return new { lineId = line.Id, currencyCode = line.CurrencyCode,
+                currencyIso = iso, currencyCatalogCode = iso is null ? null : item?.Code,
+                chargeBasis = line.ChargeBasis.ToString(), costDetailType = line.CostDetailType.ToString(),
+                quantity = projection.Quantity, unitCost = projection.UnitCost,
+                costAmount = projection.CostSubtotal };
+        }).ToArray();
+        // Send the persisted operational snapshot as well as exact cost totals.
+        // The Operations reference must never contain sales data from a newer QUO.
+        var snapshot = JsonSerializer.SerializeToNode(AcceptedQuoteSnapshot.Build(rate, review.QuoteId!.Value, null))!.AsObject();
+        if (snapshot["costLines"] is JsonArray lines)
+            foreach (var line in lines.OfType<JsonObject>())
+                foreach (var key in new[] { "unitSale", "commercialUnitSale", "commercialSaleSubtotal",
+                    "commercialTaxAmount", "commercialSaleTotal", "destinationTaxRate", "applyDestinationTax" })
+                    line.Remove(key);
+        var savedSnapshotJson = snapshot.ToJsonString();
+        await integrationEvents.WriteAsync("pricing.operations-review.revision-saved.v1",
+            "pricing.operations-review.revision-saved.v1",
+            new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId,
+                review.CompanyId, review.ServiceId, review.QuoteId, review.AcceptedOptionId,
+                status = review.Status, review.DecidedBy, review.DecidedAtUtc, review.DecisionReason,
+                review.Version, amendmentVersion = review.EvidenceAmendmentVersion(), commerciallyAccepted = true, savedRevision = rate.RevisionNumber, costs, savedSnapshotJson },
+            correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
+            cancellationToken: ct);
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
+        return Results.Ok(new { review.Id, review.CaseId, review.Status, review.PreparedRevisionNumber, awaitingApproval = false, duplicate = false });
+    }
+
+    // Shared guard for Pricing delivery and both Pricing/Sales client decisions.
+    // Never let the seller's legacy direct Open decision approve an unsent Operations draft.
+    internal static async Task<bool> CanAdvanceOperationsRevisionAsync(Guid rateId, RateStatus target,
+        ServiceDbContext db, CancellationToken ct)
+    {
+        if (target is not (RateStatus.Sent or RateStatus.AcceptedByClient)) return true;
+        var rate = await db.RateHeaders.AsNoTracking().Where(x => x.Id == rateId && !x.IsDeleted)
+            .Select(x => new { x.Status, x.PendingReapproval, x.ReapprovalReason, x.RevisionNumber }).SingleOrDefaultAsync(ct);
+        if (rate is null || !rate.PendingReapproval) return true;
+        var active = db.OperationsReviewRequests.AsNoTracking().Where(x => x.AcceptedOptionId == rateId &&
+            x.ServiceCode == "QUOTE_DISCREPANCY" && (x.Status == "REVISION_REQUIRED" || x.Status == "PENDING_REVIEW"));
+        if (rate.ReapprovalReason != "Solicitado por operativo" && !await active.AnyAsync(x => x.PreparedRevisionNumber.HasValue, ct)) return true;
+        if (target == RateStatus.AcceptedByClient && rate.Status is not (RateStatus.Sent or RateStatus.RequestedByClient or RateStatus.Expired)) return false;
+        return await db.OperationsReviewRequests.AsNoTracking().AnyAsync(x => x.AcceptedOptionId == rateId &&
+            x.ServiceCode == "QUOTE_DISCREPANCY" && x.Status == "REVISION_REQUIRED" && x.PreparedRevisionNumber == rate.RevisionNumber, ct);
+    }
+
+    private static bool CanUpdateRate(ClaimsPrincipal principal) =>
+        principal.Claims.Where(x => x.Type is "scope" or "scp" or "scopes")
+            .SelectMany(x => x.Value.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            .Any(scope => scope.Equals("pricing.rate.update", StringComparison.OrdinalIgnoreCase));
+
+    private static async Task<IResult> PrepareRevisionAsync(PricingOperationsReviewRequest review, int revisionNumber,
+        Guid? createdBy, RateStatus rateStatus, ServiceDbContext db, CancellationToken ct)
+    {
+        var prepared = PricingOperationsReviewRequest.PreparedMarker(revisionNumber);
+        if (review.PreparedRevisionNumber != revisionNumber || review.DecisionReason != prepared)
+        {
+            review.PreparedRevisionNumber = revisionNumber;
+            review.Status = "REVISION_REQUIRED";
+            review.DecisionReason = prepared;
+            review.DecidedAtUtc = DateTimeOffset.UtcNow;
+            review.DecidedBy = createdBy;
+            review.Version++;
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
+        }
+        return Results.Ok(new { review.Id, review.CaseId, review.Status, review.PreparedRevisionNumber,
+            awaitingApproval = true, rateStatus = rateStatus.ToString() });
+    }
+
+    private static Guid UserId(ClaimsPrincipal principal)
+    {
+        var raw = principal.FindFirst(ClaimTypes.NameIdentifier)?.Value ??
+            principal.FindFirst("sub")?.Value;
+        return Guid.TryParse(raw, out var id) ? id : Guid.Empty;
+    }
+
+    public static Guid? ReviewStatusCompany(ClaimsPrincipal principal)
+    {
+        if (principal.Identity?.IsAuthenticated != true || UserId(principal) == Guid.Empty ||
+            !principal.Claims.Where(x => x.Type is "scope" or "scp" or "scopes")
+                .SelectMany(x => x.Value.Split([' ', ',', ';'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+                .Any(x => x.Equals("pricing.operations-review.status.read", StringComparison.OrdinalIgnoreCase)))
+            return null;
+
+        // Multiple conflicting tenant claims fail closed.
+        var claims = principal.Claims.Where(c => c.Type is "company_id" or "companyId" or "tenant_id")
+            .Select(c => c.Value).ToArray();
+        if (claims.Length == 0 || claims.Any(c => !Guid.TryParse(c, out var id) || id == Guid.Empty)) return null;
+        var companies = claims.Select(Guid.Parse).Distinct().ToArray();
+        return companies.Length == 1 ? companies[0] : null;
+    }
+
+    private static bool IsPricingReviewer(ClaimsPrincipal principal) =>
+        principal.Identity?.IsAuthenticated == true &&
+        (principal.IsInRole("SuperAdmin") || principal.IsInRole("SuperUsuario") ||
+         principal.Claims.Where(x => x.Type is "scope" or "scp" or "scopes")
+             .SelectMany(x => x.Value.Split([' ', ',', ';'],
+                 StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+             .Any(scope => scope.Equals("pricing.rate.update",
+                 StringComparison.OrdinalIgnoreCase) ||
+                 scope.Equals("pricing.rate.approve-low-margin",
+                     StringComparison.OrdinalIgnoreCase)));
+}

@@ -5,7 +5,7 @@
   "releaseType": "PATCH",
   "ecosystemVersion": "1.43.4",
   "createdAt": "2026-11-12",
-  "sourceBranch": "fix/outbox-correlation-overflow-quo609-20261112-master",
+  "sourceBranch": "fix/outbox-correlation-overflow-quo609-20261112-develop",
   "components": [
     {
       "component": "DholePricingService",
@@ -32,11 +32,9 @@
     "Display actual backend error in DhModal without misleading fallback"
   ],
   "validation": {
-    "ci": "passed",
-    "staging": "passed",
-    "smtp": "not-independently-verified"
+    "ci": "pending",
+    "staging": "pending",
+    "smtp": "pending"
   },
-  "productionDeploymentAuthorized": true,
-  "productionDeploymentAuthorization": "User explicitly requested integration to master for the Outbox correlation fix, 2026-11-12",
-  "stagingWorkflowRunId": 43275871187
+  "productionDeploymentAuthorized": false
 }

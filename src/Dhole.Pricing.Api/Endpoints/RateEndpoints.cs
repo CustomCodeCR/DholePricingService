@@ -1,3 +1,5 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using Dhole.Pricing.Application.Abstractions.Reports;
 using System.Globalization;
 using System.Text.Json.Nodes;
@@ -46,105 +48,121 @@ public static class RateEndpoints
     {
         var group = app.MapGroup("/api/pricing/rates").WithTags("Rates").RequireAuthorization();
 
-        group.MapGet("/", GetRatesAsync).RequireScope(PricingConstants.Scopes.RateView);
+        group.MapGet("/", GetRatesAsync).RequireScope("dhole.pricing.rates.view-list");
+
+        // A separate read-only operational contract; never authorize commercial RateDto routes.
+        var operations = app.MapGroup("/api/pricing/operations-quotes").RequireAuthorization();
+        operations.MapGet("/", SearchOperationsQuotesAsync)
+            .RequireScope("dhole.pricing.operations-quotes.search");
+        operations.MapGet("/consolidations", GetOperationsConsolidationsAsync)
+            .RequireScope("dhole.pricing.operations-quotes.view-consolidations");
+        // Only the freight sale of an authorized HBL, never the commercial DTO.
+        operations.MapGet("/document-freight/{caseId:guid}", GetOperationsDocumentFreightAsync)
+            .RequireScope("dhole.operations.documents.create")
+            .RequireScope("dhole.operations.documents.view");
+        operations.MapGet("/{rateId:guid}", GetOperationsQuoteAsync)
+            .RequireScope("dhole.pricing.operations-quotes.view-detail");
+        group.MapGet("/realtime-access", () => Results.Ok())
+            .RequireScope("dhole.pricing.rates.realtime-access");
+
         group.MapGet("/crm-account/{accountId:guid}", GetAccountQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-crm-account");
         group.MapGet("/crm-account/{accountId:guid}/dashboard", GetAccountQuoteDashboardAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-crm-account-dashboard");
         group.MapPost("/crm-account/{accountId:guid}/sync-client", SyncCrmAccountQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate)
+            .RequireScope("dhole.pricing.rates.sync-crm-account")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
         group.MapGet("/crm-lead/{leadId:guid}", GetLeadQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-crm-lead");
         group.MapGet("/crm-lead/{leadId:guid}/dashboard", GetLeadQuoteDashboardAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-crm-lead-dashboard");
         group.MapPost("/crm-legacy-lead-reconcile", ReconcileLegacyLeadQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate)
+            .RequireScope("dhole.pricing.rates.reconcile-crm-legacy-lead")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
         group.MapGet("/crm-legacy-catalog", GetLegacyCatalogAsync)
-            .RequireScope(PricingConstants.Scopes.RateView)
+            .RequireScope("dhole.pricing.rates.view-crm-legacy-catalog")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
         group.MapGet("/crm-legacy-candidates", GetLegacyCandidatesAsync)
-            .RequireScope(PricingConstants.Scopes.RateView)
+            .RequireScope("dhole.pricing.rates.view-crm-legacy-candidates")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
         group.MapPost("/crm-legacy-reconcile", ReconcileLegacyQuotesAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate)
+            .RequireScope("dhole.pricing.rates.reconcile-crm-legacy")
             .AddEndpointFilter(LegacyQuoteSuperAdminFilter);
 
         group
             .MapGet("/dashboard", GetRateDashboardAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-dashboard");
 
         group
             .MapGet("/{rateId:guid}", GetRateByIdAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-detail");
 
         group
             .MapGet("/{rateId:guid}/revisions", GetRateRevisionsAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-revisions");
 
 
         group
             .MapGet("/report-template-definition", GetRateReportTemplateDefinition)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-report-template");
 
         group
             .MapPost("/{rateId:guid}/documents", GenerateRateDocumentAsync)
-            .RequireScope(PricingConstants.Scopes.RateReportGenerate);
+            .RequireScope("dhole.pricing.rates.generate-document");
 
         group
             .MapGet("/exchange-rate/usd-crc", GetUsdCrcExchangeRateAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-usd-crc");
 
         group
             .MapGet("/exchange-rate/eur-usd", GetEurUsdExchangeRateAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rates.view-eur-usd");
 
-        group.MapPost("/", CreateRateAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.RateCreate);
-        group.MapPost("/groups", CreateRateGroupAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.RateCreate);
-        group.MapGet("/groups/{rateId:guid}", GetRateGroupAsync).RequireScope(PricingConstants.Scopes.RateView);
-        group.MapPost("/groups/{rateId:guid}/select", SelectRateGroupAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.RateUpdate);
+        group.MapPost("/", CreateRateAsync).RequireIdempotency().RequireScope("dhole.pricing.rates.create");
+        group.MapPost("/groups", CreateRateGroupAsync).RequireIdempotency().RequireScope("dhole.pricing.rates.create-group");
+        group.MapGet("/groups/{rateId:guid}", GetRateGroupAsync).RequireScope("dhole.pricing.rates.view-group");
+        group.MapPost("/groups/{rateId:guid}/select", SelectRateGroupAsync).RequireIdempotency().RequireScope("dhole.pricing.rates.select-group");
 
         group
             .MapPut("/{rateId:guid}", UpdateRateAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rates.edit");
 
         group
             .MapPost("/{rateId:guid}/duplicate", DuplicateRateAsync)
             .RequireIdempotency()
-            .RequireScope(PricingConstants.Scopes.RateCreate);
+            .RequireScope("dhole.pricing.rates.duplicate");
 
         group
             .MapPost("/{rateId:guid}/margin/approve", ApproveRateMarginAsync)
-            .RequireScope(PricingConstants.Scopes.RateApproveLowMargin);
+            .RequireScope("dhole.pricing.rates.approve-margin");
 
         group
             .MapPost("/{rateId:guid}/margin/reject", RejectRateMarginAsync)
-            .RequireScope(PricingConstants.Scopes.RateApproveLowMargin);
+            .RequireScope("dhole.pricing.rates.reject-margin");
 
         group
-            .MapPatch("/{rateId:guid}/status", SetRateStatusAsync);
+            .MapPatch("/{rateId:guid}/status", SetRateStatusAsync).RequireScope("dhole.pricing.rates.edit-status");
 
         // Reenvío explícito de la revisión ya enviada que espera reaprobación
         // del vendedor. No se manipula el estado comercial para forzar un correo.
         group
             .MapPost("/{rateId:guid}/resend", ResendRateRevisionAsync)
             .RequireIdempotency()
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rates.resend-revision");
 
         // Reintento seguro para aceptaciones ya guardadas cuyo Outbox quedó pendiente.
         group
             .MapPost("/{rateId:guid}/acceptance-email/retry", RetryAcceptedRateEmailAsync)
             .RequireIdempotency()
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rates.retry-acceptance-email");
 
         // Reenvío manual explícito (con DhModal) con correlación única por operación.
         group
             .MapPost("/{rateId:guid}/acceptance-email/resend", ResendAcceptedRateEmailAsync)
             .RequireIdempotency()
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rates.resend-acceptance-email");
 
-        group.MapDelete("/", DeleteRatesAsync).RequireScope(PricingConstants.Scopes.RateDelete);
+        group.MapDelete("/", DeleteRatesAsync).RequireScope("dhole.pricing.rates.delete");
 
         return app;
     }
@@ -220,7 +238,9 @@ public static class RateEndpoints
     // All historic QUO records, including already-linked and nameless records, are
     // discoverable through server-side pagination. Existing links are read-only.
     // Nothing is assigned by matching a name.
-    // Filter before Count/Skip/Take: totals and mass selection reflect visible results.
+    // Filter at the database-query level, before Count/Skip/Take, so server totals,
+    // pagination and mass selection never include historical TARIFARIO clients.
+    // Do not remove linked CRM quotes or mutate their persisted names.
     private static IQueryable<RateHeader> ExcludeLegacyTariffClients(IQueryable<RateHeader> query) =>
         query.Where(x => x.ClientName == null || !x.ClientName.ToUpper().Contains("TARIFARIO"));
 
@@ -944,6 +964,212 @@ public static class RateEndpoints
         return EndpointResults.FromPaged(page);
     }
 
+    private static IQueryable<RateHeader> OperationsAcceptedQuotes(ServiceDbContext db)
+    {
+        // The worker revalidates the chosen alternative under its transaction at link time.
+        var alternatives = db.Database.SqlQueryRaw<Guid>("SELECT rate_id AS \"Value\" FROM pricing.rate_quote_alternatives");
+        var selected = db.Database.SqlQueryRaw<Guid>("SELECT rate_id AS \"Value\" FROM pricing.rate_quote_alternatives WHERE status = 'Selected'");
+        return db.RateHeaders.AsNoTracking().Where(x => !x.IsDeleted &&
+            x.Status == RateStatus.AcceptedByClient && x.AcceptedAtUtc.HasValue &&
+            x.ClientAccountId.HasValue && x.QuoNumber != null && x.QuoNumber != "" &&
+            !(x.RateType == RateType.Tariff && x.ClientName != null && x.ClientName.ToLower().Contains("tarifario")) &&
+            (!alternatives.Contains(x.Id) || selected.Contains(x.Id)));
+    }
+
+    private static async Task<IResult> SearchOperationsQuotesAsync(
+        string? search, Guid? accountId, ServiceDbContext db, CancellationToken cancellationToken)
+    {
+        var term = search?.Trim().ToUpperInvariant();
+        if (term is null || term.Length < 3 || term.Length > 100)
+            return Results.BadRequest(new { code = "OPERATIONS_QUOTE_SEARCH_REQUIRED" });
+        var query = OperationsAcceptedQuotes(db)
+            .Where(x => x.QuoNumber!.ToUpper().Contains(term));
+        if (accountId.HasValue) query = query.Where(x => x.ClientAccountId == accountId.Value);
+        var rows = await query.OrderByDescending(x => x.AcceptedAtUtc).ThenBy(x => x.Id)
+            .Take(50).Select(x => new {
+                x.Id, x.RateCode, x.QuoNumber, x.ClientName, x.ClientAccountId, x.IdtraNumber,
+                x.PolName, x.PoeName, x.PodName, shipmentMode = x.ShipmentMode.ToString(),
+                status = "AcceptedByClient"
+            }).ToArrayAsync(cancellationToken);
+        return Results.Ok(new { items = rows });
+    }
+
+    private sealed record OperationsConsolidation(Guid Id, int Number, string Name, bool IsActive,
+        string? Booking, DateOnly? Etd, Guid? CarrierId, string? CarrierName, string? ContainerName,
+        string? PolName, string? PoeName);
+
+    private static async Task<OperationsConsolidation[]> ReadOperationsConsolidationsAsync(ServiceDbContext db, CancellationToken ct)
+    {
+        var connection = db.Database.GetDbConnection();
+        var wasOpen = connection.State == ConnectionState.Open;
+        if (!wasOpen) await connection.OpenAsync(ct);
+        try
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = """
+                SELECT id, consolidation_number, name, is_active, booking, etd, carrier_id, carrier_name,
+                       container_name, pol_name, panama_arrival_port_name
+                FROM pricing."OwnLclConsolidations"
+                ORDER BY consolidation_number DESC;
+                """;
+            var rows = new List<OperationsConsolidation>();
+            await using var reader = await command.ExecuteReaderAsync(ct);
+            while (await reader.ReadAsync(ct))
+                rows.Add(new(reader.GetGuid(0), reader.GetInt32(1), reader.GetString(2), reader.GetBoolean(3),
+                    reader.IsDBNull(4) ? null : reader.GetString(4),
+                    reader.IsDBNull(5) ? null : DateOnly.FromDateTime(reader.GetDateTime(5)),
+                    reader.IsDBNull(6) ? null : reader.GetGuid(6),
+                    reader.IsDBNull(7) ? null : reader.GetString(7),
+                    reader.IsDBNull(8) ? null : reader.GetString(8),
+                    reader.IsDBNull(9) ? null : reader.GetString(9),
+                    reader.IsDBNull(10) ? null : reader.GetString(10)));
+            return rows.ToArray();
+        }
+        finally { if (!wasOpen) await connection.CloseAsync(); }
+    }
+
+    private static async Task<IResult> GetOperationsConsolidationsAsync(string? modality, ServiceDbContext db, CancellationToken ct)
+    {
+        if (!string.Equals(modality, "LCL", StringComparison.OrdinalIgnoreCase))
+            return Results.Ok(Array.Empty<OperationsConsolidation>());
+        return Results.Ok(await ReadOperationsConsolidationsAsync(db, ct));
+    }
+
+    private sealed record HblFreightReference(Guid CaseId, long CaseVersion, Guid AccountId,
+        string Idtra, string Modality, Guid? QuoteId, Guid? RateId, bool Multimodal = false,
+        Guid? PoeId = null, Guid? PodId = null, bool PanamaCostaRicaRouteVerified = false);
+
+    private static async Task<IResult> GetOperationsDocumentFreightAsync(Guid caseId,
+        HttpContext http, ServiceDbContext db, IHttpClientFactory clients,
+        IPricingConfigCatalogClient catalog, CancellationToken ct)
+    {
+        // A public caller cannot choose another customer's rate ID. Operations
+        // independently checks the case, actual document owner and exact option.
+        if (!AuthenticationHeaderValue.TryParse(http.Request.Headers.Authorization.ToString(), out var bearer)
+            || !string.Equals(bearer.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase))
+            return Results.Forbid();
+        HblFreightReference? reference;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                $"api/operations/cases/{caseId:D}/documents/v2?prepareOwnHblFreightReference=true");
+            request.Headers.Authorization = bearer;
+            using var response = await clients.CreateClient("DholeOperationsModification")
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+                return Results.Forbid();
+            if (!response.IsSuccessStatusCode) return Results.NotFound();
+            reference = await response.Content.ReadFromJsonAsync<HblFreightReference>(cancellationToken: ct);
+        }
+        catch (HttpRequestException) { return Results.StatusCode(503); }
+        catch (System.Text.Json.JsonException) { return Results.StatusCode(503); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Results.StatusCode(503); }
+        if (reference is null || reference.CaseId != caseId || reference.CaseVersion < 1 ||
+            reference.AccountId == Guid.Empty || !AcceptedQuoteSnapshot.TryReadHistoricalIdtras(reference.Idtra, out var requested) ||
+            requested.Length != 1 || !Enum.TryParse<ShipmentMode>(reference.Modality, true, out var modality) ||
+            modality is not (ShipmentMode.Fcl or ShipmentMode.Lcl)) return Results.NotFound();
+
+        // The fallback is a read of an accepted QUO, not a re-link, acceptance,
+        // or selection of a newer unapproved commercial revision.
+        var query = OperationsAcceptedQuotes(db).Where(rate =>
+            rate.ClientAccountId == reference.AccountId && rate.ShipmentMode == modality);
+        if (reference.RateId is Guid rateId)
+            query = query.Where(rate => rate.Id == rateId);
+        else
+            query = query.Where(rate => rate.IdtraNumber != null && rate.IdtraNumber.Trim() == reference.Idtra);
+        var matches = await query.Include(rate => rate.RateDetails).Include(rate => rate.RateContainers)
+            .AsSplitQuery().Take(2).ToArrayAsync(ct);
+        if (matches.Length != 1) return Results.NotFound();
+        var selected = matches[0];
+        if (!string.IsNullOrWhiteSpace(selected.IdtraNumber) &&
+            (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(selected.IdtraNumber, out var ids) ||
+             ids.Length != 1 || !string.Equals(ids[0], reference.Idtra, StringComparison.Ordinal)))
+            return Results.Conflict(new { code = "PRICING_HBL_FREIGHT_ALLOCATION_REQUIRED" });
+        if (string.IsNullOrWhiteSpace(selected.IdtraNumber) && !reference.RateId.HasValue)
+            return Results.NotFound();
+
+        var parents = await db.Database.SqlQueryRaw<Guid>(
+            "SELECT parent_rate_id AS \"Value\" FROM pricing.rate_quote_alternatives WHERE rate_id = {0} AND status = 'Selected'",
+            selected.Id).ToArrayAsync(ct);
+        if (parents.Length > 1) return Results.Conflict(new { code = "PRICING_HBL_FREIGHT_OPTION_AMBIGUOUS" });
+        var parent = parents.Length == 1 ? parents[0] : selected.Id;
+        if (reference.QuoteId.HasValue && reference.QuoteId.Value != parent) return Results.NotFound();
+
+        var routeMatches = (!reference.PoeId.HasValue || reference.PoeId == selected.PoeId) &&
+            (!reference.PodId.HasValue || reference.PodId == selected.PodId);
+        var panamaCostaRica = reference.Multimodal && routeMatches &&
+            ((RateCommercialQuoteSnapshot.IsDocumentCountryCode(selected.PoeCode, "PA") &&
+              RateCommercialQuoteSnapshot.IsDocumentCountryCode(selected.PodCode, "CR")) ||
+             (reference.PanamaCostaRicaRouteVerified && reference.PoeId.HasValue && reference.PodId.HasValue &&
+              reference.PoeId == selected.PoeId && reference.PodId == selected.PodId));
+        if (reference.Multimodal && !panamaCostaRica)
+            return Results.Conflict(new { code = "PRICING_HBL_MULTIMODAL_ROUTE_UNVERIFIED" });
+
+        var currencies = await catalog.GetActiveByGroupAsync(PricingConstants.CatalogSlugs.Currencies, ct);
+        string? ResolveCurrency(RateDetail detail)
+        {
+            var iso = Dhole.Pricing.Application.Services.OperationalCostCurrency.Resolve(detail.CurrencyId, currencies);
+            return !string.IsNullOrEmpty(iso) ? iso :
+                RateCommercialQuoteSnapshot.DocumentFreightCurrency(detail.CurrencyCode, detail.CurrencyName);
+        }
+        var freight = RateCommercialQuoteSnapshot.InternationalDocumentFreight(selected, ResolveCurrency);
+        var costIds = selected.RateDetails.Where(x => x.CostId.HasValue).Select(x => x.CostId!.Value).Distinct().ToArray();
+        var sourceCosts = await db.Costs.AsNoTracking().Where(x => costIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var origin = RateCommercialQuoteSnapshot.SumDocumentCharges(selected, selected.RateDetails.Where(detail =>
+        {
+            var source = detail.CostId.HasValue && sourceCosts.TryGetValue(detail.CostId.Value, out var cost) &&
+                cost.CostDetailType == detail.CostDetailType ? cost : null;
+            return RateCommercialQuoteSnapshot.IsDocumentOriginCharge(detail, selected.OperationType, source?.PortRole,
+                source?.PolId == selected.PolId && source?.PoeId is null && source?.PodId is null,
+                source?.PolId is null && ((source?.PoeId.HasValue == true && source.PoeId == selected.PoeId) ||
+                    (source?.PodId.HasValue == true && source.PodId == selected.PodId)));
+        }), ResolveCurrency);
+        var land = panamaCostaRica ? RateCommercialQuoteSnapshot.SumDocumentCharges(selected,
+            selected.RateDetails.Where(RateCommercialQuoteSnapshot.IsDocumentLandFreight), ResolveCurrency) : null;
+        http.Response.Headers.CacheControl = "private, no-store";
+        return Results.Ok(new { caseId, reference.CaseVersion, quoteId = parent,
+            rateId = selected.Id, currency = freight?.Currency, amount = freight?.Amount,
+            originCurrency = origin?.Currency, originAmount = origin?.Amount,
+            landCurrency = land?.Currency, landAmount = land?.Amount, panamaCostaRica });
+    }
+
+    private static async Task<IResult> GetOperationsQuoteAsync(
+        Guid rateId, ServiceDbContext db, IQueryDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        if (!await OperationsAcceptedQuotes(db).AnyAsync(x => x.Id == rateId, cancellationToken))
+            return Results.NotFound();
+        var result = await dispatcher.DispatchAsync(new GetRateByIdQuery(rateId), cancellationToken);
+        if (result.IsFailure) return Results.NotFound();
+        var rate = result.Value;
+        // Explicit allowlist: no prices, margins, rate details, financial terms or attachments.
+        if (rate.Status != "AcceptedByClient" || rate.ClientAccountId is null) return Results.NotFound();
+        var link = string.Equals(rate.ShipmentMode, "Lcl", StringComparison.OrdinalIgnoreCase)
+            ? OwnConsolidationReference.Read(rate.RateDetails.Select(detail => detail.Notes)) : ((Guid? Id, int? Number))(null, null);
+        OperationsConsolidation? consolidation = null;
+        if (string.Equals(rate.ShipmentMode, "Lcl", StringComparison.OrdinalIgnoreCase) && (link.Id.HasValue || link.Number.HasValue))
+        {
+            var rows = await ReadOperationsConsolidationsAsync(db, cancellationToken);
+            var matches = rows.Where(row => link.Id.HasValue ? row.Id == link.Id.Value : row.Number == link.Number).Take(2).ToArray();
+            consolidation = matches.Length == 1 ? matches[0] : null;
+        }
+        return Results.Ok(new {
+            consolidationId = consolidation?.Id ?? link.Id,
+            consolidationNumber = consolidation?.Number ?? link.Number,
+            consolidationReference = consolidation?.Name,
+            rate.Id, rate.RateCode, rate.QuoNumber, rate.ClientName, rate.ClientAccountId, rate.IdtraNumber,
+            rate.Status, rate.ShipmentMode, rate.OperationType,
+            rate.PolId, rate.PolCode, rate.PolName, rate.PoeId, rate.PoeCode, rate.PoeName,
+            rate.PodId, rate.PodCode, rate.PodName, rate.IncotermCode, rate.IncotermName,
+            rate.CarrierId, rate.CarrierCode, rate.CarrierName, rate.AgentId, rate.AgentCode, rate.AgentName,
+            rate.WarehouseId, rate.TotalPackages, rate.TotalWeightKg, rate.TotalVolumeCbm,
+            rate.ContainerTypeId, rate.ContainerTypeName, rate.ContainerTypeCode, rate.ContainerQuantity,
+            rate.Containers, rate.Services, rate.CargoLines,
+            rate.InlandPickupLocations, rate.InlandPickupLocation, rate.PickupLocations,
+            rate.PickupAddress, rate.PickupLatitude, rate.PickupLongitude,
+            rate.InlandDeliveryLocations, rate.InlandDeliveryLocation
+        });
+    }
+
     private static async Task<IResult> GetRateByIdAsync(
         Guid rateId,
         IQueryDispatcher dispatcher,
@@ -969,9 +1195,9 @@ public static class RateEndpoints
     }
 
     private static async Task<IResult> GetRateRevisionsAsync(
-        Guid rateId, IQueryDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken)
+        Guid rateId, int? acceptedReferenceRevision, IQueryDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken)
     {
-        var result = await dispatcher.DispatchAsync(new GetRateRevisionsQuery(rateId), cancellationToken);
+        var result = await dispatcher.DispatchAsync(new GetRateRevisionsQuery(rateId, acceptedReferenceRevision), cancellationToken);
         return EndpointResults.FromResult(result, httpContext);
     }
 
@@ -1571,9 +1797,28 @@ public static class RateEndpoints
         ICommandDispatcher dispatcher,
         ServiceDbContext db,
         HttpContext httpContext,
+        IIntegrationEventOutboxWriter integrationEvents,
+        IPricingConfigCatalogClient catalog,
         CancellationToken cancellationToken
     )
     {
+        Guid? operationsReviewId = null;
+        // Operations amendments use a distinct request identity and a live work lease.
+        // Existing ordinary quote editing remains compatible.
+        if (httpContext.Request.Headers.TryGetValue("X-Operations-Review-Id", out var reviewHeader))
+        {
+            if (!Guid.TryParse(reviewHeader.ToString(), out var reviewId) ||
+                !Guid.TryParse(httpContext.Request.Headers["X-Rate-Request-Lease"].ToString(), out var leaseToken))
+                return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
+            var review = await db.OperationsReviewRequests.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Id == reviewId, cancellationToken);
+            if (review is null || review.AcceptedOptionId != rateId || review.ServiceCode != "QUOTE_DISCREPANCY" ||
+                !review.OwnsLease(httpContext.GetCurrentUserId() ?? Guid.Empty, leaseToken, DateTimeOffset.UtcNow))
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
+            if (request.ExpectedRevisionNumber is null)
+                return Results.BadRequest(new { code = "Pricing.ModificationExpectedRevisionRequired" });
+            operationsReviewId = reviewId;
+        }
         // A past validity date is expired even if a background status worker has
         // not yet changed Sent to Expired. Never trust the client-side edit button.
         var currentRate = await db.RateHeaders.AsNoTracking()
@@ -1839,6 +2084,65 @@ public static class RateEndpoints
             },
             cancellationToken
         );
+
+        // A successful amendment save is the authoritative completion of Pricing's
+        // work item. PDF / email delivery is handled separately by the durable
+        // retry worker, so a failed delivery never leaves completed work on /open.
+        if (result.IsSuccess && operationsReviewId is { } savedOperationsReviewId)
+        {
+            // One save action queues the persisted revision on the server, even if
+            // the browser closes before the follow-up callback. The explicit retry
+            // endpoint remains available to recover interrupted or older saves.
+            try
+            {
+                await OperationsPricingReviewEndpoints.PublishSavedRevisionAsync(savedOperationsReviewId,
+                    new OperationsPricingReviewEndpoints.SavedRevisionRequest(rateId, request.ExpectedRevisionNumber!.Value + 1),
+                    httpContext, db, integrationEvents, catalog, cancellationToken);
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // The quotation is already persisted; a delivery failure must not
+                // cause the caller to create another revision. The callback can retry.
+                httpContext.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("OperationsRevisionDelivery")
+                    .LogWarning(exception, "Saved QUO {RateId}; Operations handoff needs retry.", rateId);
+            }
+        }
+
+        if (result.IsSuccess && request.ModificationRequestId is { } savedModificationId)
+        {
+            var savedRevision = await db.RateHeaders.AsNoTracking()
+                .Where(x => x.Id == rateId && !x.IsDeleted)
+                .Select(x => (int?)x.RevisionNumber)
+                .FirstOrDefaultAsync(cancellationToken);
+            var sellerRequest = await db.RateRequests
+                .FirstOrDefaultAsync(x => x.Id == savedModificationId, cancellationToken);
+            var sourceRevision = RateModificationRequestPayload.SourceRevisionNumber(sellerRequest?.PayloadJson);
+
+            if (sellerRequest is null || sellerRequest.RateId != rateId
+                || !RateModificationRequestPayload.IsModification(sellerRequest.PayloadJson)
+                || savedRevision is null
+                || savedRevision != request.ExpectedRevisionNumber.GetValueOrDefault() + 1
+                || savedRevision <= sourceRevision)
+                return Results.Conflict(new
+                {
+                    code = "Pricing.RateModificationCompletionReconciliationRequired",
+                    message = "La QUO fue guardada, pero no se pudo verificar la revisión para cerrar la solicitud. No vuelva a guardar la tarifa."
+                });
+
+            if (sellerRequest.Status == RateRequestStatus.Open)
+            {
+                sellerRequest.PrepareModification(savedRevision.Value);
+                sellerRequest.MarkSellerModificationReadyForDelivery(DateTime.UtcNow);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            else if (sellerRequest.Status != RateRequestStatus.Completed
+                || sellerRequest.PreparedRevisionNumber != savedRevision)
+                return Results.Conflict(new
+                {
+                    code = "Pricing.RateModificationCompletionConflict",
+                    message = "La revisión fue guardada, pero la solicitud cambió de estado. Compruebe el historial antes de continuar."
+                });
+        }
 
         return EndpointResults.FromResult(result, httpContext);
     }
@@ -2198,6 +2502,10 @@ public static class RateEndpoints
                 "Las observaciones de apertura no pueden superar 2000 caracteres.",
                 httpContext);
 
+        if (!await OperationsPricingReviewEndpoints.CanAdvanceOperationsRevisionAsync(rateId, status, db, cancellationToken))
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL",
+                message = "Verifique y envíe la revisión exacta de Operations antes de aceptar la cotización." });
+
         // Preparar el PDF y el correo en Outbox antes de persistir el cambio
         // de estado. El handler confirma ambos en la misma transacción.
         if (status == RateStatus.Sent)
@@ -2246,6 +2554,21 @@ public static class RateEndpoints
             }
         }
 
+        Guid? acceptedQuoteGroupId = null;
+        if (status == RateStatus.AcceptedByClient)
+        {
+            // Use the server-owned selected alternative relation. The client
+            // cannot supply a parent ID or spoof the accepted A/B option.
+            var parents = await db.Database.SqlQueryRaw<Guid>(
+                """
+                SELECT parent_rate_id AS "Value"
+                FROM pricing.rate_quote_alternatives
+                WHERE rate_id = {0} LIMIT 1
+                """, rateId).ToArrayAsync(cancellationToken);
+            if (parents.Length > 0 && parents[0] != Guid.Empty)
+                acceptedQuoteGroupId = parents[0];
+        }
+
         var acceptanceObservations = status == RateStatus.AcceptedByClient
             ? request.Observations?.Trim() : null;
 
@@ -2260,6 +2583,7 @@ public static class RateEndpoints
                 request.OtherReferences,
                 acceptanceObservations,
                 request.LinkedAcceptedRateId,
+                acceptedQuoteGroupId,
                 SaleWithdrawalAuthorized: await SaleWithdrawalAuthorization.IsAuthorizedAsync(httpContext, status)
             ),
             cancellationToken

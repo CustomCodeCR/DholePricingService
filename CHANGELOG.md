@@ -1,18 +1,190 @@
+## [4.2.1] - 2026-12-15
+
+- Explicitly recover the authenticated owner’s Operations QUO reservation without permitting foreign lease takeover; preserve the existing revision evidence and shared wizard. CI and authenticated staging pending.
+
+## [4.2.0] - 2026-12-15
+
+- Project separate HBL maritime freight, origin EXW charges and exact Panama–Costa Rica international road freight from authorized QUO sale subtotals. Never expose internal costs or combine currencies.
+
+## [4.1.12] - 2026-12-15
+
+- Verify the Pricing lease and exact legacy request before forwarding explicit recovery through the common Operations/Sales modification endpoint. Allow resolving the canonical existing commercial review by its case, rate and business request identity.
+
+## [4.1.11] - 2026-12-15
+
+- Resolve the exact historical Operations review Incoterm from its catalog identity without rewriting immutable Pricing snapshot JSON. Expose a separate verified reference code and retain the existing revision/lease contracts.
+
+## [4.1.10] - 2026-12-15
+
+- Recover authorized HBL international freight sale from the linked accepted QUO without exposing internal costs; preserve commercial handoff 7.8.9.
+
+## [4.1.9] - 2026-12-15
+
+- Include persisted inland pickup and delivery locations in immutable rate revision snapshots used by the shared commercial modification handoff. Existing revisions remain immutable; no backfill of unknown addresses from current quotes.
+
+## [4.1.8] - 2026-12-15
+
+- Recover original persisted historical operational discrepancy evidence and exact accepted revision through existing messaging; preserve identity and verified EXW pickup. Full request lifecycle parity remains outside this patch.
+
+## [4.1.7] - 2026-12-15
+
+- Share the existing seller modification POST entry point with Operations while preserving seller authorization and accepted-quote restrictions. Delegate case-authorized, revision-bound Operations submissions to the existing transactional command; preserve retry and reconciliation semantics. Coordinated CI and staging pending.
+
+## [4.1.6] - 2026-12-15
+
+- Separate hosted PR image validation from staging and production deployment triggers. Preserve EF migration checks and both image builds, with no PR artifact export. Retain exact-commit images, host lease, health checks and Reports smoke tests for deployments. Upgrade staging actions to Node.js 24 compatible releases; production action versions unchanged pending runner verification. CI and staging pending; production not authorized.
+
+## [4.1.5] - 2026-12-15
+
+- Expose the exact current accepted QUO revision through opt-in historical reference lookup without creating a history row or replacing a different revision. Coordinated CI and authenticated staging acceptance pending.
+
+## [4.1.4] - 2026-12-15
+
+- Validate the optional preferred Pricing step against immutable Operations evidence and expose the derived step without changing historical requests. Coordinated candidate; CI and authenticated staging pending.
+
+## [4.1.3] - 2026-12-14
+
+- Route legacy EXW recovery requests explicitly to the Operations Redis stream in the Pricing publisher configuration. Preserve the original work item, lease and immutable accepted-quote safeguards. CI and authenticated staging acceptance required.
+
+## [4.1.2] - 2026-12-14
+
+- Request verified recovery of linked pending legacy EXW pickup through the existing Pricing lease and transactional outbox; preserve existing work item identity and commercial decision safeguards when Operations delivers canonical evidence. Candidate 7.5.7; CI and staging pending.
+
+## [4.1.1] - 2026-12-14
+
+- Resolve operational charge currency from the active Config catalog Value by CurrencyId. Never return internal identifiers or assume a currency when the reference is invalid.
+
+## [4.1.0] - 2026-12-14
+
+- Expose contextual operational charge metadata without financial amounts, using the existing quote matcher and catalog supplier. Ecosystem 7.4.0; CI and staging pending.
+
+## [4.0.4] - 2026-12-13
+
+- Align HTTP/1 and HTTP/2 request header limits with the bounded 128 KiB granular JWT budget used by Gateway and Auth. Retain all existing authorization, realtime and request body limits. CI/staging pending.
+
+## [4.0.3] - 2026-12-13
+
+- Isolate staging pull-request builds from the serialized deployment concurrency group; restrict host deploys to develop. Retain host lease, migrations, Reports PDF smoke and all existing deployment safeguards. CI and staging pending.
+
+## [4.0.2] - 2026-12-13
+
+- Diagnose Pricing-to-Reports deployment smoke failures without logging credentials or response bodies. Validate matching independent machine credentials, bound HTTP timeouts, report HTTP status, and require PDF signature; retain deployment lease and fail closed. Coordinated candidate 7.0.23, CI and staging pending.
+
+## [4.0.1] - 2026-12-13
+
+- Reconciled production history with granular scopes, accepted quote withdrawal, commercial freight policies and durable realtime candidate.
+- Restored hosted PR-only builds, exact artifact retry and SLO instrumentation; retained host lease and dedicated Reports credential. Smoke reports use container-local temporary files.
+- Restored master-only release CI, regression test and historical release records; runtime/staging validation pending.
+
+## [4.0.0] - 2026-12-13 (breaking authorization candidate)
+
+- Use separate fail-closed machine credentials for Reports template, grouped quote and tabular generation. Send credentials per request, reject missing or reused credentials, disable redirects and update deploy smoke configuration. Coordinated Reports deployment and protected environment provisioning required; CI/staging pending.
+
+## [3.0.0] - 2026-12-13 (breaking candidate batch 91)
+
+- Require distinct fail-closed machine credentials for extraction imports and learning context. Preserve payloads and idempotency. Coordinated client migration, key provisioning and CI/staging required.
+
+## [2.17.0] - 2026-12-13 (candidate batch 89)
+
+- Add eight independent status, LCL and expired approval endpoint gates. Retain conditional commercial checks, supervisor identity, ownership, idempotency and outbox. Sensitive approval grants require explicit staging provisioning; CI and staging pending.
+
+## [2.16.0] - 2026-12-13 (candidate batch 88)
+
+- Add seven independent dashboard and read/calculation endpoint permissions; retain original administrative checks, DTOs and handlers. Auth baseline and role migration, CI and staging pending.
+
+## [2.15.0] - 2026-12-13 (candidate batch 87)
+
+- Segregate three operational quotation read endpoints; preserve logistics-only projections. Coordinated CI, consumer verification and staging pending.
+
+## [2.14.0] - 2026-12-13 (candidate batch 86)
+
+- Segregate 15 competitor tariff and competitor analysis endpoints. Preserve existing handlers, input validation, import processing, storage references and idempotency. CI and coordinated staging pending.
+
+## [2.13.0] - 2026-12-13 (candidate batch 85)
+
+- Segregate 16 core quotation endpoints, CRM account/lead reads and privileged historical reconciliation. Retain SuperAdmin filters, handlers, idempotency and realtime contracts. CI and coordinated staging pending.
+
+## [2.12.0] - 2026-12-13 (candidate batch 84)
+
+- Require 17 independent Pricing–Dynamics synchronization endpoint scopes. Keep original inspection and administrative recovery handler checks, revision validation, deduplication and durable delivery unchanged. CI and coordinated staging pending.
+
+## [2.11.0] - 2026-12-13 (candidate batch 83)
+
+- Require eight independent action scopes on comment edits, IDTRA assignment, expired-update requests and operations-review lease/revision routes; retain existing handler authorization, business checks and outbox. CI and coordinated staging pending.
+
+## [2.10.0] - 2026-12-13 (candidate batch 82)
+
+- Require 13 independent scopes for rate-term items, LCL sources, Panama continuation, manual freight, CABYS, rate comments and update eligibility. Preserve handlers, routes, and idempotency; grant migration and coordinated validation pending.
+
+## [2.9.0] - 2026-12-13 (candidate batch 81)
+
+- Require 20 independent LCL consolidation, FOB scenario, route matrix, destination automation and schedule endpoint scopes. Align dormant duplicate mappings without counting them twice. Preserve handlers and idempotency; coordinated Auth migration, consumers and staging pending.
+
+## [2.8.0] - 2026-12-13 (candidate batch 80)
+
+- Require 17 independent imported-rate scopes for list, selection, detail, extraction, review, approval, rejection, POE assignment, deletion and inactivation. Preserve routes, handlers, idempotency and antiforgery metadata. Coordinated grant migration and staging pending.
+
+## [2.7.0] - 2026-12-13 (candidate batch 79)
+
+- Segregate 28 Pricing cost, logistics news, commercial term, free-day, rate-term-block and FTL tariff endpoints. Keep handlers, idempotency and REST routes intact; migration, consumers, CI and staging require coordinated validation.
+
+## [2.6.0] - 2026-12-13 (candidate batch 78)
+
+- Require ten independent scopes on specialized cost reads, export, route relations, payees and logistics-news writes. Preserve REST, idempotency, cache invalidation and current business logic. Auth grant migration and coordinated staging required; no production deployment.
+
+## [2.5.0] - 2026-12-13 (candidate batch 72)
+
+- Require four exact rate comparison endpoint scopes. Preserve the additional FCL import conversion permission, idempotency, approval flags, comparison state checks and transaction. REST and realtime contracts unchanged; CI and staging pending.
+
+## [2.4.0] - 2026-12-13 (candidate batch 71)
+
+- Separate nine Market Benchmark and Auto Pricing endpoint permissions, including coverage and recalculation. Preserve existing business handlers, REST contracts and event behavior. Coordinated Auth rollout, CI and staging pending.
+
+## [2.3.0] - 2026-12-13 (candidate batch 68)
+
+- Add twelve independent commercial visibility and report endpoint scopes. Preserve existing seller ACLs, report access predicates, financial category restrictions and assignment administration. Shared authenticated rate-options remains pending consumer review. No REST shape or realtime contract changes; coordinated Auth/Web CI and staging required.
+
+## [2.2.0] - 2026-12-13 (candidate batch 63)
+
+- Add 30 independent request, editing-lease and seller endpoint policies; preserve handlers, idempotency, ownership, seller visibility, commercial state and outbox. Coordinated Auth rollout required; general status and dashboards require a separate audit. CI/staging pending.
+
+## [2.1.0] - 2026-12-13 (candidate batch 55)
+
+- Require 14 independent rate scopes while preserving endpoint handlers and idempotency.
+
+## [2.0.0] - 2026-12-12 (partial candidate; not deployable)
+
+- MAJOR, batch 35: require the exact Pricing route inventory machine scope and source/target claims. Reject legacy, wildcard-only, user sessions and impersonation. Coordinated Gateway rollout required; business REST, pricing calculations, Redis and outbox contracts unchanged.
+
 ## [1.40.1] - 2026-12-11 (candidate)
 
 - PATCH: authorize accepted QUO withdrawal independently of notification recipient lookup. Preserve actor, reason, original QUO/IDTRA and transactional audit/outbox; resolve exactly two explicitly scoped recipients at worker dispatch with existing durable retries, no fallback. Distinguish missing permission from invalid status and suppress repeated terminal effects. Upgrade worker before API. Regression tests added; CI/staging pending.
 
-## [1.40.0] - 2026-12-10 (master candidate)
+## [1.40.0] - 2026-12-10 (candidate, incomplete)
 
-- Promoción selectiva de RoRo y Break Bulk (#471): flete por embarque o CBM, dimensiones físicas y validación de equipo. CI de candidato y validación funcional pendientes.
+- MINOR: validate RoRo/Break Bulk freight separately from FCL equipment allocation; accept explicit PerShipment or PerCbm, reject mixed/imported equipment freight; require physical dimensions and retain physical CBM without LCL dead space. Regression tests added. End-to-end wizard/quote/Operations and CI/staging pending.
+
+## [1.39.0] - 2026-12-09 (candidate)
+
+- MINOR DH-20261209-SHARED-CONSOLIDATION-ITINERARIES-3300: calendario operativo de consolidados marítimos propios con fecha de corte, ETD y revisión optimista; proyección de solo datos logísticos, sin costos ni tarifas. Trigger transaccional emite cambios de calendario desde las rutas existentes y backfill; campo de corte integrado en el editor Pricing y protección de edición con revisión; invalidación realtime de lista de Pricing. CI y staging pendientes.
 
 ## [1.38.1] - 2026-12-09
 
-- PATCH DH-20261209-EXPIRED-RATE-COMMERCIAL-REFERENCE-3293: referencia comercial en autorizaciones de tarifas vencidas. Promoción aislada; CI y staging pendientes.
+- PATCH: incluir QuoNumber, RateCode y RateName en las autorizaciones de tarifas vencidas pendientes, sin cambios de permisos, decisión, persistencia ni outbox.
+- Release DH-20261209-EXPIRED-RATE-COMMERCIAL-REFERENCE-3293; CI y staging pendientes.
+
+## [1.38.0] - 2026-12-09
+
+- Extend the authorized Operations consolidation catalog with non-financial booking, ETD, carrier, equipment and route labels for own LCL.
+
+## [1.37.0] - 2026-12-07 · DH-20261207-OPERATIONS-2027-3100
+
+- MINOR (partial candidate): add tenant- and explicit-scope-guarded aggregated operations review status endpoint for future closure checks, without commercial evidence or write permissions. Existing acceptance, leases, review and pricing mutations unchanged. CI/staging pending.
+- CI recovery: enable direct candidate-branch triggers for PostgreSQL continuity and .NET build/tests; retain the existing PR gates and all test commands. Original run 47900033654 failed before creating any job; this is a retry path, not evidence of a passing test.
 
 ## [1.36.0] - 2026-12-07
 
-- Selección manual persistente ALL IN por cotización y alternativa, conservando las reglas automáticas y el desglose interno. Release DH-20261207-PRICING-MANUAL-ALLIN-380.
+- Selección manual persistente ALL IN por cotización, compatible con el cálculo automático histórico y con el PDF comercial, sin modificar rubros internos. Release DH-20261207-PRICING-MANUAL-ALLIN-380.
 
 ## [1.35.40] - 2026-12-07
 
@@ -20,16 +192,15 @@
 
 ## [1.35.39] - 2026-12-04
 
-- PATCH DH-20261204-PRICING-CLIENT-REASSIGNMENT-306: permitir cambiar cuenta/prospecto CRM en edición autorizada, preservar protecciones históricas y auditoría. Promoción aislada, CI y staging requeridos.
+- PATCH DH-20261204-PRICING-CLIENT-REASSIGNMENT-306: permitir cambiar la cuenta/prospecto CRM desde una edición autorizada de QUO, conservar protecciones de vinculación histórica y registrar identidades anterior/nueva en historial y auditoría. Pruebas de dominio incorporadas; CI y staging pendientes.
 
 ## [1.35.38] - 2026-12-04
 
-- PATCH DH-20261204-PRICING-FCA-PICKUP-1952: FCA LCL sin recolecta automática; promoción condicionada a staging y CI.
+- PATCH DH-20261204-PRICING-FCA-PICKUP-1952: FCA LCL permite referencia Guangzhou para POL chino sin matriz con fallback explícito, sin recolecta automática. CI y staging pendientes.
 
 ## [1.35.37] - 2026-12-03 · DH-20261204-DYNAMICS-HISTORICAL-CLOSE-DB-1891
 
 - PATCH: evitar materialización EF de registros históricos en cierre de revisiones Dynamics; leer solo autoridad y estado de trabajo, revalidar bajo bloqueo transaccional y conservar evidencia previa. Diagnóstico de fallo por etapa y traceId. No reenvía ni encola cotizaciones. Pruebas de autoridad añadidas; CI, PostgreSQL real y staging pendientes.
-
 
 ## [1.35.36] - 2026-12-03 · DH-20261203-DYNAMICS-CLOSE-SUPERSEDED-1888
 
@@ -49,11 +220,19 @@
 
 ## [1.35.32] - 2026-12-02 · DH-20261202-SELLER-EXPIRED-MODIFICATION-500
 
-- PATCH: conservar autorización de vencimiento por revisión, validar metadatos históricos, impedir escrituras rechazadas por CAS y mantener Outbox atómico. Pruebas incorporadas. CI/staging pendientes.
+- PATCH: validar metadatos históricos, conservar la autorización de renovación por revisión, evitar escrituras rechazadas por CAS y devolver 503 si Auth/Notificaciones no están disponibles. Pruebas de regresión incorporadas; CI/staging pendientes.
 
 ## [1.35.31] - 2026-12-02 · DH-20261202-SELLER-MODIFICATION-RETRY
 
 - PATCH: execute seller modification writes and durable realtime Outbox within the Npgsql retry strategy. Keep original compare-and-swap, ownership, QUO revision, SLA, and Pricing lease safeguards; discard rolled-back Outbox entries and reconcile ambiguous commits without republishing. CI and authenticated staging pending.
+
+## [1.35.30] - 2026-12-02 · DH-20261202-OPERATIONS-MODIFICATION-REAPPROVAL
+
+- PATCH candidate: persist exact prepared Operations quote revision; require normal commercial send and client acceptance before reconciliation. Reject stale/unsent approval, clear preparation on amended evidence, recover accepted revisions through durable Outbox. CI and authenticated staging pending.
+
+## [1.35.29] - 2026-12-02 · DH-20261202-OPERATIONS-REVIEW-AMENDMENT
+
+- PATCH candidate: accept explicitly versioned Operations review amendments in the same work item, ignore older deliveries, revoke outdated leases and publish existing realtime invalidation. Include amendment version in decisions and reject recovery of pre-amendment quote revisions. Coordinated candidate only; CI and staging required.
 
 ## [1.35.28] - 2026-12-02 · DH-20261202-PRICING-LOW-MARGIN-NOTIFICATION-ACL
 
@@ -70,26 +249,44 @@
 
 ## [1.35.25] - 2026-12-02 · DH-20261202-SELLER-COMMERCIAL-CONTEXT-UNIT-WEIGHTS
 
-- PATCH: recuperar información logística de Ventas sin alterar la revisión publicada y guardar pesos individuales y agregados de FCL/FTL en creación, edición y modificación.
-- Promoción selectiva 1.172.4; CI y staging requeridos.
+- PATCH: recuperar información logística para Ventas, distinguir fuentes y mantener intactos los importes de la revisión publicada.
+- Persistir y restaurar pesos individuales FCL/FTL al crear, editar, duplicar y modificar solicitudes; comparar redistribuciones con igual peso total.
+- Candidato 1.172.4; CI y staging pendientes.
+
+## [1.35.25] - 2026-12-02 · DH-20261202-SELLER-COMMERCIAL-CONTEXT-WEIGHTS
+
+- PATCH: recuperar datos logísticos del vendedor identificando su fuente, preservar la revisión comercial publicada y guardar los pesos por contenedor y totales en FCL/FTL desde creación, edición y modificación.
+- Candidato 1.172.4; CI, staging y promoción pendientes.
 
 ## [1.35.24] - 2026-12-02 · DH-20261202-SELLER-EDIT-PENDING-MODIFICATION
 
-- PATCH: editar modificaciones pendientes de Ventas con el mismo ID, revisión, SLA y reserva protegida. Recalcular diferencias y notificar a Pricing.
-- Promoción selectiva del candidato 1.172.3.
+- PATCH: editar solicitudes de modificación pendientes desde el dashboard y detalle del vendedor reutilizando el wizard y la API PUT. Conservar QUO, ID, revisión original, SLA y estado de trabajo; validar titularidad y reserva de Pricing, recalcular diferencias y notificar por outbox.
+- Candidato 1.172.3; CI, staging y promoción pendientes.
 
 ## [1.35.23] - 2026-12-02 · DH-20261202-PRICING-DIRECT-SELLER-PROJECTION
 
-- PATCH: separar ALL IN de la ruta real vía Panamá y proyectar campos comerciales autorizados de la revisión publicada del vendedor.
-- Promoción selectiva del candidato 1.172.2; validación CI y staging requerida.
+- PATCH: separar presentación ALL IN de la ruta real vía Panamá; restaurar campos comerciales autorizados del vendedor sin mezclar revisiones ni exponer costos internos.
+- Candidato 1.172.2; CI, staging y promoción pendientes.
 
-## [1.35.22] - 2026-12-01
+## [1.35.21] - 2026-12-01
 
-- Selectively backport dedicated production runner, guarded host lease and SLO telemetry. Retain hosted image builds, add bounded download retry, preserve EF/Dynamics/readiness gates. Preserve existing master business baseline.
+- Route staging/production jobs to dedicated runner pools, coordinate shared host deployment leases and remove per-deploy image pruning. Preserve health checks, migrations and runtime contracts.
+
+## [1.35.20] - 2026-12-01
+
+- Preserve hosted Pricing EF verification and immutable image builds; bound artifact downloads to two one-minute attempts, clean incomplete transfers, verify checksum and fail before container changes if transfer fails. Record 300-second SLO including queue.
+
+## [1.35.19] - 2026-11-30
+
+- PATCH: entrega automática de revisión guardada de Operations y snapshot operativo sin ventas para conciliar cambios de ruta, Incoterm, recolecta y costos. Mantiene endpoint de reintento y control de identidad. CI y staging pendientes.
+
+## [1.35.18] - 2026-11-30
+
+- PATCH: SLA de Operations basado en recepción original y prioridad (24/48 h); reserva persistente de dos minutos, renovación, liberación y estado de trabajo; reutiliza invalidaciones realtime de Pricing. Migración aditiva y pruebas de dominio. CI y staging pendientes.
 
 ## [1.35.17] - 2026-11-30
 
-- PATCH: continuidad de ventas del reporte comercial, aceptación histórica de ambos eventos y protección de fecha persistida; promoción selectiva 1.152.22. Validación staging pendiente.
+- PATCH: resolver evidencia histórica de aceptación antes de clasificar el estado comercial en reporte y Excel; una revisión no retira la venta. Mantener cancelaciones, rechazos, MultiQUO y permisos existentes; no mutar datos ni montos. Reconocer ambos contratos Outbox, persistir primera aceptación y proteger fecha/eliminación comercial en PostgreSQL; pruebas de migración PostgreSQL 16. CI y staging pendientes.
 
 ## [1.35.16] - 2026-11-30
 
@@ -97,15 +294,27 @@
 
 ## [1.35.15] - 2026-11-30
 
-- PATCH: recuperación histórica de fechas de aceptación de QUO con IDTRA y diagnóstico comercial; promoción selectiva del release 1.152.20. Validación staging pendiente.
+- PATCH: recuperar fecha histórica de aceptación de QUO con IDTRA válido desde Outbox o última modificación como respaldo; reparación transaccional e idempotente con auditoría; excluir duplicados y registros ambiguos. CI, ensayo PostgreSQL y staging pendientes.
 
 ## [1.35.14] - 2026-11-30
 
 - PATCH: ALL IN obligatorio en multimodal o POD final fuera de Panamá, incluyendo cotizaciones existentes y MultiQUO. Conservar rubros, impuestos, monedas y control de conversión. CI y staging pendientes.
 
+## [1.35.13] - 2026-11-30
+
+- PATCH: publicar alias de moneda verificados mediante Config para conciliación de la revisión guardada de Operations. Conserva cambios concurrentes de Ventas. CI y staging pendientes.
+
 ## [1.35.12] - 2026-11-30 · DH-20261130-SALES-INTEGRITY-V2
 
 - Preservar primera aceptación e importes comerciales, impedir retiro no autorizado, resolver destinatarios vía Auth sin variables nuevas y mantener Outbox. Integrar cambios concurrentes de Operations sin sobrescribirlos. CI y staging pendientes.
+
+## [1.35.11] - 2026-11-30
+
+- PATCH: corregir HTTP 500 de las rutas de decisión y conciliación de revisión de Operations causado por una transacción manual incompatible con NpgsqlRetryingExecutionStrategy. La solicitud, el Outbox y la invalidación realtime se guardan en una sola transacción implícita de EF. Conserva permisos, control de concurrencia y recuperación de revisiones existentes. Regresión estructural incorporada al CI.
+
+## [1.35.10] - 2026-11-30
+
+- PATCH DH-20261130-OPERATIONS-SAVED-REVISION: retorno al IDTRA tras guardar una revisión operativa persistida, entrega durable y conciliación de costos verificables por identidad, revisión, rubro, moneda, cantidad e importe. Conserva aceptación comercial original, historial, permisos y estados de aprobación. Reintentos sin guardar otra revisión. CI, migración y staging pendientes.
 
 ## [1.35.9] - 2026-11-30 · DH-20261130-SALES-INTEGRITY
 
@@ -114,36 +323,78 @@
 
 ## [1.35.8] - 2026-11-30 · DH-20261130-COMMERCIAL-ACCEPTANCE-DASHBOARD
 
-- PATCH: conservar fecha de creación y grupo comercial al elegir/aceptar una alternativa; supervisión contabiliza una sola QUO por grupo, sin alterar autorización ni decisiones existentes. Promoción condicionada a validación staging.
+- PATCH: conservar fecha de creación y grupo comercial al elegir/aceptar una alternativa; supervisión contabiliza una sola QUO por grupo, sin alterar autorización ni decisiones existentes.
+- CI y validación autenticada en staging pendientes.
+
+## [1.35.7] - 2026-11-30
+
+- Persistir y exponer evidencia estructurada opcional de revisiones operativas, migración aditiva y enriquecimiento idempotente de solicitudes históricas. CI y staging pendientes; producción no autorizada.
+
+## [1.35.6] - 2026-11-29
+
+- Ampliar la consulta de revisiones de Operations con filtro de activas, búsqueda por identificador y contexto de la QUO aceptada, preservando la autorización y el contrato REST existente. CI y validación de staging pendientes; producción no autorizada.
+
+## [1.35.5] - 2026-11-29
+
+- Publicar invalidación de lista Pricing en Outbox al recibir o resolver revisión de Operations; corregir destino Redis realtime para listas, filtro de solicitudes y número QUO en REST. CI y validación de staging pendientes; no producción.
+
+## [1.35.4] - 2026-11-28 (unpublished candidate)
+
+- Reject conflicting replay identities for Operations pricing review requests; preserve existing commercial workflow.
+- QA, tag verification, staging and scope acceptance pending; production not authorized.
 
 ## [1.35.3] - 2026-11-27
 
-- DH-20261127-PRICING-HOSTED-BUILD: move EF validation, NuGet restore and builds to GitHub-hosted runner; verify commit-tagged image artifacts before local deployment. Retain Dynamics safeguards. CI/staging pending.
+- DH-20261127-PRICING-HOSTED-BUILD: move EF validation, NuGet restore and container builds to GitHub-hosted runners; transfer checksum-verified commit-tagged images to self-hosted deployment, retaining production credential, FTL mapping and health checks. CI/staging pending.
 
 ## [1.35.2] - 2026-11-27
 
-- DH-20261127-DYNAMICS-FTL-26-7TON: explicit 26 pies / 7 TON FTL category alias; retain original equipment text, totals and idempotency. Selective promotion; CI and staging pending.
+- DH-20261127-DYNAMICS-FTL-26-7TON: Map the 26-foot / 7-ton FTL source to the existing 26-inch-labelled FTL category explicitly; preserve original equipment description, totals and idempotency. Add environment regression coverage. CI and staging pending.
+
+## [1.35.1] - 2026-11-27
+- Expose a cost-free Operations consolidation catalog and resolve the exact own-LCL name from accepted QUO markers in the transactional outbox.
+- Include positively identified equipment overweight in accepted quote snapshots; unknown data remains null. Candidate CI and staging pending.
+
+## [1.35.0] - 2026-11-27
+
+- MINOR: lectura dedicada de QUO aceptadas para Operations, con proyección logística explícita sin importes, costos ni márgenes. CABYS acepta scope operativo independiente. Las rutas comerciales conservan autorización original. CI y staging pendientes.
 
 ## [1.34.0] - 2026-11-26
 
-- MINOR: DH-20261126-PRICING-CATEGORY-REPORT. Reporte de categorías de nueve columnas y scope independiente; preserva el reporte comercial. Promoción selectiva; CI pendiente.
+- MINOR: DH-20261126-PRICING-CATEGORY-REPORT. Scope dedicado para exportar las nueve columnas del reporte por categorías; mantiene la protección y el formato detallado del reporte comercial. CI y staging pendientes.
+
+## [1.33.0] - 2026-11-25
+
+- Process explicit Operations QUO link requests via Redis and transactional outbox, validate accepted alternative/customer/modality, append IDTRA without overwriting prior identifiers. CI/staging pending.
 
 ## [1.32.0] - 2026-11-25
 
-- Promote the staged all-status quotation export and regression tests to production without unrelated develop changes. Preserve the existing basic report and commercial defaults.
+- MINOR: exportación comercial de todos los estados, selección múltiple y autofiltro Excel; conserva los reportes predeterminados y básico. CI y staging pendientes.
 
-## [1.29.13] - 2026-11-25
+## [1.31.3] - 2026-11-25
 
-- DH-20261125-OWN-LCL-WIZARD-BUNDLE: own LCL uses hydrated wizard bundle for preview/create/update; scoped approved reference for incomplete matrix and explicit provenance. CI/staging pending.
+- DH-20261125-OWN-LCL-WIZARD-BUNDLE: load own LCL destination costs via the same hydrated wizard bundle query for preview/create/update. Add optional compatible destination projection to wizard-bundle. Keep approved four-charge scope and explicit fallback provenance. CI and staging pending.
 
-## [1.29.12] - 2026-11-25
+## [1.31.2] - 2026-11-25
 
-- DH-20261125-OWN-LCL-MAERSK-BALBOA: isolated backport of approved cost matching and draft pricing line preview; no Operations staging changes. CI and authenticated staging pending.
+- DH-20261125-OWN-LCL-APPROVED-REFERENCE: use the existing approved USD 912 four-charge reference for Maersk/Balboa only when the live matrix cannot resolve all four. Preserve live matrix priority, editable project totals and other routes. Explicit source/version; regression test; no database writes or schema changes.
+
+## [1.31.1] - 2026-11-25
+
+- DH-20261125-OWN-LCL-MAERSK-BALBOA: resolve approved destination rows across recreated IDs using unique exact semantic name and approved amount, normalize Maersk/Balboa aliases, and respect multi-mode cost restrictions. Preserve fail-closed validation and existing REST contracts. Expose the canonical pricing-line template before a consolidation exists. Regression tests added; CI/staging pending.
+
+## [1.31.0] - 2026-11-24
+
+- Extend the accepted Pricing snapshot with persisted warehouse, route codes, pickup locations, cargo and contractual terms, consolidation agent references and canonical commercial cost quantities/subtotals while preserving original detail values. No changes to customer pricing calculations or acceptance conditions. CI and staging pending.
+
+## [1.30.0] - 2026-11-24
+
+- Publish one durable accepted-quote event per explicit IDTRA in comma-separated historical and newly accepted quotations. Preserve identifiers and revision; reject ambiguity.
+- CI and staging verification pending.
 
 ## [1.29.11] - 2026-11-24
 
 - DH-20261124-PRICING-HISTORICAL-EDIT: conservar ClientAccountId/ClientLeadId al duplicar tarifas editables o idénticas. Aplicar tarifario conserva la selección CRM explícita; no inventa vínculos para una fuente sin CRM. Pruebas de regresión añadidas; CI y staging pendientes.
-
 
 ## [1.29.8] - 2026-11-24 · DH-20261124-GLOBAL-COMMERCIAL-ACTIONS
 
@@ -169,19 +420,37 @@
 - PATCH: omite correos de Apertura y avisos sin PDF si existe IDTRA actual o histórico; no confunde omisión con fallo de aceptación. Verifica nuevamente antes de Outbox y antes de publicar eventos pendientes; conserva reenvío comercial de QUO y eventos operativos.
 - Pruebas de política y selección del evento; CI, entrega y staging pendientes. Versión global candidata 1.124.4.
 
-
-- PATCH: omite correos de Apertura y avisos sin PDF si existe IDTRA actual o histórico; no confunde omisión con fallo de aceptación. Verifica nuevamente antes de Outbox y antes de publicar eventos pendientes; conserva reenvío comercial de QUO y eventos operativos.
-- Pruebas de política y selección del evento; CI, entrega y staging pendientes. Versión global candidata 1.124.4.
-
 ## [1.29.5] - 2026-11-24 · DH-20261124-PRICING-SENT-CRM-FIX
 
 - PATCH: el permiso CRM adicional no obliga a vincular una cuenta para el envío estándar autorizado por Pricing. Se conserva la verificación CRM de cuentas vinculadas y destinos explícitos; los usuarios con permisos exclusivamente CRM siguen sujetos a la verificación de cuenta. Sin cambio REST, Outbox ni schema.
 - Pruebas de regresión de matriz de permisos; CI/staging pendientes. Versión global candidata 1.124.3.
 
-## [1.29.4] - 2026-11-24 · DH-20261124-SELLER-ACCEPTANCE-FIX
+## [1.29.3] - 2026-11-24 · DH-20261124-SELLER-ACCEPTANCE-FIX
 
 - PATCH: separa las reglas de aceptación/rechazo y cancelación del vendedor; corrige el mensaje de conflicto. Backport del flujo de decisión sobre revisión publicada para master, manteniendo autorización, aprobación de margen, alternativa seleccionada e idempotencia. IDTRA opcional. No se envía el PDF de un borrador posterior en el flujo de aceptación directa.
-- Pruebas de matriz de transiciones; CI y staging pendientes. Versión global candidata 1.124.2.
+- Pruebas de matriz de transiciones; CI y staging pendientes. Versión global candidata 1.124.1.
+
+## [1.29.2] - 2026-11-24
+
+- PATCH: incluir nombres de Incoterm y moneda, dirección de recolecta, referencias, vigencia, días libres y tránsito en snapshot de aceptación sin modificar la QUO.
+
+## [1.29.1] - 2026-11-24
+
+- PATCH: ejecutar transacciones del importador IDTRA dentro de Npgsql execution strategy, conservar idempotencia Outbox y aislar fallos por QUO para que un registro no reinicie el worker.
+
+## [1.29.0] - 2026-11-24 · DH-20261124-OPS-HISTORICAL-IDTRA
+
+- MINOR candidato: worker opt-in para reemitir snapshots de QUO históricas definitivamente aceptadas con IDTRA numérico único; identifica la alternativa seleccionada, conserva datos Pricing y utiliza Outbox idempotente. Casos ambiguos, sin aceptación verificable o identidad se registran para conciliación; no inventa números ni fechas.
+- Refactor del mismo constructor de snapshot para aceptación nueva e histórica. CI y staging pendientes; producción deshabilitada por defecto.
+
+## [1.28.0] - 2026-11-23 · DH-20261123-OPS-AUTOSAVE-434
+
+- MINOR candidato: Outbox transaccional pricing.quote.accepted.v1 solo tras aceptación definitiva del cliente, opción A/B identificada desde la propia BD y snapshot comercial completo; aprobación de margen o reintentos no crean aceptación.
+- Pricing recibe y persiste solicitudes de servicios no cotizados desde Operations en Redis, expone bandeja autorizada y decisiones idempotentes con versión que regresan a Operations vía Outbox.
+- No modifica costos/ventas/márgenes/QUO original automáticamente. Pruebas compilación .NET y flujo multiselección aprobadas.
+- CI Validate Average Import Recovery BLOQUEADO: deriva preexistente EF en RateRequest y DynamicsQuoteSyncJob; diagnóstico registra diferencias sin permitir merge. No introducir migración masiva destructiva.
+- Pricing 1.27.1 → 1.28.0; release global Web/System 1.122.0; operaciones 0.19.0 y CRM 1.44.0.
+- PR borrador develop, sin despliegue o aprobación de master.
 
 ## [1.27.1] - 2026-11-23 (DH-20261123-EMAIL-BRAND-433 · correo de devolución con identidad Castro Fallas)
 

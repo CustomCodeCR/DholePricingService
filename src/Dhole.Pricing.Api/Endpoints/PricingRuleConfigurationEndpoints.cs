@@ -15,18 +15,18 @@ public static class PricingRuleConfigurationEndpoints
     public static IEndpointRouteBuilder MapPricingRuleConfigurationEndpoints(this IEndpointRouteBuilder app)
     {
         var freeDays = app.MapGroup("/api/pricing/carrier-free-day-rules").WithTags("Pricing rules").RequireAuthorization();
-        freeDays.MapGet("/", BrowseCarrierFreeDaysAsync).RequireScope(PricingConstants.Scopes.RateTermView);
-        freeDays.MapGet("/resolve/{carrierId:guid}", ResolveCarrierFreeDaysAsync).RequireScope(PricingConstants.Scopes.RateTermSelect);
-        freeDays.MapPost("/", CreateCarrierFreeDaysAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.RateTermCreate);
-        freeDays.MapPut("/{id:guid}", UpdateCarrierFreeDaysAsync).RequireScope(PricingConstants.Scopes.RateTermUpdate);
-        freeDays.MapDelete("/{id:guid}", DeleteCarrierFreeDaysAsync).RequireScope(PricingConstants.Scopes.RateTermDelete);
+        freeDays.MapGet("/", BrowseCarrierFreeDaysAsync).RequireScope("dhole.pricing.carrier-free-day-rules.view");
+        freeDays.MapGet("/resolve/{carrierId:guid}", ResolveCarrierFreeDaysAsync).RequireScope("dhole.pricing.carrier-free-day-rules.resolve");
+        freeDays.MapPost("/", CreateCarrierFreeDaysAsync).RequireIdempotency().RequireScope("dhole.pricing.carrier-free-day-rules.create");
+        freeDays.MapPut("/{id:guid}", UpdateCarrierFreeDaysAsync).RequireScope("dhole.pricing.carrier-free-day-rules.edit");
+        freeDays.MapDelete("/{id:guid}", DeleteCarrierFreeDaysAsync).RequireScope("dhole.pricing.carrier-free-day-rules.delete");
 
         var blocks = app.MapGroup("/api/pricing/rate-term-blocks").WithTags("Pricing rules").RequireAuthorization();
-        blocks.MapGet("/", BrowseBlocksAsync).RequireScope(PricingConstants.Scopes.RateTermView);
-        blocks.MapGet("/resolve", ResolveBlocksAsync).RequireScope(PricingConstants.Scopes.RateTermSelect);
-        blocks.MapPost("/", CreateBlockAsync).RequireIdempotency().RequireScope(PricingConstants.Scopes.RateTermCreate);
-        blocks.MapPut("/{id:guid}", UpdateBlockAsync).RequireScope(PricingConstants.Scopes.RateTermUpdate);
-        blocks.MapDelete("/{id:guid}", DeleteBlockAsync).RequireScope(PricingConstants.Scopes.RateTermDelete);
+        blocks.MapGet("/", BrowseBlocksAsync).RequireScope("dhole.pricing.rate-term-blocks.view");
+        blocks.MapGet("/resolve", ResolveBlocksAsync).RequireScope("dhole.pricing.rate-term-blocks.resolve");
+        blocks.MapPost("/", CreateBlockAsync).RequireIdempotency().RequireScope("dhole.pricing.rate-term-blocks.create");
+        blocks.MapPut("/{id:guid}", UpdateBlockAsync).RequireScope("dhole.pricing.rate-term-blocks.edit");
+        blocks.MapDelete("/{id:guid}", DeleteBlockAsync).RequireScope("dhole.pricing.rate-term-blocks.delete");
         return app;
     }
 

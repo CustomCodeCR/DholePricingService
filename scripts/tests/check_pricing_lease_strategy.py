@@ -33,6 +33,39 @@ assert "db.Database.CreateExecutionStrategy().ExecuteAsync" in approval
 assert "if (isRetry) db.ChangeTracker.Clear();" in approval
 print("PASS: expiry request/decision transactions use EF retry strategy and commit outbox atomically.")
 
+
+# Regression: staging returned HTTP 500 because these endpoints started a
+# transaction outside NpgsqlRetryingExecutionStrategy. The Outbox writer only
+# stages entities; one SaveChanges persists review + Outbox + invalidation.
+operations = Path("src/Dhole.Pricing.Api/Endpoints/OperationsPricingReviewEndpoints.cs").read_text(encoding="utf-8")
+for route, event in (("decision", "pricing.operations-review.resolved.v1"),
+                     ("revision-saved", "pricing.operations-review.revision-saved.v1")):
+    marker = 'api.MapPost("/{reviewId:guid}/' + route + '"'
+    start = operations.index(marker)
+    if route == "revision-saved":
+        assert 'api.MapPost("/{reviewId:guid}/revision-saved", PublishSavedRevisionAsync)' in operations
+        wrapper_start = operations.index("internal static async Task<IResult> PublishSavedRevisionAsync")
+        enqueue_start = operations.index("internal static async Task<IResult> EnqueueSavedRevisionAsync", wrapper_start)
+        assert "return await EnqueueSavedRevisionAsync(" in operations[wrapper_start:enqueue_start]
+        body = operations[wrapper_start:operations.index("private static bool CanUpdateRate", enqueue_start)]
+    else:
+        end = operations.index("\n        });", start)
+        body = operations[start:end]
+    assert "BeginTransaction" not in body and "CommitAsync" not in body, route
+    assert body.count("await db.SaveChangesAsync(ct)") == 1, route
+    assert body.index("await integrationEvents.WriteAsync(") < body.index("await db.SaveChangesAsync(ct)"), route
+    assert event in body and "DbUpdateConcurrencyException" in body, route
+    if route == "revision-saved":
+        assert "rate.RevisionNumber != input.RevisionNumber" in body
+        assert "RESOLVED_MODIFIED" in body
+        assert "review.AcceptedOptionId != input.RateId" in body
+        assert "previous.CreatedBy != actor" in body
+writer = Path("src/Dhole.Pricing.Persistence/Messaging/IntegrationEventOutboxWriter.cs").read_text(encoding="utf-8")
+assert "dbContext.OutboxMessages.AddAsync(message, cancellationToken)" in writer
+assert "SaveChanges" not in writer
+print("PASS: Operations review decisions and saved revision use a single retry-compatible atomic SaveChanges.")
+
+
 # Regression: editing an existing seller modification must enter the provider
 # execution strategy before beginning its explicit transaction.
 seller = Path("src/Dhole.Pricing.Api/Endpoints/SellerRateRequestEndpoints.cs").read_text(encoding="utf-8")

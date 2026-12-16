@@ -9,19 +9,19 @@
     {
       "component": "DholeSystem",
       "repository": "CustomCodeCR/DholeSystem",
-      "previous": "1.110.3",
+      "previous": "1.110.4",
       "version": "1.110.5"
     },
     {
       "component": "DholeWeb",
       "repository": "CustomCodeCR/DholeWeb",
-      "previous": "1.110.3",
+      "previous": "1.110.4",
       "version": "1.110.5"
     },
     {
       "component": "DholePricingService",
       "repository": "CustomCodeCR/DholePricingService",
-      "previous": "1.26.22",
+      "previous": "1.26.23",
       "version": "1.26.24"
     }
   ],

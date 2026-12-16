@@ -1,4 +1,5 @@
 using System.Data;
+using Dhole.Pricing.Api.Authorization;
 using System.Security.Claims;
 using Dhole.Pricing.Api.Extensions;
 using Dhole.Pricing.Application.Abstractions.Auditing;
@@ -26,7 +27,7 @@ public static class RateIdtraEndpoints
     {
         app.MapPatch("/api/pricing/rates/{rateId:guid}/idtra", AssignAsync)
             .WithTags("Rates")
-            .RequireAuthorization();
+            .RequireAuthorization().RequireScope("dhole.pricing.rates.assign-idtra");
         return app;
     }
 

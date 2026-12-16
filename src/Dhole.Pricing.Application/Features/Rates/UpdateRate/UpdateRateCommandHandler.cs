@@ -328,9 +328,10 @@ public sealed class UpdateRateCommandHandler(
         }
 
         var existingDetails = rate.RateDetails.ToDictionary(x => x.Id);
-        // P0: a persisted quotation is an immutable baseline. The Incoterm
-        // changes commercial responsibility but NEVER authorizes deletion of
-        // an existing Freight or other charge without explicit RateDetail IDs.
+        // Editing an existing quote must NEVER interpret the Incoterm as an
+        // instruction to delete its already contracted Freight or other details.
+        // The catalog/responsibility rules may suggest changes for a new quote,
+        // but an existing quotation is an immutable base plus explicit user edits.
         var previousFreightDetailIds = existingDetails.Values
             .Where(detail => detail.CostDetailType == CostDetailType.Freight)
             .Select(detail => detail.Id)
@@ -360,9 +361,9 @@ public sealed class UpdateRateCommandHandler(
             .Distinct()
             .ToHashSet();
 
-        // Deleted IDs must be supplied explicitly by the user.
-        // A missing snapshot row, a changed Incoterm or an equipment switch
-        // never counts as explicit consent to remove priced details.
+        // Freight/equipment and carrier/merchant choices are retained until an
+        // explicit detail ID is submitted in RemovedExtraDetailIds. Omitted
+        // details in an edit snapshot are never a delete operation.
 
         // An incomplete own-LCL wizard edit must not silently erase an already
         // billed Insurance or Manejos detail. Explicit user removal remains valid.
@@ -378,9 +379,10 @@ public sealed class UpdateRateCommandHandler(
                     "El guardado no incluye Seguro de carga o Manejos previamente registrados. Recargue la cotización y compruebe ambos cargos antes de guardar."));
         }
 
-        // Reject incomplete wizard snapshots BEFORE any financial mutations.
-        // Legacy partial updates remain non-destructive; never infer removals
-        // from missing RateDetail.Id, CostId or the display name.
+        // Fail closed on an incomplete full snapshot. Legacy clients may send
+        // ReplaceExtraDetails=true but a missing row is not proof of user intent.
+        // Explicit IDs in RemovedExtraDetailIds are the ONLY permitted deletions.
+        // This guard runs before applying ANY financial mutations or rate revision.
         if (command.ReplaceExtraDetails)
         {
             var unexpectedMissingIds = RateDetailUpdateInputNormalizer
@@ -390,8 +392,23 @@ public sealed class UpdateRateCommandHandler(
             if (unexpectedMissingIds.Length > 0)
                 return Result.Failure(PricingErrors.RateUpdateValidationFailed(
                     $"El guardado no contiene {unexpectedMissingIds.Length} cargo(s) persistido(s). " +
-                    "Recargue la cotización y revise Pantalla 7. No se eliminará ningún cargo sin confirmación explícita."));
+                    "Recargue la cotización, verifique las líneas de Pantalla 7 " +
+                    "y elimine únicamente cargos seleccionados expresamente."));
         }
+
+        // Pantalla 7 is authoritative for persisted rate details during an edit.
+        // Keep the original fixed-cost snapshot so the synchronizer can distinguish between
+        // details that already belonged to the quote and new catalog costs discovered later.
+        var automaticFixedCostIdsBeforeUpdate = existingDetails.Values
+            .Where(IsAutomaticFixed)
+            .Select(x => x.CostId!.Value)
+            .ToHashSet();
+        var explicitlyRemovedAutomaticFixedCostIds = removedIds
+            .Where(existingDetails.ContainsKey)
+            .Select(id => existingDetails[id])
+            .Where(IsAutomaticFixed)
+            .Select(x => x.CostId!.Value)
+            .ToHashSet();
 
         var updatedIds = extraDetails.Where(x => x.Id.HasValue).Select(x => x.Id!.Value).ToArray();
 
@@ -849,11 +866,10 @@ public sealed class UpdateRateCommandHandler(
                 }
             }
 
-            // Edits only apply the submitted financial delta. Rehydrating
-            // an existing quotation from the active cost catalog may add
-            // unrequested charges, silently change sale or erase old RateDetails.
-            // The CreateRate flow remains independent and untouched.
-
+            // No automatic fixed-cost synchronization on an existing quote.
+            // Changing carrier, POE, Incoterm or services only proposes new costs
+            // for explicit confirmation. Existing RateDetail IDs and financial
+            // amounts are authoritative; CreateRate still performs catalog sync.
             rate.SetAmounts(command.UpdatedBy);
 
             if (rate.RequiredApproval && command.CanApproveLowMargin)

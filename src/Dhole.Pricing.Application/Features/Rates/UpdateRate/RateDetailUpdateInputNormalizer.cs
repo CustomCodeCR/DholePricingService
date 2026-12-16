@@ -29,9 +29,10 @@ public static class RateDetailUpdateInputNormalizer
     }
 
     /// <summary>
-    /// Detect missing persisted RateDetail IDs. A missing row is NOT a removal:
-    /// UpdateRate rejects the incomplete snapshot unless RemovedExtraDetailIds
-    /// explicitly authorizes its deletion. Never infer deletion from CostId/name.
+    /// Detect IDs missing from a submitted edit snapshot. Missing rows are NOT
+    /// deletions: the handler rejects them unless they are also present in the
+    /// explicit RemovedExtraDetailIds list. Identity is always RateDetail.Id,
+    /// never CostId or name, because distinct legitimate details may share these.
     /// </summary>
     public static IReadOnlyCollection<Guid> MissingPersistedDetailIds(
         IReadOnlyCollection<UpsertRateExtraDetailCommandItem> normalizedDetails,

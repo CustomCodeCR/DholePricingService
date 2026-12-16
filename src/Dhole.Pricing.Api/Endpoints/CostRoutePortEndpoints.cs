@@ -18,16 +18,16 @@ public static class CostRoutePortEndpoints
             .RequireAuthorization();
 
         group.MapGet("/{costId:guid}/route-ports", GetAsync)
-            .RequireScope(PricingScopeNames.CostView);
+            .RequireScope("dhole.pricing.costs.view-route-ports");
 
         group.MapPut("/{costId:guid}/route-ports", ReplaceAsync)
-            .RequireScope(PricingScopeNames.CostUpdate);
+            .RequireScope("dhole.pricing.costs.edit-route-ports");
         group.MapGet("/payees", GetPayeesAsync)
-            .RequireScope(PricingScopeNames.CostView);
+            .RequireScope("dhole.pricing.costs.view-payees");
         group.MapGet("/{costId:guid}/payee", GetPayeeAsync)
-            .RequireScope(PricingScopeNames.CostView);
+            .RequireScope("dhole.pricing.costs.view-payee");
         group.MapPut("/{costId:guid}/payee", ReplacePayeeAsync)
-            .RequireScope(PricingScopeNames.CostUpdate);
+            .RequireScope("dhole.pricing.costs.edit-payee");
 
         return app;
     }
@@ -112,8 +112,14 @@ public static class CostRoutePortEndpoints
         var ids = (costId ?? []).Where(x => x != Guid.Empty).Distinct().ToArray();
         if (ids.Length > 100)
             return Results.BadRequest(new { code = "Pricing.CostPayeeLookupLimit" });
+        return Results.Ok(await LoadPayeesAsync(ids, db, ct));
+    }
+
+    internal static async Task<Dictionary<Guid, CostSupplierPayeeSnapshot>> LoadPayeesAsync(
+        Guid[] ids, ServiceDbContext db, CancellationToken ct)
+    {
         if (ids.Length == 0)
-            return Results.Ok(new Dictionary<Guid, CostSupplierPayeeSnapshot>());
+            return new Dictionary<Guid, CostSupplierPayeeSnapshot>();
         var connection = db.Database.GetDbConnection();
         var closeConnection = connection.State != ConnectionState.Open;
         if (closeConnection) await connection.OpenAsync(ct);
@@ -143,7 +149,7 @@ public static class CostRoutePortEndpoints
                     reader.GetGuid(1), reader.GetString(2),
                     reader.IsDBNull(3) ? null : reader.GetString(3),
                     reader.IsDBNull(4) ? null : reader.GetString(4));
-            return Results.Ok(results);
+            return results;
         }
         finally { if (closeConnection) await connection.CloseAsync(); }
     }

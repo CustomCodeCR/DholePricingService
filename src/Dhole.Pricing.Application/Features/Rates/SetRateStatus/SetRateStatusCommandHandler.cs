@@ -15,9 +15,9 @@ namespace Dhole.Pricing.Application.Features.Rates.SetRateStatus;
 public sealed class SetRateStatusCommandHandler(
     IRateHeaderRepository rateHeaders,
     IPricingAuditService audit,
+    IIntegrationEventOutboxWriter integrationEvents,
     IRateHeaderCacheService cache,
     IUnitOfWork unitOfWork,
-    IIntegrationEventOutboxWriter integrationEvents,
     ILogger<SetRateStatusCommandHandler> logger
 ) : ICommandHandler<SetRateStatusCommand, Result>
 {
@@ -97,6 +97,7 @@ public sealed class SetRateStatusCommandHandler(
         // A repeated successful cancellation must not create another audit or outbox event.
         if (rate.Status == command.Status && rate.Status is RateStatus.Cancelled or RateStatus.RejectedByClient)
             return Result.Success();
+        var wasAcceptedByClient = rate.Status == RateStatus.AcceptedByClient;
         var before = PricingAuditSnapshots.From(rate);
 
         try
@@ -147,6 +148,33 @@ public sealed class SetRateStatusCommandHandler(
             ),
             cancellationToken
         );
+
+        // Only the definitive first transition to client acceptance creates
+        // the durable cross-service acceptance event. Internal margin approval,
+        // drafts, Sent, and duplicate HTTP status retries must never generate IDTRA.
+        // Write to the SAME EF unit of work as Pricing's commercial state.
+        if (command.Status == RateStatus.AcceptedByClient && !wasAcceptedByClient)
+        {
+            if (rate.IdtraNumber?.Contains(',') == true)
+            {
+                if (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(rate.IdtraNumber, out var idtras))
+                    return Result.Failure(PricingErrors.RateInvalidStatus);
+                foreach (var idtra in idtras)
+                    await integrationEvents.WriteAsync("pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
+                        AcceptedQuoteSnapshot.Build(rate, command.QuoteGroupId ?? rate.Id, command.UpdatedBy,
+                            historicalIdtra: idtra, historicalIdtras: idtras),
+                        correlationId: $"quote-accepted:{rate.Id:D}:{rate.RevisionNumber}:{idtra}",
+                        cancellationToken: cancellationToken);
+            }
+            else
+            {
+                await integrationEvents.WriteAsync(
+                    "pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
+                    AcceptedQuoteSnapshot.Build(rate, command.QuoteGroupId ?? rate.Id, command.UpdatedBy),
+                    correlationId: $"quote-accepted:{rate.Id:D}:{rate.RevisionNumber}",
+                    cancellationToken: cancellationToken);
+            }
+        }
 
         if (withdrawsSale)
         {

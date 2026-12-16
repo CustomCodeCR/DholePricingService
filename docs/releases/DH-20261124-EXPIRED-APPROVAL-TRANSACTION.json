@@ -4,6 +4,6 @@
   "previousVersion": "1.29.9",
   "version": "1.29.10",
   "ecosystemVersion": "1.124.14",
-  "target": "master",
+  "target": "develop",
   "validation": "CI and staging pending"
 }

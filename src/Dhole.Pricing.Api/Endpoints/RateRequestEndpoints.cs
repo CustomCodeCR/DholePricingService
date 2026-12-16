@@ -31,31 +31,31 @@ public static class RateRequestEndpoints
             .RequireScope(PricingConstants.Scopes.RateRequestCreate);
         // Historial solo para Pricing: las solicitudes vinculadas dejan de aparecer en /open.
         group.MapGet("/linked", GetLinkedAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rate-requests.view-linked");
         group.MapGet("/by-rate/{rateId:guid}", GetOriginalByRateAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rate-requests.view-by-rate");
         // Original + every seller amendment, including completed/cancelled work.
         // Read-only and independent of the quote revision audit trail.
         group.MapGet("/by-rate/{rateId:guid}/history", GetHistoryByRateAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rate-requests.view-history");
         group.MapGet("/open", GetOpenAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rate-requests.view-open");
         group.MapGet("/{id:guid}", GetByIdAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rate-requests.view-detail");
         group.MapPost("/{id:guid}/attach-rate", AttachRateAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rate-requests.attach-rate");
         group.MapPost("/{id:guid}/complete", CompleteAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rate-requests.complete");
         group.MapPost("/{id:guid}/cancel", CancelAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rate-requests.cancel");
         group.MapPost("/{id:guid}/return-to-seller", ReturnToSellerAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rate-requests.return-to-seller");
         group.MapPatch("/{id:guid}/work-status", UpdateWorkStatusAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rate-requests.edit-work-status");
         group.MapPatch("/{id:guid}/pricing-route", UpdatePricingRouteAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rate-requests.edit-pricing-route");
         group.MapPost("/{id:guid}/prepare-modification", PrepareModificationAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rate-requests.prepare-modification");
 
         return app;
     }

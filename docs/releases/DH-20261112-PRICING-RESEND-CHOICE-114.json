@@ -5,7 +5,7 @@
   "releaseType": "MINOR",
   "ecosystemVersion": "1.43.0",
   "createdAt": "2026-11-12",
-  "sourceBranch": "fix/quo609-select-notification-20261112-master",
+  "sourceBranch": "fix/quo609-select-notification-20261112-develop",
   "components": [
     {
       "repository": "CustomCodeCR/DholePricingService",
@@ -32,10 +32,9 @@
     "Manual idempotent resend preserving status and CRM delivery rules"
   ],
   "validation": {
-    "ci": "passed",
-    "staging": "not-independently-verified",
-    "smtp": "not-independently-verified"
+    "ci": "pending",
+    "staging": "pending",
+    "smtp": "pending"
   },
-  "productionDeploymentAuthorized": true,
-  "productionDeploymentAuthorization": "Explicit user request to promote this release to master in the current conversation on 2026-11-12"
+  "productionDeploymentAuthorized": false
 }

@@ -33,7 +33,7 @@
   ],
   "branches": {
     "developCandidate": "fix/DH-394-pricing-final-three-cases",
-    "masterCandidate": "release/dh-394-master"
+    "masterCandidate": "fix/DH-394-pricing-final-three-cases"
   },
   "productionDeploymentAuthorized": false,
   "verification": {

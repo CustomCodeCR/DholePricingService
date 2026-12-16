@@ -8,8 +8,8 @@
   "type": "PATCH",
   "date": "2026-11-18",
   "status": "candidate-ci-and-staging-pending",
-  "candidateBranch": "fix/DH-20261118-SELLER-ACCEPTED-213-master",
-  "targetBranch": "master",
+  "candidateBranch": "fix/DH-20261118-SELLER-ACCEPTED-213-develop",
+  "targetBranch": "develop",
   "summary": "Bloqueo servidor de solicitudes de vendedor sobre cotizaciones aceptadas; Pricing puede modificarlas",
   "validation": [
     "GET/POST responden 409 en aceptación actual o histórica",

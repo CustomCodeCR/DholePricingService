@@ -20,7 +20,7 @@ public static class ImportRateInactivationEndpoints
 
         group
             .MapPost("/inactivate", InactivateImportRatesAsync)
-            .RequireScope(PricingConstants.Scopes.ImportFclRateReview);
+            .RequireScope("dhole.pricing.import-rates.inactivate-batch");
 
         return app;
     }

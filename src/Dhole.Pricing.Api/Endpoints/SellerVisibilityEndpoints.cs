@@ -15,23 +15,27 @@ public static class SellerVisibilityEndpoints
             .WithTags("Seller visibility")
             .RequireAuthorization();
 
-        group.MapGet("/me", GetMineAsync);
+        group.MapGet("/me", GetMineAsync).RequireScope("dhole.pricing.seller-visibility.view-mine");
         group.MapGet("/me/options", GetMyOptionsAsync)
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope(PricingConstants.Scopes.RateRequestCreate)
+            .RequireScope("dhole.pricing.seller-visibility.view-mine-options");
 
         // Los formularios de creación, edición y continuación de solicitudes usan el
         // mismo directorio comercial. El grupo ya exige autenticación; no se ata este
         // select a un único scope para que también funcione al editar/completar tarifas.
-        group.MapGet("/rate-options", GetRateOptionsAsync);
+        group.MapGet("/rate-options", GetRateOptionsAsync).RequireScope("dhole.pricing.seller-visibility.view-rate-options");
 
         group.MapGet("/options", GetAssignmentOptionsAsync)
-            .RequireScope(SellerAssignmentManageScope);
+            .RequireScope(SellerAssignmentManageScope)
+            .RequireScope("dhole.pricing.seller-visibility.view-assignment-options");
 
         group.MapGet("/{viewerUserId:guid}", GetAsync)
-            .RequireScope(SellerAssignmentManageScope);
+            .RequireScope(SellerAssignmentManageScope)
+            .RequireScope("dhole.pricing.seller-visibility.view-assignments");
 
         group.MapPut("/{viewerUserId:guid}", ReplaceAsync)
-            .RequireScope(SellerAssignmentManageScope);
+            .RequireScope(SellerAssignmentManageScope)
+            .RequireScope("dhole.pricing.seller-visibility.edit-assignments");
 
         return app;
     }

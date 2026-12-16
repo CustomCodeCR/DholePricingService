@@ -24,7 +24,7 @@ public static class RateRequestCompletionEndpoints
             .RequireIdempotency()
             .WithTags("Rate requests")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rate-requests.complete-rate");
 
         return app;
     }

@@ -1,3 +1,4 @@
+using Dhole.Pricing.Api.Authorization;
 using System.IO.Compression;
 using System.Text;
 using System.Text.Json;
@@ -18,8 +19,8 @@ public static class RateRequestReportingEndpoints
             .WithTags("Rate requests")
             .RequireAuthorization();
 
-        group.MapGet("/all", GetAllAsync);
-        group.MapGet("/export.xlsx", ExportExcelAsync);
+        group.MapGet("/all", GetAllAsync).RequireScope("dhole.pricing.rate-requests.view-report");
+        group.MapGet("/export.xlsx", ExportExcelAsync).RequireScope("dhole.pricing.rate-requests.export-report");
         return app;
     }
 

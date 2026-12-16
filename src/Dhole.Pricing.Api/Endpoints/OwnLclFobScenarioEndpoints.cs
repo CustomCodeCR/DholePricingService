@@ -34,15 +34,15 @@ public static class OwnLclFobScenarioEndpoints
             .RequireAuthorization();
 
         group.MapGet("/fob-scenarios", GetScenariosAsync)
-            .RequireAnyScope(PricingConstants.Scopes.OwnLclConsolidationView, PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.own-lcl-consolidations.view-fob-scenarios");
         group.MapPut("/fob-scenarios", SaveScenariosAsync)
-            .RequireScope(PricingConstants.Scopes.OwnLclConsolidationUpdate);
+            .RequireScope("dhole.pricing.own-lcl-consolidations.edit-fob-scenarios");
         group.MapPut("/cost-overrides", SaveCostOverridesAsync)
-            .RequireScope(PricingConstants.Scopes.OwnLclConsolidationUpdate);
+            .RequireScope("dhole.pricing.own-lcl-consolidations.edit-cost-overrides");
         group.MapGet("/pricing-lines", GetPricingLinesAsync)
-            .RequireAnyScope(PricingConstants.Scopes.OwnLclConsolidationView, PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.own-lcl-consolidations.view-pricing-lines");
         group.MapPut("/pricing-lines", SavePricingLinesAsync)
-            .RequireScope(PricingConstants.Scopes.OwnLclConsolidationUpdate);
+            .RequireScope("dhole.pricing.own-lcl-consolidations.edit-pricing-lines");
 
         return app;
     }

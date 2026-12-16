@@ -20,20 +20,20 @@ public static class SellerRateStatusEndpoints
         app.MapPatch("/api/pricing/seller-rates/{rateId:guid}/received", MarkReceivedAsync)
             .WithTags("Seller rates")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.mark-received");
 
         app.MapPatch("/api/pricing/seller-rates/{rateId:guid}/status", SetStatusAsync)
             .WithTags("Seller rates")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.edit-status");
 
         app.MapGet("/api/pricing/seller-rates/{rateId:guid}/options", GetGroupOptionsAsync)
             .WithTags("Seller rates").RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.view-options");
 
         app.MapPost("/api/pricing/seller-rates/{rateId:guid}/group-select", SelectSellerGroupOptionAsync)
             .WithTags("Seller rates").RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.select-group");
 
         return app;
     }
@@ -249,6 +249,10 @@ public static class SellerRateStatusEndpoints
             && Guid.TryParse(selected[1], out var selectedId) && selectedId != rateId)
             return Results.Conflict(new { code = "Pricing.QuoteAlternativeDiscarded",
                 message = "La decisión comercial corresponde a la opción elegida del grupo." });
+
+        if (!await OperationsPricingReviewEndpoints.CanAdvanceOperationsRevisionAsync(rateId, status, db, cancellationToken))
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL",
+                message = "La revisión de Operations debe enviarse antes de registrar la nueva aceptación." });
 
         // Reintentos después de guardar correctamente deben ser idempotentes.
         // QueueAsync utiliza una clave estable para no duplicar correos de Apertura.

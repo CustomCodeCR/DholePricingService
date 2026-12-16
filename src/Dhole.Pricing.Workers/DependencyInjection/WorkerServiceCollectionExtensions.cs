@@ -34,6 +34,7 @@ public static class WorkerServiceCollectionExtensions
                 "pricing-extraction-import-jobs"
             );
         services.AddPricingPeriodicWorkers(configuration);
+        services.AddCustomCodePeriodicWorker<PricingHistoricalIdtraWorker>();
 
         return services;
     }
@@ -99,6 +100,9 @@ public static class WorkerServiceCollectionExtensions
         services.AddRateHeaderCacheStreamHandlers();
         services.AddCustomCodeRedisStreamHandler<PricingImportFromExtractionRequestedStreamHandler>();
         services.AddCustomCodeRedisStreamHandler<AgentOceanFreightRatesExtractedStreamHandler>();
+        services.AddCustomCodeRedisStreamHandler<OperationsPricingReviewRequestedStreamHandler>();
+        services.AddCustomCodeRedisStreamHandler<OperationsPricingReviewReconciledStreamHandler>();
+        services.AddCustomCodeRedisStreamHandler<OperationsQuoteLinkRequestedStreamHandler>();
         return services;
     }
 

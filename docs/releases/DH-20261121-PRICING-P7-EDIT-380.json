@@ -9,7 +9,7 @@
   "linkedComponents": {
     "DholeWeb": "1.108.13"
   },
-  "status": "candidate-production-ci-pending",
+  "status": "candidate-ci-staging-pending",
   "validation": {
     "build": "pending",
     "unitTests": "pending",

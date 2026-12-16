@@ -10,6 +10,5 @@
   "security": "admin-only selected-seller route, unchanged personal route",
   "migration": false,
   "staging": "pending",
-  "productionAuthorized": false,
-  "promotionBranch": "release/DH-20261119-SELLER-DASHBOARD-PARITY-295-master"
+  "productionAuthorized": false
 }

@@ -13,5 +13,6 @@ public sealed record RateRevisionDto(
     decimal MarginPercentage,
     DateTime CreatedAtUtc,
     Guid? CreatedBy,
-    string SnapshotJson
+    string SnapshotJson,
+    string? ResolvedIncotermCode = null
 );

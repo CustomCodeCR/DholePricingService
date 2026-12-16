@@ -5,33 +5,20 @@
   "ecosystem": "Dhole",
   "ecosystemVersion": "1.103.8",
   "releaseType": "PATCH",
-  "promotion": "selective master backport from CI/staging-tested develop release",
-  "components": [
-    {
-      "repository": "CustomCodeCR/DholePricingService",
-      "previousVersion": "1.25.1",
-      "version": "1.25.2"
-    },
-    {
-      "repository": "CustomCodeCR/DholeWeb",
-      "previousVersion": "1.103.7",
-      "version": "1.103.8"
-    },
-    {
-      "repository": "CustomCodeCR/DholeSystem",
-      "previousVersion": "1.103.7",
-      "version": "1.103.8"
-    }
+  "component": "DholePricingService",
+  "previousVersion": "1.25.1",
+  "version": "1.25.2",
+  "changes": [
+    "Explicit DDP land freight is billable for LTL/FTL without container distribution",
+    "Create/update agreement; retain CIF/FCL freight exclusion"
   ],
-  "productionDeploymentAuthorized": true,
   "regressionTests": [
     "RateQuotedFreightPolicyTests.DdpLandShipment_AllowsExplicitFreightPerCbmOrTruck",
     "RateQuotedFreightPolicyTests.DdpFcl_StillExcludesFreightLikeExistingMaritimeQuotes"
   ],
-  "stagingPricing": "success",
-  "stagingWeb": "pending",
-  "ci": "pending",
-  "production": "pending",
   "schemaMigration": false,
-  "realtime": "unchanged"
+  "realtime": "unchanged",
+  "productionDeploymentAuthorized": false,
+  "ci": "pending",
+  "staging": "pending"
 }

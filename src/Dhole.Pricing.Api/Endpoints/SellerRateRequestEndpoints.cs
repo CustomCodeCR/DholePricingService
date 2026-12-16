@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Authorization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dhole.Pricing.Application.Abstractions.Messaging;
@@ -21,29 +23,30 @@ public static class SellerRateRequestEndpoints
         app.MapGet("/api/pricing/rate-requests/mine", GetMineAsync)
             .WithTags("Seller rate requests")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.rate-requests.view-mine");
 
         app.MapGet("/api/pricing/rate-requests/mine/{id:guid}", GetMineByIdAsync)
             .WithTags("Seller rate requests")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.rate-requests.view-mine-detail");
 
         app.MapPut("/api/pricing/rate-requests/mine/{id:guid}", UpdateMineAsync)
             .WithTags("Seller rate requests")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.rate-requests.edit-mine");
 
         app.MapPost("/api/pricing/seller-rates/{rateId:guid}/modification-requests", CreateModificationAsync)
             .WithTags("Seller rate requests")
             .RequireIdempotency()
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireAnyScope("dhole.pricing.seller-rates.create-modification", "operations.case.read");
 
         app.MapModificationSource();
 
         app.MapGet("/api/pricing/rate-requests/dashboard", GetAdminDashboardAsync)
             .WithTags("Seller dashboards")
-            .RequireAuthorization();
+            .RequireAuthorization()
+            .RequireScope("dhole.pricing.rate-requests.view-dashboard");
 
         return app;
     }
@@ -55,7 +58,7 @@ public static class SellerRateRequestEndpoints
         app.MapGet("/api/pricing/seller-rates/{rateId:guid}/modification-source", GetModificationSourceAsync)
             .WithTags("Seller rate requests")
             .RequireAuthorization()
-            .RequireScope(PricingConstants.Scopes.RateRequestCreate);
+            .RequireScope("dhole.pricing.seller-rates.view-modification-source");
         return app;
     }
 
@@ -156,6 +159,14 @@ public static class SellerRateRequestEndpoints
     {
         var sellerId = httpContext.GetCurrentUserId();
         if (sellerId is null || sellerId == Guid.Empty) return Results.Unauthorized();
+        // Keep one public submission endpoint. Operations owns its case authorization,
+        // verified costs and transactional outbox; never impersonate a seller.
+        if (request.Operations is not null)
+            return await SubmitOperationsModificationAsync(rateId, request, httpContext, cancellationToken);
+        var authorization = httpContext.RequestServices.GetRequiredService<IAuthorizationService>();
+        if (!(await authorization.AuthorizeAsync(httpContext.User, null,
+                "Scope:dhole.pricing.seller-rates.create-modification")).Succeeded)
+            return Results.Forbid();
         var rate = await db.RateHeaders.Include(x => x.RateServices).Include(x => x.RateContainers)
             .FirstOrDefaultAsync(x => x.Id == rateId && !x.IsDeleted, cancellationToken);
         if (rate is null) return Results.NotFound();
@@ -307,7 +318,88 @@ public static class SellerRateRequestEndpoints
             changes = comparison.Count });
     }
 
-    private sealed record CreateSellerRateModificationRequest(string Priority, JsonElement Payload);
+    internal sealed record OperationsModification(Guid CaseId, long ExpectedVersion,
+        string Fingerprint, string? Comment, Guid? ReviewId = null, bool CostOnly = false,
+        Guid? LegacyPricingReviewId = null, Guid? LegacyLeaseToken = null);
+
+    internal sealed record CreateSellerRateModificationRequest(string Priority, JsonElement Payload,
+        OperationsModification? Operations = null);
+
+    internal static async Task<IResult> SubmitOperationsModificationAsync(
+        Guid rateId, CreateSellerRateModificationRequest request, HttpContext http, CancellationToken ct)
+    {
+        var input = request.Operations!;
+        var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
+        if (!(await authorization.AuthorizeAsync(http.User, null, "Scope:operations.case.read")).Succeeded)
+            return Results.Forbid();
+        // No financial or form edits are accepted from the caller in this branch.
+        // Operations calculates the immutable evidence from persisted case data.
+        if (rateId == Guid.Empty || input.CaseId == Guid.Empty ||
+            input.ExpectedVersion < 1 || string.IsNullOrWhiteSpace(input.Fingerprint) ||
+            input.Fingerprint.Length != 64 || input.ReviewId == Guid.Empty ||
+            request.Payload.ValueKind != JsonValueKind.Object ||
+            request.Payload.EnumerateObject().Any())
+            return Results.BadRequest(new { code = "OPERATIONS_DISCREPANCY_INVALID" });
+
+        long? legacyRecoveryPricingVersion = null;
+        if (input.LegacyPricingReviewId.HasValue || input.LegacyLeaseToken.HasValue)
+        {
+            if (input.LegacyPricingReviewId is not Guid pricingReviewId || pricingReviewId == Guid.Empty ||
+                input.LegacyLeaseToken is not Guid token || token == Guid.Empty ||
+                input.ReviewId is not Guid operationsReviewId || input.CostOnly)
+                return Results.BadRequest(new { code = "OPERATIONS_LEGACY_RECOVERY_INVALID" });
+            if (!(await authorization.AuthorizeAsync(http.User, null, "Scope:dhole.pricing.operations-reviews.claim")).Succeeded)
+                return Results.Forbid();
+            var actor = http.GetCurrentUserId();
+            if (actor is null || actor == Guid.Empty) return Results.Unauthorized();
+            var db = http.RequestServices.GetRequiredService<ServiceDbContext>();
+            var existing = await db.OperationsReviewRequests.AsNoTracking().SingleOrDefaultAsync(x =>
+                x.Id == pricingReviewId && x.OperationsRequestId == operationsReviewId &&
+                x.CaseId == input.CaseId && x.AcceptedOptionId == rateId, ct);
+            if (existing is null || !existing.CanRecoverLegacyExw ||
+                !existing.OwnsLease(actor.Value, token, DateTimeOffset.UtcNow))
+                return Results.Conflict(new { code = "OPERATIONS_LEGACY_RECOVERY_LEASE_OR_REFERENCE_CHANGED" });
+            legacyRecoveryPricingVersion = existing.Version;
+        }
+
+        var bearer = http.Request.Headers.Authorization.ToString();
+        if (!bearer.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            return Results.Unauthorized();
+        var client = http.RequestServices.GetRequiredService<IHttpClientFactory>()
+            .CreateClient("DholeOperationsModification");
+        using var message = new HttpRequestMessage(HttpMethod.Post,
+            $"api/operations/cases/{input.CaseId:D}/commercial/comparison/review");
+        message.Headers.TryAddWithoutValidation("Authorization", bearer);
+        message.Content = JsonContent.Create(new
+        {
+            input.ExpectedVersion, input.Fingerprint, input.Comment, input.ReviewId,
+            input.CostOnly, expectedRateId = rateId,
+            legacyRecoveryPricingVersion
+        });
+        try
+        {
+            using var response = await client.SendAsync(message, ct);
+            var status = (int)response.StatusCode;
+            if (status is 401 or 403) return Results.StatusCode(status);
+            if (status is 200 or 400 or 404 or 409)
+            {
+                var content = await response.Content.ReadAsStringAsync(ct);
+                var mediaType = response.Content.Headers.ContentType?.MediaType;
+                if (!string.IsNullOrWhiteSpace(content) &&
+                    (mediaType == "application/json" || mediaType == "application/problem+json"))
+                    return Results.Content(content, mediaType, statusCode: status);
+                return Results.StatusCode(status);
+            }
+        }
+        catch (HttpRequestException) { }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { }
+
+        // The Operations command itself deduplicates by case, revision and fingerprint.
+        // A timeout is not evidence that the command failed; retry the same request.
+        return Results.Json(new { code = "OPERATIONS_REVIEW_SUBMISSION_UNAVAILABLE",
+            message = "No se pudo confirmar el envío. Actualice la comparación y reintente la misma solicitud." },
+            statusCode: StatusCodes.Status503ServiceUnavailable);
+    }
 
     private static async Task<IResult> GetMineAsync(
         ServiceDbContext db,

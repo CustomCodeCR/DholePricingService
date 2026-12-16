@@ -23,15 +23,15 @@ public static class RateComparisonEndpoints
             .RequireAuthorization();
 
         group.MapGet("/", GetAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rate-comparisons.view");
         group.MapGet("/{id:guid}", GetByIdAsync)
-            .RequireScope(PricingConstants.Scopes.RateView);
+            .RequireScope("dhole.pricing.rate-comparisons.view-detail");
         group.MapPost("/{id:guid}/create-rate", CreateRateAsync)
             .RequireIdempotency()
-            .RequireScope(PricingConstants.Scopes.RateCreate)
+            .RequireScope("dhole.pricing.rate-comparisons.create-rate")
             .RequireScope(PricingConstants.Scopes.ImportFclRateCreateAsRate);
         group.MapPost("/{id:guid}/dismiss", DismissAsync)
-            .RequireScope(PricingConstants.Scopes.RateUpdate);
+            .RequireScope("dhole.pricing.rate-comparisons.dismiss");
 
         return app;
     }

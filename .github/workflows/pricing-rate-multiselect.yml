@@ -5,14 +5,14 @@ on:
     branches: [master, develop]
     paths:
       - 'src/Dhole.Pricing.Api/Endpoints/RateEndpoints.cs'
-      - 'src/Dhole.Pricing.Domain/Rates/PanamaCostaRicaAllInPolicy.cs'
-      - 'tests/Dhole.Pricing.UnitTests/PanamaCostaRicaAllInPolicyTests.cs'
       - 'src/Dhole.Pricing.Application/Features/Rates/GetRates/**'
       - 'src/Dhole.Pricing.Application/Abstractions/Repositories/IRateHeaderRepository.cs'
       - 'src/Dhole.Pricing.Application/Abstractions/Repositories/RateMultiSelectFilters.cs'
       - 'src/Dhole.Pricing.Persistence/Repositories/RateHeaderRepository.cs'
+      - 'src/Dhole.Pricing.Domain/Rates/PanamaCostaRicaAllInPolicy.cs'
       - 'src/Dhole.Pricing.Domain/Rates/Entities/RateHeader.cs'
       - 'src/Dhole.Pricing.Application/Features/Rates/RateRevisionSnapshotFactory.cs'
+      - 'tests/Dhole.Pricing.UnitTests/PanamaCostaRicaAllInPolicyTests.cs'
       - 'tests/Dhole.Pricing.UnitTests/RateCommercialQuoteSnapshotTests.cs'
       - '.github/workflows/pricing-rate-multiselect.yml'
 
