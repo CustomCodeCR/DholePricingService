@@ -1,3 +1,7 @@
+## [4.2.5] - 2026-12-16
+
+- Replay the identified historical QUO with its persisted quotation and eligible completed same-option request attachment references, using a distinct durable correlation key. CI and staging pending.
+
 ## [4.2.4] - 2026-12-16
 
 - Preserve single and multiple assigned IDTRAs on acceptance; suppress stale allocation events and replay verified historical identifiers idempotently. Invalid legacy identifiers remain for review. CI and staging pending.
