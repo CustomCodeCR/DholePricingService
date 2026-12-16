@@ -23,6 +23,79 @@ public sealed class OperationsReviewRequestIdentityTests
     };
 
     [TestMethod]
+    public void HistoricalIncotermReferenceRequiresOneUnambiguousBusinessCode()
+    {
+        static string? Resolve(string? value) =>
+            Dhole.Pricing.Application.Features.Rates.GetRateRevisions.GetRateRevisionsQueryHandler.NormalizeIncotermReference(value);
+        Assert.AreEqual("FOB", Resolve("FOB - Free on Board"));
+        Assert.AreEqual("EXW", Resolve("exw"));
+        Assert.IsNull(Resolve("INC-2026-004"));
+        Assert.IsNull(Resolve("FOB / EXW"));
+    }
+
+    [TestMethod]
+    public void LegacyExwRecoveryUsesOperationsStreamAndPreservesDeploymentOverride()
+    {
+        const string key = "Redis:Streams:Destinations:pricing.operations-review.recovery-requested.v1";
+        var config = new Microsoft.Extensions.Configuration.ConfigurationManager();
+        config["Redis:Streams:DefaultStreamName"] = "dhole.pricing.events";
+        Dhole.Pricing.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions.EnsureOperationsReviewRecoveryRoute(config);
+        Assert.AreEqual("dhole.operations.events", config[key]);
+        config[key] = "isolated.operations.events";
+        Dhole.Pricing.Infrastructure.DependencyInjection.InfrastructureServiceCollectionExtensions.EnsureOperationsReviewRecoveryRoute(config);
+        Assert.AreEqual("isolated.operations.events", config[key]);
+        Assert.AreEqual("dhole.pricing.events", config["Redis:Streams:DefaultStreamName"]);
+    }
+
+    [TestMethod]
+    public void PreferredPricingStepIsDerivedFromStructuredDifferencesNotTheReason()
+    {
+        const string cost = """{"schemaVersion":1,"commercialRevision":2,"rows":[{"Field":"cost:freight","Status":"CHANGED"}]}""";
+        const string mixed = """{"schemaVersion":1,"commercialRevision":2,"rows":[{"Field":"cost:freight","Status":"CHANGED"},{"Field":"incoterm","Status":"CHANGED"}]}""";
+        const string empty = """{"schemaVersion":1,"commercialRevision":2,"rows":[]}""";
+        Assert.AreEqual(7, PricingOperationsReviewRequest.PreferredPricingStepFor("QUOTE_DISCREPANCY", cost));
+        Assert.AreEqual(5, PricingOperationsReviewRequest.PreferredPricingStepFor("QUOTE_DISCREPANCY", mixed));
+        Assert.IsNull(PricingOperationsReviewRequest.PreferredPricingStepFor("QUOTE_DISCREPANCY", empty));
+        Assert.IsNull(PricingOperationsReviewRequest.PreferredPricingStepFor("PICKUP", cost));
+        Assert.IsNull(PricingOperationsReviewRequest.PreferredPricingStepFor("QUOTE_DISCREPANCY", "{"));
+    }
+
+    [TestMethod]
+    public void CurrentAcceptedReferenceIsExplicitExactAndNeverASubstituteForHistory()
+    {
+        var accepted = Dhole.Pricing.Domain.Rates.Enums.RateStatus.AcceptedByClient;
+        var open = Dhole.Pricing.Domain.Rates.Enums.RateStatus.Open;
+        bool Project(int? expected, int actual, Dhole.Pricing.Domain.Rates.Enums.RateStatus status, bool pending = false, bool acceptedAt = true, bool exists = false)
+            => Dhole.Pricing.Application.Features.Rates.GetRateRevisions.GetRateRevisionsQueryHandler.CanProjectAcceptedReference(expected, actual, status, pending, acceptedAt, exists);
+        Assert.IsTrue(Project(2, 2, accepted));
+        Assert.IsFalse(Project(null, 2, accepted));
+        Assert.IsFalse(Project(1, 2, accepted));
+        Assert.IsFalse(Project(2, 2, open));
+        Assert.IsFalse(Project(2, 2, accepted, pending: true));
+        Assert.IsFalse(Project(2, 2, accepted, acceptedAt: false));
+        Assert.IsFalse(Project(2, 2, accepted, exists: true));
+    }
+
+    [TestMethod]
+    public void HistoricalDiscrepancyWithoutEvidenceCanRecoverOnlyItsOwnOpenRequest()
+    {
+        var request = Original();
+        request.ServiceId = request.OperationsRequestId;
+        Assert.IsTrue(request.CanRecoverMissingEvidence);
+        request.EvidenceJson = "{}";
+        Assert.IsFalse(request.CanRecoverMissingEvidence);
+        request.EvidenceJson = null;
+        request.PreparedRevisionNumber = 2;
+        Assert.IsFalse(request.CanRecoverMissingEvidence);
+        request.PreparedRevisionNumber = null;
+        request.Status = "RESOLVED_MODIFIED";
+        Assert.IsFalse(request.CanRecoverMissingEvidence);
+        request.Status = "PENDING_REVIEW";
+        request.ServiceId = Guid.NewGuid();
+        Assert.IsFalse(request.CanRecoverMissingEvidence);
+    }
+
+    [TestMethod]
     public void IdenticalReplayStillMatchesAfterCommercialDecision()
     {
         var stored = Original();
@@ -60,6 +133,15 @@ public sealed class OperationsReviewRequestIdentityTests
         Assert.IsFalse(review.CanClaim(other, null, now));
         Assert.IsFalse(review.CanClaim(actor, null, now));
         Assert.IsTrue(review.CanClaim(actor, token, now));
+        Assert.IsTrue(review.CanClaim(actor, null, now, recoverOwnLease: true));
+        Assert.IsTrue(review.CanClaim(actor, Guid.NewGuid(), now, recoverOwnLease: true));
+        Assert.IsFalse(review.CanClaim(other, null, now, recoverOwnLease: true));
+        Assert.IsFalse(review.CanClaim(Guid.Empty, null, now, recoverOwnLease: true));
+        var replacementToken = Guid.NewGuid();
+        review.LockToken = replacementToken;
+        Assert.IsFalse(review.OwnsLease(actor, token, now));
+        Assert.IsTrue(review.OwnsLease(actor, replacementToken, now));
+        review.LockToken = token;
         Assert.IsTrue(review.OwnsLease(actor, token, now));
         var commercialVersion = review.Version;
         review.WorkStatus = "RequestedFromProvider";
@@ -70,6 +152,37 @@ public sealed class OperationsReviewRequestIdentityTests
         Assert.IsFalse(review.OwnsLease(actor, token, now.AddMinutes(3)));
         review.Status = "RESOLVED_MODIFIED";
         Assert.IsFalse(review.CanClaim(actor, token, now));
+        Assert.IsFalse(review.CanClaim(actor, null, now, recoverOwnLease: true));
+    }
+
+    [TestMethod]
+    public void VerifiedExwRecoveryPreservesExistingRequestAndRejectsMismatchedIdentity()
+    {
+        var original = Original();
+        original.ServiceCode = "PICKUP";
+        original.Reason = PricingOperationsReviewRequest.LegacyExwReason;
+        var replay = Copy(original);
+        var proposal = Copy(original);
+        proposal.ServiceId = original.OperationsRequestId;
+        proposal.ServiceCode = "QUOTE_DISCREPANCY";
+        proposal.Reason = "Recotización integral requerida: Incoterm FOB → EXW";
+        proposal.EvidenceJson = """{"schemaVersion":1,"commercialRevision":1,"rows":[{"Field":"incoterm","Current":"EXW","Status":"CHANGED"},{"Field":"pickupAddress","Current":"Factory A","Status":"CHANGED"}]}""";
+        var id = original.Id;
+        var time = original.RequestedAtUtc;
+        var token = Guid.NewGuid();
+        original.LockToken = token;
+        Assert.IsFalse(original.TryRecoverLegacyExw(proposal, replay.ServiceId, "OTHER", 1));
+        Assert.IsFalse(original.TryRecoverLegacyExw(proposal, replay.ServiceId, replay.ServiceCode, 2));
+        Assert.IsTrue(original.TryRecoverLegacyExw(proposal, replay.ServiceId, replay.ServiceCode, 1));
+        Assert.AreEqual(id, original.Id);
+        Assert.AreEqual(time, original.RequestedAtUtc);
+        Assert.AreEqual(token, original.LockToken);
+        Assert.AreEqual(2L, original.Version);
+        Assert.IsTrue(original.IsRecoveredLegacyReplay(replay));
+        replay.ServiceId = Guid.NewGuid();
+        Assert.IsFalse(original.IsRecoveredLegacyReplay(replay));
+        original.PreserveRecoveredLegacyIdentity(proposal);
+        Assert.AreEqual(original.EvidenceJson, proposal.EvidenceJson);
     }
 
     [TestMethod]

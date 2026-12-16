@@ -20,7 +20,7 @@ public static class OperationsPricingReviewEndpoints
 {
     public sealed record DecisionRequest(string Outcome, string Reason, long ExpectedVersion);
     public sealed record SavedRevisionRequest(Guid RateId, int RevisionNumber);
-    public sealed record WorkLeaseRequest(Guid? Token);
+    public sealed record WorkLeaseRequest(Guid? Token, bool RecoverOwnLease = false);
     public sealed record WorkStatusRequest(Guid Token, string WorkStatus);
     private static readonly TimeSpan WorkLeaseDuration = TimeSpan.FromMinutes(2);
 
@@ -47,7 +47,8 @@ public static class OperationsPricingReviewEndpoints
         });
 
         api.MapGet("/", async (
-            int? page, int? pageSize, string? status, bool? activeOnly, Guid? reviewId, HttpContext http, ServiceDbContext db,
+            int? page, int? pageSize, string? status, bool? activeOnly, Guid? reviewId,
+            Guid? operationsRequestId, Guid? caseId, Guid? acceptedOptionId, HttpContext http, ServiceDbContext db,
             CancellationToken ct) =>
         {
             if (!IsPricingReviewer(http.User)) return Results.Forbid();
@@ -55,6 +56,17 @@ public static class OperationsPricingReviewEndpoints
             var limit = Math.Clamp(pageSize ?? 25, 1, 100);
             var query = db.OperationsReviewRequests.AsNoTracking();
             if (reviewId.HasValue) query = query.Where(x => x.Id == reviewId.Value);
+            // Resolve an already-open canonical review for this exact case and QUO,
+            // never choose a different request by QUO number or mutable text.
+            if (operationsRequestId.HasValue || caseId.HasValue || acceptedOptionId.HasValue)
+            {
+                if (operationsRequestId is not Guid requestId || requestId == Guid.Empty ||
+                    caseId is not Guid sourceCaseId || sourceCaseId == Guid.Empty ||
+                    acceptedOptionId is not Guid sourceRateId || sourceRateId == Guid.Empty)
+                    return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_REFERENCE_INVALID" });
+                query = query.Where(x => x.OperationsRequestId == requestId && x.CaseId == sourceCaseId &&
+                    x.AcceptedOptionId == sourceRateId && x.ServiceCode == "QUOTE_DISCREPANCY");
+            }
             if (activeOnly == true) query = query.Where(x => x.Status == "PENDING_REVIEW" || x.Status == "REVISION_REQUIRED");
             if (!string.IsNullOrWhiteSpace(status))
             {
@@ -75,6 +87,7 @@ public static class OperationsPricingReviewEndpoints
                         .Select(r => new { r.ClientName, r.ExecutiveName, r.PolName, r.PoeName, r.PodName,
                             r.IncotermName, r.IncotermCode, r.ContainerTypeName, r.ContainerQuantity, r.ShipmentMode }).FirstOrDefault(),
                     x.Reason, x.EvidenceJson, x.RequestedBy, x.Status, x.RequestedAtUtc, x.DecidedAtUtc,
+                    preferredPricingStep = PricingOperationsReviewRequest.PreferredPricingStepFor(x.ServiceCode, x.EvidenceJson),
                     x.DecisionReason, x.Version, x.PreparedRevisionNumber,
                     rateStatus = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId).Select(r => r.Status.ToString()).FirstOrDefault(),
                     x.LockedByUserId, x.LockedByName, x.LockExpiresAtUtc, x.WorkStatus, x.WorkVersion,
@@ -88,7 +101,7 @@ public static class OperationsPricingReviewEndpoints
         });
 
         api.MapPost("/{reviewId:guid}/claim", async (Guid reviewId, WorkLeaseRequest input,
-            HttpContext http, ServiceDbContext db, CancellationToken ct) =>
+            HttpContext http, ServiceDbContext db, IIntegrationEventOutboxWriter integrationEvents, CancellationToken ct) =>
         {
             if (!CanUpdateRate(http.User)) return Results.Forbid();
             var actor = UserId(http.User);
@@ -96,8 +109,16 @@ public static class OperationsPricingReviewEndpoints
             var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
             if (review is null) return Results.NotFound();
             var now = DateTimeOffset.UtcNow;
-            if (!review.CanClaim(actor, input.Token, now))
-                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_CLAIMED", ownerName = review.LockedByName });
+            if (!review.IsOpen)
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED",
+                    message = "La solicitud ya no está abierta para modificación." });
+            // Only explicit recovery by the authenticated owner may rotate a lost token.
+            if (!review.CanClaim(actor, input.Token, now, input.RecoverOwnLease))
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_CLAIMED",
+                    ownerName = review.LockedByName, expiresAtUtc = review.LockExpiresAtUtc,
+                    message = review.LockedByUserId == actor
+                        ? "Tiene una reserva de esta solicitud en otra pestaña. Pulse Recuperar reserva para continuar aquí."
+                        : $"La solicitud está siendo atendida por {review.LockedByName ?? "otro usuario"}. Espere a que se libere la reserva." });
             var name = (http.User.FindFirst(ClaimTypes.Name)?.Value ?? http.User.FindFirst("name")?.Value ??
                 http.User.FindFirst("preferred_username")?.Value ?? http.User.Identity?.Name ?? "Usuario de Pricing").Trim();
             review.LockedByUserId = actor;
@@ -106,10 +127,19 @@ public static class OperationsPricingReviewEndpoints
             review.LockExpiresAtUtc = now.Add(WorkLeaseDuration);
             review.WorkStatus ??= "Working";
             review.WorkVersion++;
+            var recoveryPending = review.CanRecoverLegacyExw || review.CanRecoverMissingEvidence;
+            if (recoveryPending)
+                await integrationEvents.WriteAsync("pricing.operations-review.recovery-requested.v1",
+                    "pricing.operations-review.recovery-requested.v1",
+                    new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId, review.CompanyId,
+                        review.ServiceId, review.ServiceCode, review.QuoteId, review.AcceptedOptionId,
+                        review.RequestedBy, review.RequestedAtUtc, expectedVersion = review.Version, requestedByPricing = actor },
+                    correlationId: $"pricing-review-recovery:{review.OperationsRequestId:D}:{review.Version}:{review.WorkVersion}",
+                    cancellationToken: ct);
             try { await db.SaveChangesAsync(ct); }
-            catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
+            catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE", message = "La solicitud cambió durante la operación. Actualice y reintente." }); }
             return Results.Ok(new { token = review.LockToken, ownerName = review.LockedByName,
-                expiresAtUtc = review.LockExpiresAtUtc, review.WorkStatus, review.Version, review.WorkVersion });
+                expiresAtUtc = review.LockExpiresAtUtc, review.WorkStatus, review.Version, review.WorkVersion, recoveryPending });
         }).RequireScope("dhole.pricing.operations-reviews.claim");
 
         api.MapPost("/{reviewId:guid}/heartbeat", async (Guid reviewId, WorkLeaseRequest input,
@@ -185,6 +215,8 @@ public static class OperationsPricingReviewEndpoints
                     currentVersion = review.Version });
             if (review.Status is "NO_PRICE_CHANGE_REQUIRED" or "RESOLVED_MODIFIED" or "REJECTED")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED" });
+            if (review.CanRecoverLegacyExw && decision != "REJECTED")
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_EXW_RECOVERY_REQUIRED" });
             if (review.ServiceCode == "QUOTE_DISCREPANCY" && decision == "NO_PRICE_CHANGE_REQUIRED")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
             review.Status = decision;

@@ -19,5 +19,6 @@ public sealed record GetWizardCostsQuery(
     decimal? WeightKg = null,
     int? Packages = null,
     Guid? ContainerTypeId = null,
-    int? StorageDays = null
+    int? StorageDays = null,
+    bool MetadataOnly = false
 ) : IQuery<Result<CostWizardBundleDto>>;

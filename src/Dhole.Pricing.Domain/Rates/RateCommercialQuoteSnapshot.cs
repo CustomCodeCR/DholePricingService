@@ -80,6 +80,78 @@ public sealed class RateCommercialQuoteSnapshot
 
     public RateCommercialLineSnapshot For(RateDetail detail) => _lines[detail.Id];
 
+    // Customer-facing HBL amount, using the very same quantity and sale
+    // projection as the commercial quotation. No tax, cost or other service.
+    public static (string Currency, decimal Amount)? InternationalDocumentFreight(RateHeader rate,
+        Func<RateDetail, string?> resolveCurrency)
+        => SumDocumentCharges(rate, rate.RateDetails.Where(detail => detail.CostDetailType == CostDetailType.Freight &&
+            !IsTerrestrialRubric(detail.Name)), resolveCurrency);
+
+    private static string DocumentRubric(string name)
+    {
+        var normalized = name.Normalize(System.Text.NormalizationForm.FormD);
+        return string.Concat(normalized.Where(ch => CharUnicodeInfo.GetUnicodeCategory(ch) != UnicodeCategory.NonSpacingMark))
+            .Trim().ToLowerInvariant();
+    }
+
+    private static bool IsTerrestrialRubric(string name)
+    {
+        var rubric = DocumentRubric(name);
+        return Regex.IsMatch(rubric, @"\bterrestre\b|\bland freight\b");
+    }
+
+    // Exact base freight rubric, not a bunker, surcharge, handling or inland delivery.
+    public static bool IsDocumentLandFreight(RateDetail detail) =>
+        detail.CostDetailType is CostDetailType.Freight or CostDetailType.InlandTransport &&
+        Regex.IsMatch(DocumentRubric(detail.Name),
+            @"^(?:flete internacional terrestre|flete terrestre internacional|land freight)(?:\s+(?:pty\s*-\s*crc|panama\s*-\s*costa rica))?(?:\s*[·-]\s*(?:20|40|45|48|53|hc|hq|std|reefer|contenedor)[a-z0-9 '\-]*)?$");
+
+    public static bool IsDocumentOriginCharge(RateDetail detail, RateOperationType operation,
+        CostPortRole? portRole = null, bool originOnlyRoute = false, bool destinationOnlyRoute = false)
+    {
+        if (detail.CostDetailType == CostDetailType.Freight || IsDocumentLandFreight(detail)) return false;
+        var name = DocumentRubric(detail.Name);
+        if (Regex.IsMatch(name, @"\b(destino|destination|entrega|delivery)\b|flete.*terrestre|land freight")) return false;
+        // The same origin/pickup categories used in the commercial quotation.
+        if (Regex.IsMatch(name, @"\b(origen|origin)\b|recole|pick\s*up")) return true;
+        if (portRole is CostPortRole.Poe or CostPortRole.Pod || destinationOnlyRoute) return false;
+        if (portRole == CostPortRole.Pol || originOnlyRoute) return true;
+        return detail.CostDetailType == CostDetailType.OriginCharge ||
+            (detail.CostDetailType == CostDetailType.CustomsCharge && Regex.IsMatch(name, @"exterior|export")) ||
+            (detail.CostDetailType == CostDetailType.AgentCharge && operation == RateOperationType.Export);
+    }
+
+    public static (string Currency, decimal Amount)? SumDocumentCharges(RateHeader rate,
+        IEnumerable<RateDetail> selected, Func<RateDetail, string?> resolveCurrency)
+    {
+        var details = selected.ToArray();
+        if (details.Length == 0 || details.Select(x => x.Id).Distinct().Count() != details.Length) return null;
+        var commercial = Create(rate);
+        var currency = resolveCurrency(details[0]);
+        if (currency is not { Length: 3 } || !currency.All(ch => ch is >= 'A' and <= 'Z') ||
+            details.Any(detail => resolveCurrency(detail) != currency ||
+                commercial.For(detail).SaleSubtotal is < 0m or > 1000000000m)) return null;
+        var amount = decimal.Round(details.Sum(detail => commercial.For(detail).SaleSubtotal), 2, MidpointRounding.AwayFromZero);
+        return amount <= 1000000000m ? (currency, amount) : null;
+    }
+
+    public static bool IsDocumentCountryCode(string? code, string country)
+    {
+        var value = code?.Trim().ToUpperInvariant().Replace(" ", "");
+        return value is not null && (value == country ||
+            (value.Length == 5 && value.StartsWith(country, StringComparison.Ordinal) &&
+             value.All(ch => ch is >= 'A' and <= 'Z' or >= '0' and <= '9')));
+    }
+
+    public static string? DocumentFreightCurrency(string? code, string? name)
+    {
+        var c = code?.Trim().ToUpperInvariant();
+        var n = name?.Trim().ToUpperInvariant();
+        static bool Iso(string? value) => value is { Length: 3 } && value.All(ch => ch is >= 'A' and <= 'Z') && value != "CUR";
+        if (Iso(c)) return Iso(n) && c != n ? null : c;
+        return Iso(n) && (string.IsNullOrEmpty(c) || c.StartsWith("CUR-") || c.StartsWith("CUR_")) ? n : null;
+    }
+
     private static bool IsOwnLclCfs(RateHeader rate, RateDetail detail) =>
         rate.ShipmentMode == ShipmentMode.Lcl
         && string.Equals(detail.Name.Trim(), "CFS", StringComparison.OrdinalIgnoreCase)

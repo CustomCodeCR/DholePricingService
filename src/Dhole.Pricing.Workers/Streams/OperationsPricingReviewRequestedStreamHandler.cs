@@ -21,7 +21,9 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
     private sealed record Request(
         Guid CaseId, string Idtra, Guid CompanyId, Guid ReviewRequestId,
         Guid ServiceId, string ServiceCode, string Reason, Guid RequestedBy,
-        Guid? QuoteId, Guid? AcceptedOptionId, DateTimeOffset? RequestedAtUtc, string? EvidenceJson = null);
+        Guid? QuoteId, Guid? AcceptedOptionId, DateTimeOffset? RequestedAtUtc, string? EvidenceJson = null,
+        Guid? LegacyServiceId = null, string? LegacyServiceCode = null, long? RecoveryPricingVersion = null,
+        int? PreferredPricingStep = null);
 
     private static void ValidateEvidence(string? evidence)
     {
@@ -62,6 +64,19 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             throw new InvalidOperationException("Operations commercial review event is invalid.");
 
         ValidateEvidence(message.EvidenceJson);
+        // New producers include the routing hint; old events remain compatible.
+        // Always validate it against the immutable commercial rows.
+        if (message.PreferredPricingStep.HasValue &&
+            message.PreferredPricingStep != PricingOperationsReviewRequest.PreferredPricingStepFor(
+                message.ServiceCode.Trim().ToUpperInvariant(), message.EvidenceJson))
+            throw new InvalidOperationException("Operations review step disagrees with the persisted evidence.");
+        var isRecovery = message.LegacyServiceId.HasValue || message.LegacyServiceCode is not null || message.RecoveryPricingVersion.HasValue;
+        if (isRecovery && (message.LegacyServiceId is null || message.LegacyServiceId == Guid.Empty ||
+            message.LegacyServiceId == message.ReviewRequestId || string.IsNullOrWhiteSpace(message.LegacyServiceCode) ||
+            message.LegacyServiceCode.Length > 60 || message.RecoveryPricingVersion is null or < 1 ||
+            message.ServiceCode != "QUOTE_DISCREPANCY" || message.ServiceId != message.ReviewRequestId ||
+            message.QuoteId is null || message.AcceptedOptionId is null || message.EvidenceJson is null))
+            throw new InvalidOperationException("Invalid recovery identity.");
         var review = new PricingOperationsReviewRequest
         {
             OperationsRequestId = message.ReviewRequestId,
@@ -81,6 +96,16 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             .SingleOrDefaultAsync(x => x.OperationsRequestId == message.ReviewRequestId, cancellationToken);
         if (previous is not null)
         {
+            if (previous.IsRecoveredLegacyReplay(review)) return;
+            if (isRecovery && previous.IsLegacyExwPickup)
+            {
+                if (!previous.TryRecoverLegacyExw(review, message.LegacyServiceId!.Value,
+                    message.LegacyServiceCode!, message.RecoveryPricingVersion!.Value))
+                    throw new InvalidOperationException("Legacy EXW review changed before verified recovery.");
+                await db.SaveChangesAsync(cancellationToken);
+                return;
+            }
+            previous.PreserveRecoveredLegacyIdentity(review);
             var persistedVersion = previous.EvidenceAmendmentVersion();
             if (!previous.MatchesRequest(review, includeReason: amendmentVersion == 0 && persistedVersion == 0))
                 throw new InvalidOperationException("Conflicting Operations commercial review request identity.");
@@ -107,14 +132,14 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 throw new InvalidOperationException("Conflicting evidence for the same amendment version.");
             if (review.EvidenceJson is not null)
             {
-                if (previous.EvidenceJson is not null && previous.EvidenceJson != review.EvidenceJson)
+                if (!string.IsNullOrWhiteSpace(previous.EvidenceJson) && previous.EvidenceJson != review.EvidenceJson)
                     throw new InvalidOperationException("Conflicting immutable Operations review evidence.");
-                if (previous.EvidenceJson is null)
+                if (string.IsNullOrWhiteSpace(previous.EvidenceJson))
                 {
                     var persisted = await db.OperationsReviewRequests.SingleAsync(x => x.Id == previous.Id, cancellationToken);
-                    if (persisted.EvidenceJson is not null && persisted.EvidenceJson != review.EvidenceJson)
+                    if (!string.IsNullOrWhiteSpace(persisted.EvidenceJson) && persisted.EvidenceJson != review.EvidenceJson)
                         throw new InvalidOperationException("Conflicting immutable Operations review evidence.");
-                    if (persisted.EvidenceJson is null)
+                    if (string.IsNullOrWhiteSpace(persisted.EvidenceJson))
                     {
                         persisted.EvidenceJson = review.EvidenceJson;
                         persisted.Version++;
@@ -125,6 +150,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             return;
         }
 
+        if (isRecovery) throw new InvalidOperationException("Cannot recover an unknown Pricing work item.");
         if (message.AcceptedOptionId.HasValue &&
             !await db.RateHeaders.AsNoTracking().AnyAsync(
                 x => x.Id == message.AcceptedOptionId.Value && !x.IsDeleted,

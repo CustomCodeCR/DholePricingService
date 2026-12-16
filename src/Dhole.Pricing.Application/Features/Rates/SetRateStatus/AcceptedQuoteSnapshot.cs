@@ -33,7 +33,7 @@ public static class AcceptedQuoteSnapshot
         return true;
     }
 
-    public static object Build(RateHeader rate, Guid quoteId, Guid? acceptedActor, Guid? historicalActor = null, string? historicalIdtra = null, IReadOnlyList<string>? historicalIdtras = null, Guid? manualCaseId = null, Guid? quoteLinkRequestId = null)
+    public static object Build(RateHeader rate, Guid quoteId, Guid? acceptedActor, Guid? historicalActor = null, string? historicalIdtra = null, IReadOnlyList<string>? historicalIdtras = null, Guid? manualCaseId = null, Guid? quoteLinkRequestId = null, IReadOnlyList<Guid>? recoveredDocumentStorageIds = null)
     {
         var commercial = RateCommercialQuoteSnapshot.Create(rate);
         var consolidation = rate.ShipmentMode.ToString().Equals("Lcl", StringComparison.OrdinalIgnoreCase)
@@ -137,7 +137,7 @@ public static class AcceptedQuoteSnapshot
                         commercialSaleTotal = line.SaleTotal
                         };
                     }).ToArray(),
-                    documentStorageIds = rate.FinalBackupStorageIds
+                    documentStorageIds = recoveredDocumentStorageIds is null ? rate.FinalBackupStorageIds.ToArray() : recoveredDocumentStorageIds.Concat(rate.FinalBackupStorageIds).Where(x => x != Guid.Empty).Distinct().ToArray()
                 };
     }
 }

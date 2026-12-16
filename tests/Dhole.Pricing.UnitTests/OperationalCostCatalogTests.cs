@@ -1,0 +1,53 @@
+using System.Text.Json;
+using Dhole.Pricing.Domain.Costs.Entities;
+using Dhole.Pricing.Application.Abstractions.Services;
+using Dhole.Pricing.Application.Services;
+
+namespace Dhole.Pricing.UnitTests;
+
+[TestClass]
+public sealed class OperationalCostCatalogTests
+{
+    [TestMethod]
+    public void MetadataMatchesEquipmentWithoutRequiringCommercialPrice()
+    {
+        var matching = Guid.NewGuid();
+        var other = Guid.NewGuid();
+        var rules = JsonSerializer.Serialize(new[] {
+            new CostPricingRule("ContainerType", null, null, matching, 0, 0)
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        Assert.IsTrue(CostPricingRules.MatchesOperationalContext(rules, null, null, matching));
+        Assert.IsFalse(CostPricingRules.MatchesOperationalContext(rules, null, null, other));
+        Assert.IsFalse(CostPricingRules.MatchesOperationalContext(rules, null, null, null));
+        Assert.IsTrue(CostPricingRules.MatchesOperationalContext(null, null, null, null));
+    }
+
+    [TestMethod]
+    public void MetadataRespectsWeightBandsButDoesNotRequireStorageDays()
+    {
+        var rules = JsonSerializer.Serialize(new[] {
+            new CostPricingRule("WeightKg", 1, 500, null, 0, 0, "PerExtraDay", 3)
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        Assert.IsTrue(CostPricingRules.MatchesOperationalContext(rules, 250, null, null));
+        Assert.IsFalse(CostPricingRules.MatchesOperationalContext(rules, 501, null, null));
+        Assert.IsFalse(CostPricingRules.MatchesOperationalContext(rules, null, null, null));
+    }
+    [TestMethod]
+    public void CurrencyUsesCatalogValueNotAdministrativeCode()
+    {
+        var usd = Guid.NewGuid();
+        var eur = Guid.NewGuid();
+        var invalid = Guid.NewGuid();
+        var rows = new[] {
+            new PricingConfigCatalogItem(usd, "currencies", "CUR-2026-001", "dollar", "Dollar", " usd ", null),
+            new PricingConfigCatalogItem(eur, "currencies", "CUR-2026-002", "euro", "Euro", "EUR", null),
+            new PricingConfigCatalogItem(invalid, "currencies", "USD", "invalid", "Invalid", "CUR-2026-001", null),
+        };
+        Assert.AreEqual("USD", OperationalCostCurrency.Resolve(usd, rows));
+        Assert.AreEqual("EUR", OperationalCostCurrency.Resolve(eur, rows));
+        Assert.AreEqual(string.Empty, OperationalCostCurrency.Resolve(invalid, rows));
+        Assert.AreEqual(string.Empty, OperationalCostCurrency.Resolve(Guid.NewGuid(), rows));
+        Assert.AreEqual(string.Empty, OperationalCostCurrency.Resolve(usd, rows.Concat(new[] { rows[0] })));
+    }
+}

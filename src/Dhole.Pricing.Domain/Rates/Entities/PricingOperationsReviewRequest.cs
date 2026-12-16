@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace Dhole.Pricing.Domain.Rates.Entities;
 
@@ -37,14 +38,117 @@ public sealed class PricingOperationsReviewRequest
     public DateTimeOffset? LockExpiresAtUtc { get; set; }
     public string? WorkStatus { get; set; }
 
+    public const string LegacyExwReason = "Servicio de recolección requerido por cambio operativo a EXW.";
+    public bool IsLegacyExwPickup => ServiceCode != "QUOTE_DISCREPANCY" && ServiceId != Guid.Empty &&
+        ServiceId != OperationsRequestId && QuoteId.HasValue && AcceptedOptionId.HasValue &&
+        string.Equals(Reason, LegacyExwReason, StringComparison.Ordinal);
+    public bool CanRecoverLegacyExw => IsLegacyExwPickup && Status == "PENDING_REVIEW" &&
+        DecidedAtUtc is null && PreparedRevisionNumber is null && string.IsNullOrWhiteSpace(EvidenceJson);
+    // A persisted discrepancy from an older producer may not yet have its
+    // immutable evidence. Recover it by request identity, never by comparing the
+    // current quote or inventing a new request.
+    public bool CanRecoverMissingEvidence => ServiceCode == "QUOTE_DISCREPANCY" &&
+        ServiceId != Guid.Empty && ServiceId == OperationsRequestId && QuoteId.HasValue &&
+        AcceptedOptionId.HasValue && Status == "PENDING_REVIEW" && DecidedAtUtc is null &&
+        PreparedRevisionNumber is null && string.IsNullOrWhiteSpace(EvidenceJson);
+
     public bool IsOpen => Status is "PENDING_REVIEW" or "REVISION_REQUIRED";
+
+    // Pure read projection. Historical evidence remains immutable and old
+    // service-only requests must not be mistaken for structured cost changes.
+    public static int? PreferredPricingStepFor(string? serviceCode, string? evidenceJson)
+    {
+        if (serviceCode != "QUOTE_DISCREPANCY" || string.IsNullOrWhiteSpace(evidenceJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(evidenceJson);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object ||
+                !root.TryGetProperty("schemaVersion", out var schema) || schema.ValueKind != JsonValueKind.Number ||
+                !schema.TryGetInt32(out var schemaVersion) || schemaVersion != 1 ||
+                !root.TryGetProperty("commercialRevision", out var revision) || revision.ValueKind != JsonValueKind.Number ||
+                !revision.TryGetInt32(out var revisionNumber) || revisionNumber < 1 ||
+                !root.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array ||
+                rows.GetArrayLength() == 0) return null;
+            var costOnly = true;
+            foreach (var row in rows.EnumerateArray())
+            {
+                if (row.ValueKind != JsonValueKind.Object ||
+                    !row.TryGetProperty("Field", out var field) || field.ValueKind != JsonValueKind.String ||
+                    string.IsNullOrWhiteSpace(field.GetString()) ||
+                    !row.TryGetProperty("Status", out var status) || status.ValueKind != JsonValueKind.String ||
+                    status.GetString() != "CHANGED") return null;
+                costOnly &= field.GetString()!.StartsWith("cost:", StringComparison.Ordinal);
+            }
+            return costOnly ? 7 : 5;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    private bool MatchesBusinessIdentity(PricingOperationsReviewRequest other) =>
+        OperationsRequestId == other.OperationsRequestId && CaseId == other.CaseId &&
+        CompanyId == other.CompanyId && QuoteId == other.QuoteId && AcceptedOptionId == other.AcceptedOptionId &&
+        RequestedBy == other.RequestedBy && string.Equals(Idtra, other.Idtra, StringComparison.Ordinal);
+
+    private (Guid ServiceId, string ServiceCode)? RecoveredLegacyIdentity()
+    {
+        if (string.IsNullOrWhiteSpace(EvidenceJson)) return null;
+        using var doc = JsonDocument.Parse(EvidenceJson);
+        var root = doc.RootElement;
+        if (!root.TryGetProperty("recoveredLegacyServiceId", out var id) || id.ValueKind != JsonValueKind.String ||
+            !id.TryGetGuid(out var legacyId) || !root.TryGetProperty("recoveredLegacyServiceCode", out var code) ||
+            code.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(code.GetString())) return null;
+        return (legacyId, code.GetString()!);
+    }
+
+    public bool IsRecoveredLegacyReplay(PricingOperationsReviewRequest incoming)
+    {
+        var legacy = RecoveredLegacyIdentity();
+        return ServiceCode == "QUOTE_DISCREPANCY" && legacy.HasValue && incoming.IsLegacyExwPickup &&
+            MatchesBusinessIdentity(incoming) && legacy.Value.ServiceId == incoming.ServiceId &&
+            legacy.Value.ServiceCode == incoming.ServiceCode;
+    }
+
+    public void PreserveRecoveredLegacyIdentity(PricingOperationsReviewRequest incoming)
+    {
+        var legacy = RecoveredLegacyIdentity();
+        if (legacy is null || string.IsNullOrWhiteSpace(incoming.EvidenceJson)) return;
+        var node = JsonNode.Parse(incoming.EvidenceJson)!.AsObject();
+        node["recoveredLegacyServiceId"] = legacy.Value.ServiceId.ToString("D");
+        node["recoveredLegacyServiceCode"] = legacy.Value.ServiceCode;
+        incoming.EvidenceJson = node.ToJsonString();
+    }
+
+    public bool TryRecoverLegacyExw(PricingOperationsReviewRequest canonical, Guid legacyId, string legacyCode, long expectedVersion)
+    {
+        if (!CanRecoverLegacyExw || Version != expectedVersion || ServiceId != legacyId || ServiceCode != legacyCode ||
+            !MatchesBusinessIdentity(canonical) || canonical.ServiceId != OperationsRequestId ||
+            canonical.ServiceCode != "QUOTE_DISCREPANCY" || string.IsNullOrWhiteSpace(canonical.EvidenceJson)) return false;
+        var node = JsonNode.Parse(canonical.EvidenceJson)?.AsObject();
+        if (node?["rows"] is not JsonArray rows) return false;
+        var terms = rows.OfType<JsonObject>().Where(row =>
+            row["Field"]?.ToString() == "incoterm" && row["Current"]?.ToString() == "EXW" &&
+            row["Status"]?.ToString() == "CHANGED").ToArray();
+        if (terms.Length != 1 || (!rows.OfType<JsonObject>().Any(row => row["Field"]?.ToString() == "pickupAddress" &&
+                row["Status"]?.ToString() == "CHANGED" && !string.IsNullOrWhiteSpace(row["Current"]?.ToString())) &&
+            string.IsNullOrWhiteSpace(terms[0]["ConfirmedPickupAddress"]?.ToString()))) return false;
+        node["recoveredLegacyServiceId"] = ServiceId.ToString("D");
+        node["recoveredLegacyServiceCode"] = ServiceCode;
+        ServiceId = canonical.ServiceId;
+        ServiceCode = canonical.ServiceCode;
+        Reason = canonical.Reason;
+        EvidenceJson = node.ToJsonString();
+        Version++;
+        // Preserve Pricing ID, requester, original receipt/SLA anchor and active lease.
+        return true;
+    }
     public int SlaHours => Reason.StartsWith("Recotización integral requerida:", StringComparison.Ordinal) ? 24 : 48;
     public DateTimeOffset DueAtUtc => RequestedAtUtc.AddHours(SlaHours);
 
-    public bool CanClaim(Guid actor, Guid? token, DateTimeOffset now) =>
+    public bool CanClaim(Guid actor, Guid? token, DateTimeOffset now, bool recoverOwnLease = false) =>
         IsOpen && actor != Guid.Empty &&
         (LockExpiresAtUtc is null || LockExpiresAtUtc <= now ||
-         (LockedByUserId == actor && token.HasValue && LockToken == token));
+         (LockedByUserId == actor && (recoverOwnLease || (token.HasValue && LockToken == token))));
 
     public bool OwnsLease(Guid actor, Guid token, DateTimeOffset now) =>
         IsOpen && actor != Guid.Empty && token != Guid.Empty && LockedByUserId == actor &&

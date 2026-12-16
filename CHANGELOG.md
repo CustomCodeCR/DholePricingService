@@ -1,6 +1,78 @@
-## [4.0.5] - 2026-12-14
+## [4.2.5] - 2026-12-16
 
-- Add functional worker readiness from real outbox and Redis consumer processing cycles and existing native health checks; publish a bounded local snapshot without exposing network ports. CI and staging pending.
+- Replay the identified historical QUO with its persisted quotation and eligible completed same-option request attachment references, using a distinct durable correlation key. CI and staging pending.
+
+## [4.2.4] - 2026-12-16
+
+- Preserve single and multiple assigned IDTRAs on acceptance; suppress stale allocation events and replay verified historical identifiers idempotently. Invalid legacy identifiers remain for review. CI and staging pending.
+
+## [4.2.3] - 2026-12-15
+
+- Align component and native build metadata with coordinated Dhole 7.9.5 recovery; preserve existing application behavior and require CI/staging before production promotion.
+
+## [4.2.2] - 2026-12-15
+
+- Apply the shared Reports machine credential overlay in staging and production. Validate all three independent credential mappings against the running Reports API before replacing Pricing containers. Preserve Dynamics, lease, exact-image, PDF and realtime checks. CI and staging pending.
+
+## [4.2.1] - 2026-12-15
+
+- Explicitly recover the authenticated owner’s Operations QUO reservation without permitting foreign lease takeover; preserve the existing revision evidence and shared wizard. CI and authenticated staging pending.
+
+## [4.2.0] - 2026-12-15
+
+- Project separate HBL maritime freight, origin EXW charges and exact Panama–Costa Rica international road freight from authorized QUO sale subtotals. Never expose internal costs or combine currencies.
+
+## [4.1.12] - 2026-12-15
+
+- Verify the Pricing lease and exact legacy request before forwarding explicit recovery through the common Operations/Sales modification endpoint. Allow resolving the canonical existing commercial review by its case, rate and business request identity.
+
+## [4.1.11] - 2026-12-15
+
+- Resolve the exact historical Operations review Incoterm from its catalog identity without rewriting immutable Pricing snapshot JSON. Expose a separate verified reference code and retain the existing revision/lease contracts.
+
+## [4.1.10] - 2026-12-15
+
+- Recover authorized HBL international freight sale from the linked accepted QUO without exposing internal costs; preserve commercial handoff 7.8.9.
+
+## [4.1.9] - 2026-12-15
+
+- Include persisted inland pickup and delivery locations in immutable rate revision snapshots used by the shared commercial modification handoff. Existing revisions remain immutable; no backfill of unknown addresses from current quotes.
+
+## [4.1.8] - 2026-12-15
+
+- Recover original persisted historical operational discrepancy evidence and exact accepted revision through existing messaging; preserve identity and verified EXW pickup. Full request lifecycle parity remains outside this patch.
+
+## [4.1.7] - 2026-12-15
+
+- Share the existing seller modification POST entry point with Operations while preserving seller authorization and accepted-quote restrictions. Delegate case-authorized, revision-bound Operations submissions to the existing transactional command; preserve retry and reconciliation semantics. Coordinated CI and staging pending.
+
+## [4.1.6] - 2026-12-15
+
+- Separate hosted PR image validation from staging and production deployment triggers. Preserve EF migration checks and both image builds, with no PR artifact export. Retain exact-commit images, host lease, health checks and Reports smoke tests for deployments. Upgrade staging actions to Node.js 24 compatible releases; production action versions unchanged pending runner verification. CI and staging pending; production not authorized.
+
+## [4.1.5] - 2026-12-15
+
+- Expose the exact current accepted QUO revision through opt-in historical reference lookup without creating a history row or replacing a different revision. Coordinated CI and authenticated staging acceptance pending.
+
+## [4.1.4] - 2026-12-15
+
+- Validate the optional preferred Pricing step against immutable Operations evidence and expose the derived step without changing historical requests. Coordinated candidate; CI and authenticated staging pending.
+
+## [4.1.3] - 2026-12-14
+
+- Route legacy EXW recovery requests explicitly to the Operations Redis stream in the Pricing publisher configuration. Preserve the original work item, lease and immutable accepted-quote safeguards. CI and authenticated staging acceptance required.
+
+## [4.1.2] - 2026-12-14
+
+- Request verified recovery of linked pending legacy EXW pickup through the existing Pricing lease and transactional outbox; preserve existing work item identity and commercial decision safeguards when Operations delivers canonical evidence. Candidate 7.5.7; CI and staging pending.
+
+## [4.1.1] - 2026-12-14
+
+- Resolve operational charge currency from the active Config catalog Value by CurrencyId. Never return internal identifiers or assume a currency when the reference is invalid.
+
+## [4.1.0] - 2026-12-14
+
+- Expose contextual operational charge metadata without financial amounts, using the existing quote matcher and catalog supplier. Ecosystem 7.4.0; CI and staging pending.
 
 ## [4.0.4] - 2026-12-13
 

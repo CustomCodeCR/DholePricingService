@@ -1,3 +1,5 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using Dhole.Pricing.Application.Abstractions.Reports;
 using System.Globalization;
 using System.Text.Json.Nodes;
@@ -54,6 +56,10 @@ public static class RateEndpoints
             .RequireScope("dhole.pricing.operations-quotes.search");
         operations.MapGet("/consolidations", GetOperationsConsolidationsAsync)
             .RequireScope("dhole.pricing.operations-quotes.view-consolidations");
+        // Only the freight sale of an authorized HBL, never the commercial DTO.
+        operations.MapGet("/document-freight/{caseId:guid}", GetOperationsDocumentFreightAsync)
+            .RequireScope("dhole.operations.documents.create")
+            .RequireScope("dhole.operations.documents.view");
         operations.MapGet("/{rateId:guid}", GetOperationsQuoteAsync)
             .RequireScope("dhole.pricing.operations-quotes.view-detail");
         group.MapGet("/realtime-access", () => Results.Ok())
@@ -1029,6 +1035,104 @@ public static class RateEndpoints
         return Results.Ok(await ReadOperationsConsolidationsAsync(db, ct));
     }
 
+    private sealed record HblFreightReference(Guid CaseId, long CaseVersion, Guid AccountId,
+        string Idtra, string Modality, Guid? QuoteId, Guid? RateId, bool Multimodal = false,
+        Guid? PoeId = null, Guid? PodId = null, bool PanamaCostaRicaRouteVerified = false);
+
+    private static async Task<IResult> GetOperationsDocumentFreightAsync(Guid caseId,
+        HttpContext http, ServiceDbContext db, IHttpClientFactory clients,
+        IPricingConfigCatalogClient catalog, CancellationToken ct)
+    {
+        // A public caller cannot choose another customer's rate ID. Operations
+        // independently checks the case, actual document owner and exact option.
+        if (!AuthenticationHeaderValue.TryParse(http.Request.Headers.Authorization.ToString(), out var bearer)
+            || !string.Equals(bearer.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase))
+            return Results.Forbid();
+        HblFreightReference? reference;
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get,
+                $"api/operations/cases/{caseId:D}/documents/v2?prepareOwnHblFreightReference=true");
+            request.Headers.Authorization = bearer;
+            using var response = await clients.CreateClient("DholeOperationsModification")
+                .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+            if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)
+                return Results.Forbid();
+            if (!response.IsSuccessStatusCode) return Results.NotFound();
+            reference = await response.Content.ReadFromJsonAsync<HblFreightReference>(cancellationToken: ct);
+        }
+        catch (HttpRequestException) { return Results.StatusCode(503); }
+        catch (System.Text.Json.JsonException) { return Results.StatusCode(503); }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return Results.StatusCode(503); }
+        if (reference is null || reference.CaseId != caseId || reference.CaseVersion < 1 ||
+            reference.AccountId == Guid.Empty || !AcceptedQuoteSnapshot.TryReadHistoricalIdtras(reference.Idtra, out var requested) ||
+            requested.Length != 1 || !Enum.TryParse<ShipmentMode>(reference.Modality, true, out var modality) ||
+            modality is not (ShipmentMode.Fcl or ShipmentMode.Lcl)) return Results.NotFound();
+
+        // The fallback is a read of an accepted QUO, not a re-link, acceptance,
+        // or selection of a newer unapproved commercial revision.
+        var query = OperationsAcceptedQuotes(db).Where(rate =>
+            rate.ClientAccountId == reference.AccountId && rate.ShipmentMode == modality);
+        if (reference.RateId is Guid rateId)
+            query = query.Where(rate => rate.Id == rateId);
+        else
+            query = query.Where(rate => rate.IdtraNumber != null && rate.IdtraNumber.Trim() == reference.Idtra);
+        var matches = await query.Include(rate => rate.RateDetails).Include(rate => rate.RateContainers)
+            .AsSplitQuery().Take(2).ToArrayAsync(ct);
+        if (matches.Length != 1) return Results.NotFound();
+        var selected = matches[0];
+        if (!string.IsNullOrWhiteSpace(selected.IdtraNumber) &&
+            (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(selected.IdtraNumber, out var ids) ||
+             ids.Length != 1 || !string.Equals(ids[0], reference.Idtra, StringComparison.Ordinal)))
+            return Results.Conflict(new { code = "PRICING_HBL_FREIGHT_ALLOCATION_REQUIRED" });
+        if (string.IsNullOrWhiteSpace(selected.IdtraNumber) && !reference.RateId.HasValue)
+            return Results.NotFound();
+
+        var parents = await db.Database.SqlQueryRaw<Guid>(
+            "SELECT parent_rate_id AS \"Value\" FROM pricing.rate_quote_alternatives WHERE rate_id = {0} AND status = 'Selected'",
+            selected.Id).ToArrayAsync(ct);
+        if (parents.Length > 1) return Results.Conflict(new { code = "PRICING_HBL_FREIGHT_OPTION_AMBIGUOUS" });
+        var parent = parents.Length == 1 ? parents[0] : selected.Id;
+        if (reference.QuoteId.HasValue && reference.QuoteId.Value != parent) return Results.NotFound();
+
+        var routeMatches = (!reference.PoeId.HasValue || reference.PoeId == selected.PoeId) &&
+            (!reference.PodId.HasValue || reference.PodId == selected.PodId);
+        var panamaCostaRica = reference.Multimodal && routeMatches &&
+            ((RateCommercialQuoteSnapshot.IsDocumentCountryCode(selected.PoeCode, "PA") &&
+              RateCommercialQuoteSnapshot.IsDocumentCountryCode(selected.PodCode, "CR")) ||
+             (reference.PanamaCostaRicaRouteVerified && reference.PoeId.HasValue && reference.PodId.HasValue &&
+              reference.PoeId == selected.PoeId && reference.PodId == selected.PodId));
+        if (reference.Multimodal && !panamaCostaRica)
+            return Results.Conflict(new { code = "PRICING_HBL_MULTIMODAL_ROUTE_UNVERIFIED" });
+
+        var currencies = await catalog.GetActiveByGroupAsync(PricingConstants.CatalogSlugs.Currencies, ct);
+        string? ResolveCurrency(RateDetail detail)
+        {
+            var iso = Dhole.Pricing.Application.Services.OperationalCostCurrency.Resolve(detail.CurrencyId, currencies);
+            return !string.IsNullOrEmpty(iso) ? iso :
+                RateCommercialQuoteSnapshot.DocumentFreightCurrency(detail.CurrencyCode, detail.CurrencyName);
+        }
+        var freight = RateCommercialQuoteSnapshot.InternationalDocumentFreight(selected, ResolveCurrency);
+        var costIds = selected.RateDetails.Where(x => x.CostId.HasValue).Select(x => x.CostId!.Value).Distinct().ToArray();
+        var sourceCosts = await db.Costs.AsNoTracking().Where(x => costIds.Contains(x.Id)).ToDictionaryAsync(x => x.Id, ct);
+        var origin = RateCommercialQuoteSnapshot.SumDocumentCharges(selected, selected.RateDetails.Where(detail =>
+        {
+            var source = detail.CostId.HasValue && sourceCosts.TryGetValue(detail.CostId.Value, out var cost) &&
+                cost.CostDetailType == detail.CostDetailType ? cost : null;
+            return RateCommercialQuoteSnapshot.IsDocumentOriginCharge(detail, selected.OperationType, source?.PortRole,
+                source?.PolId == selected.PolId && source?.PoeId is null && source?.PodId is null,
+                source?.PolId is null && ((source?.PoeId.HasValue == true && source.PoeId == selected.PoeId) ||
+                    (source?.PodId.HasValue == true && source.PodId == selected.PodId)));
+        }), ResolveCurrency);
+        var land = panamaCostaRica ? RateCommercialQuoteSnapshot.SumDocumentCharges(selected,
+            selected.RateDetails.Where(RateCommercialQuoteSnapshot.IsDocumentLandFreight), ResolveCurrency) : null;
+        http.Response.Headers.CacheControl = "private, no-store";
+        return Results.Ok(new { caseId, reference.CaseVersion, quoteId = parent,
+            rateId = selected.Id, currency = freight?.Currency, amount = freight?.Amount,
+            originCurrency = origin?.Currency, originAmount = origin?.Amount,
+            landCurrency = land?.Currency, landAmount = land?.Amount, panamaCostaRica });
+    }
+
     private static async Task<IResult> GetOperationsQuoteAsync(
         Guid rateId, ServiceDbContext db, IQueryDispatcher dispatcher, CancellationToken cancellationToken)
     {
@@ -1091,9 +1195,9 @@ public static class RateEndpoints
     }
 
     private static async Task<IResult> GetRateRevisionsAsync(
-        Guid rateId, IQueryDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken)
+        Guid rateId, int? acceptedReferenceRevision, IQueryDispatcher dispatcher, HttpContext httpContext, CancellationToken cancellationToken)
     {
-        var result = await dispatcher.DispatchAsync(new GetRateRevisionsQuery(rateId), cancellationToken);
+        var result = await dispatcher.DispatchAsync(new GetRateRevisionsQuery(rateId, acceptedReferenceRevision), cancellationToken);
         return EndpointResults.FromResult(result, httpContext);
     }
 

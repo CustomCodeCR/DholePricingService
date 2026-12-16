@@ -95,6 +95,24 @@ public static class CostPricingRules
         return rules.Any(rule => rule.Dimension == "ContainerType");
     }
 
+    /// <summary>Matches the cargo dimensions without resolving a commercial amount.
+    /// Storage-day adjustments and zero prices do not suppress operational catalog choices.</summary>
+    public static bool MatchesOperationalContext(
+        string? json, decimal? weightKg, int? packages, Guid? containerTypeId)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return true;
+        var rules = JsonSerializer.Deserialize<CostPricingRule[]>(json, JsonOptions) ?? [];
+        return rules.Any(rule => rule.Dimension switch
+        {
+            "WeightKg" => weightKg is > 0 && weightKg >= (rule.MinValue ?? decimal.MinValue)
+                && weightKg <= (rule.MaxValue ?? decimal.MaxValue),
+            "Packages" => packages is > 0 && packages >= (rule.MinValue ?? decimal.MinValue)
+                && packages <= (rule.MaxValue ?? decimal.MaxValue),
+            "ContainerType" => containerTypeId.HasValue && rule.ContainerTypeId == containerTypeId,
+            _ => false
+        });
+    }
+
     /// <returns>false if configured conditions lack a matching cargo context; callers must not apply a default amount.</returns>
     public static bool TryResolve(
         string? json, decimal? weightKg, int? packages, Guid? containerTypeId,

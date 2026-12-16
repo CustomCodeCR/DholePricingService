@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Dhole.Pricing.Worker.Workers;
 
-/// <summary>Staging-controlled historical import; no mutation of Pricing records.</summary>
+/// <summary>Idempotent historical import and explicit-IDTRA reconciliation; no mutation of Pricing records.</summary>
 internal sealed class PricingHistoricalIdtraWorker(
     ServiceDbContext db,
     IIntegrationEventOutboxWriter outbox,
@@ -18,7 +18,7 @@ internal sealed class PricingHistoricalIdtraWorker(
     public string Name => "pricing.historical-idtra";
     public async Task ExecuteAsync(IWorkerExecutionContext context, CancellationToken ct)
     {
-        if (!configuration.GetValue("Pricing:HistoricalIdtra:Enabled", false)) return;
+        if (!configuration.GetValue("Pricing:HistoricalIdtra:Enabled", true)) return;
         // Do not fabricate a commercial acceptance date or associate an ambiguous
         // legacy identifier. Surface excluded records in the migration log.
         const int batch = 100;
@@ -70,11 +70,29 @@ internal sealed class PricingHistoricalIdtraWorker(
                         var inserted = 0;
                         foreach (var idtra in idtras)
                         {
-                            var eventKey = idtras.Length == 1 ? key : key + ":" + idtra;
+                            // One explicitly identified reconciliation: read only the exact
+                            // accepted option and its completed, pre-acceptance seller requests.
+                            // Preserve the regular historical replay for all other quotations.
+                            Guid[]? recoveredDocuments = null;
+                            var recovery = idtras.Length == 1 && idtra == "IDTRA999.12950" &&
+                                rate.QuoNumber == "QUO-00000-000722";
+                            if (recovery)
+                            {
+                                var payloads = await db.RateRequests.AsNoTracking()
+                                    .Where(x => x.RateId == rate.Id && x.Status == RateRequestStatus.Completed &&
+                                        x.CompletedAtUtc != null && x.CompletedAtUtc <= rate.AcceptedAtUtc &&
+                                        (x.PreparedRevisionNumber == null || x.PreparedRevisionNumber == rate.RevisionNumber))
+                                    .Select(x => x.PayloadJson).ToArrayAsync(ct);
+                                recoveredDocuments = AcceptedQuoteDocumentReferences.GatherReferences(
+                                    rate.FinalBackupStorageIds, payloads).Select(x => x.Id).ToArray();
+                            }
+                            var eventKey = (recovery ? "historical-idtra-document-recovery-v3:" : "historical-idtra-reconciliation-v2:")
+                                + rate.Id.ToString("N") + ":" + idtra;
                             if (await db.OutboxMessages.AnyAsync(x => x.EventName == "pricing.quote.accepted.v1" &&
                                 x.CorrelationId == eventKey, ct)) continue;
                             await outbox.WriteAsync("pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
-                                AcceptedQuoteSnapshot.Build(rate, parent, null, actor, idtra, idtras), eventKey, ct);
+                                AcceptedQuoteSnapshot.Build(rate, parent, null, actor, idtra, idtras,
+                                     recoveredDocumentStorageIds: recoveredDocuments), eventKey, ct);
                             inserted++;
                         }
                         await db.SaveChangesAsync(ct);
