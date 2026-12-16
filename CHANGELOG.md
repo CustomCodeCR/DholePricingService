@@ -1,3 +1,7 @@
+## [4.2.2] - 2026-12-15
+
+- Apply the shared Reports machine credential overlay in staging and production. Validate all three independent credential mappings against the running Reports API before replacing Pricing containers. Preserve Dynamics, lease, exact-image, PDF and realtime checks. CI and staging pending.
+
 ## [4.2.1] - 2026-12-15
 
 - Explicitly recover the authenticated owner’s Operations QUO reservation without permitting foreign lease takeover; preserve the existing revision evidence and shared wizard. CI and authenticated staging pending.

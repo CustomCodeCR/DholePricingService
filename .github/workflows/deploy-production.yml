@@ -14,6 +14,7 @@ concurrency:
   cancel-in-progress: false
 env:
   COMPOSE_FILE: .dhole-system/deploy/docker-compose.services.yml
+  REPORTS_COMPOSE_OVERRIDE: .dhole-system/scripts/deployment/reports-credentials.compose.yml
   DHOLE_IMAGE_TAG: latest
   DHOLE_NETWORK: dhole
   COMPOSE_PROJECT: dhole
@@ -151,7 +152,12 @@ jobs:
       - name: Verify production server
         run: |
           [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
-          docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" config -q
+          docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" config -q
+      - name: Verify active Reports credentials before Pricing replacement
+        run: |
+          [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
+          set -euo pipefail
+          python3 .dhole-system/scripts/deployment/validate_reports_mapping.py --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT"
       - name: Test Dynamics credential preflight without network
         shell: bash
         run: |
@@ -166,7 +172,7 @@ jobs:
           # never from a GitHub secret or the disposable prepared copy.
           # Fail closed if Compose overrides or omits the same key on pricing-api.
           # docker compose config contains secrets, so inspect it only in memory.
-          python3 - "$DHOLE_ENV_FILE" "$COMPOSE_FILE" "$COMPOSE_PROJECT" <<'PY'
+          python3 - "$DHOLE_ENV_FILE" "$COMPOSE_FILE" "$COMPOSE_PROJECT" "$REPORTS_COMPOSE_OVERRIDE" <<'PY'
           import json
           import subprocess
           import sys
@@ -180,7 +186,7 @@ jobs:
               raise SystemExit("::error::Expected exactly one Dynamics key in /opt/dhole/.env.")
           expected = entries[0].strip('"').strip("'")
           command = ["docker", "compose", "--env-file", sys.argv[1],
-                     "-f", sys.argv[2], "-p", sys.argv[3], "config", "--format", "json"]
+                     "-f", sys.argv[2], "-f", sys.argv[4], "-p", sys.argv[3], "config", "--format", "json"]
           result = subprocess.run(command, text=True, capture_output=True, check=True)
           data = json.loads(result.stdout)
           service = data.get("services", {}).get("pricing-api", {})
@@ -239,7 +245,7 @@ jobs:
               raise SystemExit("::error::Production image is missing the approved 24PIES5TONFTL category mapping. Deployment aborted.")
           print("Production image contains the approved 24-foot FTL mapping.")
           '
-          docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" config --format json | python3 -c '
+          docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" config --format json | python3 -c '
           import json, sys
           services = json.load(sys.stdin).get("services", {})
           environment = services.get("pricing-api", {}).get("environment", {})
@@ -257,14 +263,14 @@ jobs:
           [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
           set -euo pipefail
           # Upgrade the consumer first: the previous worker cannot resolve deferred withdrawal recipients.
-          docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" up -d --no-deps --force-recreate --pull never pricing-workers
-          docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" up -d --no-deps --force-recreate --pull never pricing-api
-          docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" ps pricing-api pricing-workers
+          docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" up -d --no-deps --force-recreate --pull never pricing-workers
+          docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" up -d --no-deps --force-recreate --pull never pricing-api
+          docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" ps pricing-api pricing-workers
       - name: Verify Pricing API health
         run: |
           [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
           set -euo pipefail
-          CONTAINER_ID="$(docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" ps -q pricing-api)"
+          CONTAINER_ID="$(docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" ps -q pricing-api)"
           test -n "$CONTAINER_ID"
           for attempt in $(seq 1 18); do
             STATUS="$(docker inspect --format='{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "$CONTAINER_ID")"
@@ -279,9 +285,9 @@ jobs:
         run: |
           [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
           set -euo pipefail
-          CONTAINER_ID="$(docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" ps -q pricing-api)"
+          CONTAINER_ID="$(docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" ps -q pricing-api)"
           test -n "$CONTAINER_ID"
-          REPORTS_CONTAINER="$(docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -p "$COMPOSE_PROJECT" ps -q reports-api)"
+          REPORTS_CONTAINER="$(docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" ps -q reports-api)"
           test -n "$REPORTS_CONTAINER" || { echo "::error::Reports container not found"; exit 1; }
           for capability in Template QuoteGroup Tabular; do
             pricing_key="$(docker exec "$CONTAINER_ID" printenv "Reports__Client__InternalKeys__$capability")" || { echo "::error::Pricing Reports $capability credential missing"; exit 1; }
