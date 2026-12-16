@@ -133,6 +133,15 @@ public sealed class OperationsReviewRequestIdentityTests
         Assert.IsFalse(review.CanClaim(other, null, now));
         Assert.IsFalse(review.CanClaim(actor, null, now));
         Assert.IsTrue(review.CanClaim(actor, token, now));
+        Assert.IsTrue(review.CanClaim(actor, null, now, recoverOwnLease: true));
+        Assert.IsTrue(review.CanClaim(actor, Guid.NewGuid(), now, recoverOwnLease: true));
+        Assert.IsFalse(review.CanClaim(other, null, now, recoverOwnLease: true));
+        Assert.IsFalse(review.CanClaim(Guid.Empty, null, now, recoverOwnLease: true));
+        var replacementToken = Guid.NewGuid();
+        review.LockToken = replacementToken;
+        Assert.IsFalse(review.OwnsLease(actor, token, now));
+        Assert.IsTrue(review.OwnsLease(actor, replacementToken, now));
+        review.LockToken = token;
         Assert.IsTrue(review.OwnsLease(actor, token, now));
         var commercialVersion = review.Version;
         review.WorkStatus = "RequestedFromProvider";
@@ -143,6 +152,7 @@ public sealed class OperationsReviewRequestIdentityTests
         Assert.IsFalse(review.OwnsLease(actor, token, now.AddMinutes(3)));
         review.Status = "RESOLVED_MODIFIED";
         Assert.IsFalse(review.CanClaim(actor, token, now));
+        Assert.IsFalse(review.CanClaim(actor, null, now, recoverOwnLease: true));
     }
 
     [TestMethod]

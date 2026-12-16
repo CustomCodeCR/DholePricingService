@@ -145,10 +145,10 @@ public sealed class PricingOperationsReviewRequest
     public int SlaHours => Reason.StartsWith("Recotización integral requerida:", StringComparison.Ordinal) ? 24 : 48;
     public DateTimeOffset DueAtUtc => RequestedAtUtc.AddHours(SlaHours);
 
-    public bool CanClaim(Guid actor, Guid? token, DateTimeOffset now) =>
+    public bool CanClaim(Guid actor, Guid? token, DateTimeOffset now, bool recoverOwnLease = false) =>
         IsOpen && actor != Guid.Empty &&
         (LockExpiresAtUtc is null || LockExpiresAtUtc <= now ||
-         (LockedByUserId == actor && token.HasValue && LockToken == token));
+         (LockedByUserId == actor && (recoverOwnLease || (token.HasValue && LockToken == token))));
 
     public bool OwnsLease(Guid actor, Guid token, DateTimeOffset now) =>
         IsOpen && actor != Guid.Empty && token != Guid.Empty && LockedByUserId == actor &&
