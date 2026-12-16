@@ -36,6 +36,21 @@ public sealed class OpeningRateAttachmentReaderTests
     }
 
     [TestMethod]
+    public void SharedReferenceReaderRecoversLegacyStorageIdsAndIgnoresInvalidReferences()
+    {
+        var id = Guid.NewGuid();
+        var payload = JsonSerializer.Serialize(new { form = new { supportDocuments = new[] {
+            new { storageId = id.ToString(), fileName = "Packing List.pdf" },
+            new { storageId = Guid.Empty.ToString(), fileName = "invalid.pdf" },
+            new { storageId = "invalid", fileName = "invalid.pdf" }
+        } } });
+        var result = Dhole.Pricing.Application.Features.Rates.SetRateStatus.AcceptedQuoteDocumentReferences
+            .GatherReferences([id], [payload, "{invalid"]);
+        Assert.AreEqual(1, result.Count);
+        Assert.AreEqual(id, result[0].Id);
+    }
+
+    [TestMethod]
     public void NoFilesStillAllowsTheCommercialPdf()
     {
         var references = OpeningRateAttachmentReader.GatherReferences([], ["{}"]);
