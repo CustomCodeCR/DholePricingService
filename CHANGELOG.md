@@ -1,3 +1,7 @@
+## [4.2.4] - 2026-12-16
+
+- Preserve single and multiple assigned IDTRAs on acceptance; suppress stale allocation events and replay verified historical identifiers idempotently. Invalid legacy identifiers remain for review. CI and staging pending.
+
 ## [4.2.3] - 2026-12-15
 
 - Align component and native build metadata with coordinated Dhole 7.9.5 recovery; preserve existing application behavior and require CI/staging before production promotion.
