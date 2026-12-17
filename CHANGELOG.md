@@ -1,3 +1,8 @@
+## [4.3.2] - 2026-12-17
+
+- Candidate: allow reservation of a validated existing Operations IDTRA for newly saved unaccepted QUOs awaiting management approval, retaining the existing durable stream and approval state. Add reservation status policy tests.
+- Persistent replacement/unlink and staging validation remain pending.
+
 ## [4.3.1] - 2026-12-16
 
 - Authorize commercial acceptance independently from IDTRA linkage, forbid Sales IDTRA mutation and preserve existing IDs.

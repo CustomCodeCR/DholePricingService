@@ -46,7 +46,7 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
             var memberships = await db.Database.SqlQueryRaw<Guid>("SELECT parent_rate_id AS \"Value\" FROM pricing.rate_quote_alternatives WHERE rate_id = {0}", request.RateId).ToArrayAsync(cancellationToken);
             var selected = await db.Database.SqlQueryRaw<Guid>("SELECT parent_rate_id AS \"Value\" FROM pricing.rate_quote_alternatives WHERE rate_id = {0} AND status = 'Selected'", request.RateId).ToArrayAsync(cancellationToken);
             var accepted = rate is { Status: RateStatus.AcceptedByClient, AcceptedAtUtc: not null };
-            var reservable = rate?.Status is RateStatus.Open or RateStatus.Sent or RateStatus.RequestedByClient or RateStatus.Expired;
+            var reservable = IdtraReservationStatusPolicy.CanReserve(rate?.Status);
             var reason = rate is null || (!accepted && !reservable) ||
                 string.IsNullOrWhiteSpace(rate.QuoNumber) ? "QUOTE_NOT_ACCEPTED" :
                 rate.ClientAccountId != request.AccountId ? "QUOTE_CUSTOMER_MISMATCH" :
