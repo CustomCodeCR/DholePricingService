@@ -25,7 +25,8 @@ internal sealed class RateHeaderConfiguration : EntityTypeConfigurationBase<Rate
 
         builder.Property(x => x.ExecutiveName).HasMaxLength(250).IsRequired(false);
 
-        builder.Property(x => x.IdtraNumber).HasMaxLength(2000).IsRequired(false);
+        // Serialize concurrent IDTRA replacements and commercial decisions through EF optimistic concurrency.
+        builder.Property(x => x.IdtraNumber).HasMaxLength(2000).IsRequired(false).IsConcurrencyToken();
         builder.Property(x => x.OtherReferences).HasMaxLength(2000).IsRequired(false);
 
         builder.Property(x => x.QuoNumber).HasMaxLength(100).IsRequired(false);
@@ -169,7 +170,7 @@ internal sealed class RateHeaderConfiguration : EntityTypeConfigurationBase<Rate
         builder.Property(x => x.PendingReapproval).IsRequired().HasDefaultValue(false);
         builder.Property(x => x.ReapprovalReason).HasColumnType("text").IsRequired(false);
 
-        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(50).IsRequired();
+        builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(50).IsRequired().IsConcurrencyToken();
         builder.Property(x => x.LinkedAcceptedRateId).HasColumnName("linked_accepted_rate_id").IsRequired(false);
         builder.Property(x => x.AcceptedAtUtc).IsRequired(false);
         builder.Property(x => x.SellerReceivedAtUtc).IsRequired(false);
