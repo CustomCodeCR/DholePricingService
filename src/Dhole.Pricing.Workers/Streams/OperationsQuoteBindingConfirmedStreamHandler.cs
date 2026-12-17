@@ -56,6 +56,24 @@ internal sealed class OperationsQuoteBindingConfirmedStreamHandler(
                 EntityType: PricingAuditEntityTypes.RateHeader, EntityId: rate.Id,
                 ActorUserId: input.ActorId, Before: before, After: after,
                 Payload: new { Source = MessageType, input.Version, input.Complete, rate.ConfirmedOperationsIdtras }), cancellationToken);
+            // Only a pristine, never claimed job can be corrected in place.
+            // A completed/attempted job retains its payload, ledger key and evidence;
+            // a changed binding then requires a separately reconciled UPSERT.
+            if (confirmedIds is not null && rate.Status == RateStatus.AcceptedByClient)
+            {
+                var pristine = await db.DynamicsQuoteSyncJobs.AsNoTracking().SingleOrDefaultAsync(
+                    j => j.RateId == rate.Id && j.RevisionNumber == rate.RevisionNumber &&
+                         j.Status == "Pending" && j.Attempts == 0 && j.RecoveryAttempt == 0, cancellationToken);
+                if (pristine is not null)
+                {
+                    var payload = JsonNode.Parse(pristine.PayloadJson)!.AsObject();
+                    payload["idtraNumber"] = confirmedIds;
+                    var updatedPayload = payload.ToJsonString();
+                    await db.DynamicsQuoteSyncJobs.Where(j => j.Id == pristine.Id &&
+                        j.Status == "Pending" && j.Attempts == 0 && j.RecoveryAttempt == 0)
+                        .ExecuteUpdateAsync(set => set.SetProperty(j => j.PayloadJson, updatedPayload), cancellationToken);
+                }
+            }
             if (input.AllowAutoEnqueue && confirmedIds is not null && rate.Status == RateStatus.AcceptedByClient &&
                 !await db.DynamicsQuoteSyncJobs.AnyAsync(j => j.RateId == rate.Id, cancellationToken))
             {

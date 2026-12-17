@@ -206,7 +206,9 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                                 ? "La tarifa no tiene IDTRA asignado."
                                 : rate.RevisionNumber != x.RevisionNumber
                                     ? "La incidencia pertenece a una revisión anterior; revisá la versión actual."
-                                    : null;
+                                    : !BindingMatchesPayload(rate.IdtraNumber, x.PayloadJson)
+                                        ? "El IDTRA confirmado cambió; conciliá la oferta existente antes de reenviar."
+                                        : null;
                 return new
                 {
                     x.RateId, x.RevisionNumber, x.Status, x.Attempts,
@@ -273,7 +275,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         var jobs = await db.DynamicsQuoteSyncJobs.AsNoTracking()
             .Where(job => ids.Contains(job.RateId))
             .Select(job => new { job.RateId, job.RevisionNumber,
-                job.Status, job.ResponseJson })
+                job.Status, job.ResponseJson, job.PayloadJson })
             .ToListAsync(cancellationToken);
         var indexed = jobs.ToDictionary(
             job => (job.RateId, job.RevisionNumber),
@@ -282,14 +284,17 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             results = eligible.Select(rate => {
                 indexed.TryGetValue((rate.rateId, rate.RevisionNumber),
                     out var job);
+                var blockReason = GetDiscoveryBindingBlockReason(rate.idtraNumber, rate.confirmedIdtraNumber is null);
+                if (blockReason is null && job is not null && !BindingMatchesPayload(rate.confirmedIdtraNumber, job.PayloadJson))
+                    blockReason = "El IDTRA confirmado cambió; conciliá la oferta existente antes de reenviar.";
                 return new {
                     rate.rateId, rate.QuoNumber, rate.RateCode, rate.RateName, rate.ClientName,
                     rate.idtraNumber, rate.confirmedIdtraNumber, rate.historicalIdtraNumber, rate.OperationalIdtraCaseId,
                     rate.RevisionNumber, rate.TotalSaleAmount, rate.CurrencyCode,
                     jobStatus = job?.Status ?? "NotQueued",
                     bindingVerification = rate.confirmedIdtraNumber is null ? "PendingOperationsConfirmation" : "ConfirmedByOperations",
-                    publishBlockReason = GetDiscoveryBindingBlockReason(rate.idtraNumber, rate.confirmedIdtraNumber is null),
-                    canRetry = GetDiscoveryBindingBlockReason(rate.idtraNumber, rate.confirmedIdtraNumber is null) is null &&
+                    publishBlockReason = blockReason,
+                    canRetry = blockReason is null &&
                         job is not null && CanRetry(job.Status, job.ResponseJson)
                 };
             }),
@@ -300,6 +305,20 @@ public static class DynamicsQuoteDiagnosticsEndpoints
     // Discovery is not an Operations confirmation. Until the cross-service
     // reconciliation is implemented, never advertise changed operational bindings
     // as safe to write via the legacy enqueue/retry contract.
+    internal static bool BindingMatchesPayload(string? currentIdtra, string payload)
+    {
+        if (string.IsNullOrWhiteSpace(currentIdtra)) return false;
+        try
+        {
+            using var json = JsonDocument.Parse(payload);
+            return json.RootElement.ValueKind == JsonValueKind.Object &&
+                json.RootElement.TryGetProperty("idtraNumber", out var idtra) &&
+                idtra.ValueKind == JsonValueKind.String &&
+                string.Equals(idtra.GetString(), currentIdtra, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (JsonException) { return false; }
+    }
+
     internal static string? GetDiscoveryBindingBlockReason(string? idtra, bool operationalOverride)
         => string.IsNullOrWhiteSpace(idtra)
             ? "No hay IDTRA operativo en Pricing."
