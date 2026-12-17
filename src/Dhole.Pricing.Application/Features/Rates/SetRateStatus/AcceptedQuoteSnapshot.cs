@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Domain.Rates;
 using Dhole.Pricing.Domain.Rates.Entities;
 
@@ -33,7 +35,52 @@ public static class AcceptedQuoteSnapshot
         return true;
     }
 
-    public static object Build(RateHeader rate, Guid quoteId, Guid? acceptedActor, Guid? historicalActor = null, string? historicalIdtra = null, IReadOnlyList<string>? historicalIdtras = null, Guid? manualCaseId = null, Guid? quoteLinkRequestId = null, IReadOnlyList<Guid>? recoveredDocumentStorageIds = null)
+    // Existing contract remains compatible; authoritative country codes are additive.
+    // A catalog outage must not undo a definitive commercial acceptance.
+    public static async Task<(string? Origin, string? Destination)> ResolveRoadCountriesAsync(
+        RateHeader rate, IPricingConfigCatalogClient? catalog, CancellationToken ct)
+    {
+        if (catalog is null || rate.ShipmentMode.ToString().ToUpperInvariant() is not ("FTL" or "LTL"))
+            return (null, null);
+        async Task<string?> Resolve(Guid id, string role)
+        {
+            if (id == Guid.Empty) return null;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            timeout.CancelAfter(TimeSpan.FromSeconds(5));
+            try
+            {
+                var item = await catalog.GetActiveByIdAsync(id, timeout.Token);
+                return ReadCountry(item, id, role);
+            }
+            catch (InvalidOperationException) { ct.ThrowIfCancellationRequested(); return null; }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested) { return null; }
+        }
+        var origin = await Resolve(rate.PolId, "pol");
+        var destination = rate.PodId is Guid pod && pod != Guid.Empty
+            ? await Resolve(pod, "pod")
+            : await Resolve(rate.PoeId, "poe");
+        return (origin, destination);
+    }
+
+    public static string? ReadCountry(PricingConfigCatalogItem? item, Guid id, string role)
+    {
+        if (item is null || item.Id != id || id == Guid.Empty || role is not ("pol" or "poe" or "pod") ||
+            !(string.Equals(item.CatalogGroupSlug, role, StringComparison.OrdinalIgnoreCase) ||
+              string.Equals(item.CatalogGroupSlug, "land-" + role, StringComparison.OrdinalIgnoreCase)) ||
+            string.IsNullOrWhiteSpace(item.MetadataJson)) return null;
+        try
+        {
+            using var metadata = JsonDocument.Parse(item.MetadataJson);
+            if (metadata.RootElement.ValueKind != JsonValueKind.Object ||
+                !metadata.RootElement.TryGetProperty("countryCode", out var node) ||
+                node.ValueKind != JsonValueKind.String) return null;
+            var code = node.GetString()?.Trim().ToUpperInvariant();
+            return code is { Length: 2 } && code.All(c => c is >= 'A' and <= 'Z') ? code : null;
+        }
+        catch (JsonException) { return null; }
+    }
+
+    public static object Build(RateHeader rate, Guid quoteId, Guid? acceptedActor, Guid? historicalActor = null, string? historicalIdtra = null, IReadOnlyList<string>? historicalIdtras = null, Guid? manualCaseId = null, Guid? quoteLinkRequestId = null, IReadOnlyList<Guid>? recoveredDocumentStorageIds = null, string? originCountryCode = null, string? destinationCountryCode = null)
     {
         var commercial = RateCommercialQuoteSnapshot.Create(rate);
         var consolidation = rate.ShipmentMode.ToString().Equals("Lcl", StringComparison.OrdinalIgnoreCase)
@@ -80,7 +127,8 @@ public static class AcceptedQuoteSnapshot
                     route = new {
                         polId = rate.PolId, polName = rate.PolName, polCode = rate.PolCode,
                         poeId = rate.PoeId, poeName = rate.PoeName, poeCode = rate.PoeCode,
-                        podId = rate.PodId, podName = rate.PodName, podCode = rate.PodCode
+                        podId = rate.PodId, podName = rate.PodName, podCode = rate.PodCode,
+                        originCountryCode, destinationCountryCode
                     },
                     cargo = new {
                         weightKg = rate.TotalWeightKg,

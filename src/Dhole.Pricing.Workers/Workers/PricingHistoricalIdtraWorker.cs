@@ -1,3 +1,4 @@
+using Dhole.Pricing.Application.Abstractions.Services;
 using System.Data;
 using CustomCodeFramework.Workers.Abstractions;
 using Dhole.Pricing.Application.Abstractions.Messaging;
@@ -13,7 +14,7 @@ internal sealed class PricingHistoricalIdtraWorker(
     ServiceDbContext db,
     IIntegrationEventOutboxWriter outbox,
     IConfiguration configuration,
-    ILogger<PricingHistoricalIdtraWorker> logger) : IBackgroundWorker
+    ILogger<PricingHistoricalIdtraWorker> logger, IPricingConfigCatalogClient? catalog = null) : IBackgroundWorker
 {
     public string Name => "pricing.historical-idtra";
     public async Task ExecuteAsync(IWorkerExecutionContext context, CancellationToken ct)
@@ -68,6 +69,7 @@ internal sealed class PricingHistoricalIdtraWorker(
                         }
                         var parent = alternatives.Length == 1 ? alternatives[0] : rate.Id;
                         var inserted = 0;
+                        (string? Origin, string? Destination)? resolvedCountries = null;
                         foreach (var idtra in idtras)
                         {
                             // One explicitly identified reconciliation: read only the exact
@@ -90,9 +92,12 @@ internal sealed class PricingHistoricalIdtraWorker(
                                 + rate.Id.ToString("N") + ":" + idtra;
                             if (await db.OutboxMessages.AnyAsync(x => x.EventName == "pricing.quote.accepted.v1" &&
                                 x.CorrelationId == eventKey, ct)) continue;
+                            resolvedCountries ??= await AcceptedQuoteSnapshot.ResolveRoadCountriesAsync(rate, catalog, ct);
+                            var countries = resolvedCountries.Value;
                             await outbox.WriteAsync("pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
                                 AcceptedQuoteSnapshot.Build(rate, parent, null, actor, idtra, idtras,
-                                     recoveredDocumentStorageIds: recoveredDocuments), eventKey, ct);
+                                     recoveredDocumentStorageIds: recoveredDocuments,
+                                     originCountryCode: countries.Origin, destinationCountryCode: countries.Destination), eventKey, ct);
                             inserted++;
                         }
                         await db.SaveChangesAsync(ct);
