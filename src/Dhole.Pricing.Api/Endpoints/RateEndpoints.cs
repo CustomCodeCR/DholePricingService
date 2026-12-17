@@ -9,6 +9,7 @@ using System.Security.Claims;
 using CustomCodeFramework.Core.Pagination;
 using CustomCodeFramework.Cqrs.Dispatching;
 using Dhole.Pricing.Api.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Dhole.Pricing.Api.Extensions;
 using Dhole.Pricing.Api.Services;
 using Dhole.Pricing.Application.Abstractions.Messaging;
@@ -141,7 +142,7 @@ public static class RateEndpoints
             .RequireScope("dhole.pricing.rates.reject-margin");
 
         group
-            .MapPatch("/{rateId:guid}/status", SetRateStatusAsync).RequireScope("dhole.pricing.rates.edit-status");
+            .MapPatch("/{rateId:guid}/status", SetRateStatusAsync).RequireAnyScope("dhole.pricing.rates.edit-status", "pricing.rate.client-decision");
 
         // Reenvío explícito de la revisión ya enviada que espera reaprobación
         // del vendedor. No se manipula el estado comercial para forzar un correo.
@@ -2450,6 +2451,9 @@ public static class RateEndpoints
         // The endpoint's granular edit-status policy already authorized the commercial decision.
         // Neither general tariff editing nor QUO–IDTRA linkage is required to accept/reject.
         var isAcceptanceOrRejection = status is RateStatus.AcceptedByClient or RateStatus.RejectedByClient;
+        if (!isAcceptanceOrRejection && !(await httpContext.RequestServices.GetRequiredService<IAuthorizationService>()
+            .AuthorizeAsync(httpContext.User, null, "Scope:dhole.pricing.rates.edit-status")).Succeeded)
+            return Results.Forbid();
         if (!isAcceptanceOrRejection && !canUpdateRateStatus && !canSendFromAccount && !(isClientDecision && canApproveLowMargin))
         {
             return Results.Forbid();

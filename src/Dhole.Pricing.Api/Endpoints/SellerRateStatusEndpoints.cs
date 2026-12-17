@@ -1,5 +1,6 @@
 using CustomCodeFramework.Cqrs.Dispatching;
 using Dhole.Pricing.Api.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Dhole.Pricing.Api.Extensions;
 using Dhole.Pricing.Api.Services;
 using Dhole.Pricing.Application.Abstractions.Auditing;
@@ -25,7 +26,7 @@ public static class SellerRateStatusEndpoints
         app.MapPatch("/api/pricing/seller-rates/{rateId:guid}/status", SetStatusAsync)
             .WithTags("Seller rates")
             .RequireAuthorization()
-            .RequireScope("dhole.pricing.seller-rates.edit-status");
+            .RequireAnyScope("dhole.pricing.seller-rates.edit-status", "pricing.seller-rate.client-decision");
 
         app.MapGet("/api/pricing/seller-rates/{rateId:guid}/options", GetGroupOptionsAsync)
             .WithTags("Seller rates").RequireAuthorization()
@@ -208,6 +209,11 @@ public static class SellerRateStatusEndpoints
                 message = "El vendedor solo puede aceptar, rechazar o cancelar sus cotizaciones.",
             });
         }
+
+        // An acceptance/rejection-only grant never authorizes cancellation.
+        if (status == RateStatus.Cancelled && !(await httpContext.RequestServices.GetRequiredService<IAuthorizationService>()
+            .AuthorizeAsync(httpContext.User, null, "Scope:dhole.pricing.seller-rates.edit-status")).Succeeded)
+            return Results.Forbid();
 
         // Sales records the commercial decision only. Existing identifiers are loaded by the handler.
         if (!string.IsNullOrWhiteSpace(request.IdtraNumber)) return Results.Forbid();
