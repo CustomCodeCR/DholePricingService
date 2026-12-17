@@ -1,3 +1,4 @@
+using Dhole.Pricing.Application.Abstractions.Services;
 using System.Data;
 using CustomCodeFramework.Redis.Streams.Abstractions;
 using CustomCodeFramework.Redis.Streams.Messages;
@@ -15,7 +16,8 @@ namespace Dhole.Pricing.Worker.Streams;
 /// <summary>Reserve an existing IDTRA before acceptance, or link an already accepted QUO without changing commercial terms.</summary>
 internal sealed class OperationsQuoteLinkRequestedStreamHandler(
     ServiceDbContext db, IIntegrationEventOutboxWriter outbox, IPricingAuditService audit,
-    IRateHeaderCacheService cache, ILogger<OperationsQuoteLinkRequestedStreamHandler> logger) : IRedisStreamMessageHandler
+    IRateHeaderCacheService cache, ILogger<OperationsQuoteLinkRequestedStreamHandler> logger,
+    IPricingConfigCatalogClient? catalog = null) : IRedisStreamMessageHandler
 {
     public string MessageType => "operations.quote-link.requested.v1";
     private sealed record Request(Guid RequestId, Guid CaseId, Guid AccountId, Guid CompanyId,
@@ -102,9 +104,13 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
                     await outbox.WriteAsync("pricing.quote-link.unlinked.v1", "pricing.quote-link.unlinked.v1",
                         new { caseId = request.CaseId, quoteLinkRequestId = request.RequestId, rateId = request.RateId }, correlation, cancellationToken);
                 else if (accepted)
+                {
+                    var countries = await AcceptedQuoteSnapshot.ResolveRoadCountriesAsync(rate, catalog, cancellationToken);
                     await outbox.WriteAsync("pricing.quote.linked.v1", "pricing.quote.linked.v1",
-                        AcceptedQuoteSnapshot.Build(rate, parent, null, request.RequestedBy, request.Idtra, ids, request.CaseId, request.RequestId),
+                        AcceptedQuoteSnapshot.Build(rate, parent, null, request.RequestedBy, request.Idtra, ids, request.CaseId, request.RequestId,
+                            originCountryCode: countries.Origin, destinationCountryCode: countries.Destination),
                         correlation, cancellationToken);
+                }
                 else
                     await outbox.WriteAsync("pricing.quote-link.reserved.v1", "pricing.quote-link.reserved.v1",
                         new { caseId = request.CaseId, quoteLinkRequestId = request.RequestId, rateId = request.RateId, request.Idtra },
