@@ -88,7 +88,7 @@ public static class DynamicsQuoteEnqueueRateReader
 
         return new DynamicsQuoteEnqueueRate(
             id, Integer("RevisionNumber"), deleted, EnumName<RateStatus>("Status"),
-            Text("IdtraNumber"), Text("RateCode"), Text("RateName"),
+            Text("ConfirmedOperationsIdtras"), Text("RateCode"), Text("RateName"),
             Text("ClientName"), Text("ExecutiveName"),
             Amount("TotalCostAmount"), Amount("TotalSaleAmount"),
             RequiredText("CurrencyCode"), Text("CurrencyName"),

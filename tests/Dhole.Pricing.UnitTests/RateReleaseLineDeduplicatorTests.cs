@@ -94,4 +94,29 @@ public sealed class RateReleaseLineDeduplicatorTests
 
         Assert.AreEqual(3, rate.RateDetails.Count(d => d.Name == "Release"));
     }
+
+    [TestMethod]
+    public void OperationalIdtraRebindAndUnlinkPreserveDynamicsHistoricalReference()
+    {
+        var rate = CreateRate();
+        var actor = Guid.NewGuid();
+        var target = Guid.NewGuid();
+        rate.SetIdtraNumber("IDTRA999.13060", actor);
+        rate.SetOtherReferences("BL-123", actor);
+        var status = rate.Status;
+        var sale = rate.TotalSaleUsd;
+        var cost = rate.TotalCostUsd;
+        rate.SetOperationalIdtra(target, "IDTRA999.13078", actor);
+        Assert.AreEqual(target, rate.OperationalIdtraCaseId);
+        Assert.AreEqual("IDTRA999.13078", rate.EffectiveOperationalIdtra);
+        Assert.AreEqual("IDTRA999.13060", rate.IdtraNumber);
+        rate.SetOperationalIdtra(null, null, actor);
+        Assert.IsNull(rate.EffectiveOperationalIdtra);
+        Assert.IsNull(rate.OperationalIdtraCaseId);
+        Assert.AreEqual("IDTRA999.13060", rate.IdtraNumber);
+        Assert.AreEqual("BL-123", rate.OtherReferences);
+        Assert.AreEqual(status, rate.Status);
+        Assert.AreEqual(sale, rate.TotalSaleUsd);
+        Assert.AreEqual(cost, rate.TotalCostUsd);
+    }
 }

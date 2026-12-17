@@ -95,6 +95,9 @@ public sealed record RateDto(
     public Guid? ClientLeadId { get; init; }
     public Guid? LinkedAcceptedRateId { get; init; }
     public string? OtherReferences { get; init; }
+    public bool OperationalIdtraOverride { get; init; }
+    public Guid? OperationalIdtraCaseId { get; init; }
+    public string? OperationalIdtraNumber { get; init; }
     public string? CarrierRoute { get; init; }
     public string? CarrierComments { get; init; }
     public Dhole.Pricing.Contracts.Rates.RateInlandServiceLocation? InlandPickupLocation { get; init; }

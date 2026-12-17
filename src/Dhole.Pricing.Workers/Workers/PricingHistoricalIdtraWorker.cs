@@ -26,7 +26,7 @@ internal sealed class PricingHistoricalIdtraWorker(
         for (var offset = 0; ; offset += batch)
         {
             var rates = await db.RateHeaders.AsNoTracking()
-                .Where(r => !r.IsDeleted && r.IdtraNumber != null && r.IdtraNumber != "")
+                .Where(r => !r.IsDeleted && !r.OperationalIdtraOverride && r.IdtraNumber != null && r.IdtraNumber != "")
                 .OrderBy(r => r.Id).Skip(offset).Take(batch)
                 .Include(r => r.RateDetails).Include(r => r.RateContainers).Include(r => r.RateServices)
                 .AsSplitQuery().ToListAsync(ct);

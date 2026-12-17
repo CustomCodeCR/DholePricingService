@@ -352,6 +352,38 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
     public string? ClientName { get; private set; }
     public string? ExecutiveName { get; private set; }
     public string? IdtraNumber { get; private set; }
+    // Operational link is independent of the historical Dynamics reference.
+    public bool OperationalIdtraOverride { get; private set; }
+    public Guid? OperationalIdtraCaseId { get; private set; }
+    public string? OperationalIdtraNumber { get; private set; }
+    public long OperationsBindingVersion { get; private set; }
+    public string? ConfirmedOperationsIdtras { get; private set; }
+
+    // Never overwrite the historical Dynamics reference. This projection is only
+    // written by ordered, confirmed Operations snapshots.
+    public bool ApplyConfirmedOperationsBinding(long version, string? idtras, Guid actor)
+    {
+        if (version <= OperationsBindingVersion) return false;
+        OperationsBindingVersion = version;
+        ConfirmedOperationsIdtras = IdtraNumberNormalizer.NormalizeCsvOrNull(idtras);
+        MarkAsUpdated(DateTime.UtcNow, actor.ToString());
+        AddDomainEvent(new RateHeaderUpdatedDomainEvent(Id, actor));
+        return true;
+    }
+
+    public string? EffectiveOperationalIdtra => OperationalIdtraOverride ? OperationalIdtraNumber : IdtraNumber;
+
+    public void SetOperationalIdtra(Guid? caseId, string? number, Guid actor)
+    {
+        if (caseId == Guid.Empty || caseId.HasValue != !string.IsNullOrWhiteSpace(number))
+            throw new InvalidOperationException("Operational IDTRA requires a verified case identity.");
+        ConfirmedOperationsIdtras = null;
+        OperationalIdtraOverride = true;
+        OperationalIdtraCaseId = caseId;
+        OperationalIdtraNumber = number;
+        MarkAsUpdated(DateTime.UtcNow, actor.ToString());
+        AddDomainEvent(new RateHeaderUpdatedDomainEvent(Id, actor));
+    }
     public string? OtherReferences { get; private set; }
     public string? QuoNumber { get; private set; }
     public string? Includes { get; private set; }
@@ -1486,6 +1518,8 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
         if (normalized.Length > 2000)
             throw new InvalidOperationException("La lista de IDTRA no puede superar los 2000 caracteres.");
 
+        if (!string.Equals(IdtraNumber, normalized, StringComparison.OrdinalIgnoreCase))
+            ConfirmedOperationsIdtras = null;
         IdtraNumber = normalized;
         MarkAsUpdated(DateTime.UtcNow, updatedBy?.ToString());
         AddDomainEvent(new RateHeaderUpdatedDomainEvent(Id, updatedBy));

@@ -61,11 +61,11 @@ rows = [
     row("complete", "I", 1, "Completed", 1, "1 hour", good),
 ]
 result = sql(setup + '''
-CREATE TABLE pricing."RateHeaders" (id text, revision_number integer, status text, is_deleted boolean, idtra_number text);
+CREATE TABLE pricing."RateHeaders" (id text, revision_number integer, status text, is_deleted boolean, confirmed_operations_idtras text);
 INSERT INTO pricing."RateHeaders" VALUES
 ('A',1,'AcceptedByClient',false,'IDTRA1'), ('B',1,'AcceptedByClient',false,'IDTRA2'),
 ('C',1,'AcceptedByClient',false,'IDTRA3'), ('D',2,'AcceptedByClient',false,'IDTRA4'),
-('E',1,'AcceptedByClient',false,'IDTRA5'), ('F',1,'AcceptedByClient',false,''),
+('E',1,'AcceptedByClient',false,'IDTRA5'), ('F',1,'AcceptedByClient',false,NULL),
 ('G',1,'AcceptedByClient',false,'IDTRA7'), ('H',1,'AcceptedByClient',false,'IDTRA8'),
 ('I',1,'AcceptedByClient',false,'IDTRA9');
 INSERT INTO pricing."DynamicsQuoteSyncJobs"

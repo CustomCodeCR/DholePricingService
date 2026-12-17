@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json;
 using CustomCodeFramework.Messaging.Outbox;
 using Dhole.Pricing.Application.Abstractions.Auditing;
@@ -149,7 +150,7 @@ public sealed class PricingAuditService(ServiceDbContext dbContext) : IPricingAu
                 if ((integrationEvent == "pricing.rate.accepted_by_client" ||
                      integrationEvent == "pricing.rate.idtra_assigned" ||
                      integrationEvent == "pricing.rate.accepted_revision_updated") &&
-                    StringProp(after, "idtraNumber") is { Length: > 0 } idtra &&
+                    StringProp(after, "confirmedOperationsIdtras") is { Length: > 0 } idtra &&
                     !string.IsNullOrWhiteSpace(idtra) &&
                     after.TryGetProperty("revisionNumber", out var rev) &&
                     rev.TryGetInt32(out var revisionNumber) && revisionNumber > 0)
@@ -167,13 +168,15 @@ public sealed class PricingAuditService(ServiceDbContext dbContext) : IPricingAu
 
                     if (!alreadyQueued)
                     {
+                        var snapshot = JsonNode.Parse(after.GetRawText())!.AsObject();
+                        snapshot["idtraNumber"] = idtra;
                         dbContext.DynamicsQuoteSyncJobs.Add(new DynamicsQuoteSyncJob
                         {
                             Id = Guid.NewGuid(),
                             EventId = integrationEventId,
                             RateId = rateId,
                             RevisionNumber = revisionNumber,
-                            PayloadJson = after.GetRawText(),
+                            PayloadJson = snapshot.ToJsonString(),
                             Status = "Pending",
                             NextAttemptAtUtc = DateTime.UtcNow,
                             CreatedAtUtc = DateTime.UtcNow

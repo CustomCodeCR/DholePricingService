@@ -1077,16 +1077,18 @@ public static class RateEndpoints
         if (reference.RateId is Guid rateId)
             query = query.Where(rate => rate.Id == rateId);
         else
-            query = query.Where(rate => rate.IdtraNumber != null && rate.IdtraNumber.Trim() == reference.Idtra);
+            query = query.Where(rate => rate.OperationalIdtraOverride ? rate.OperationalIdtraNumber == reference.Idtra : rate.IdtraNumber != null && rate.IdtraNumber.Trim() == reference.Idtra);
         var matches = await query.Include(rate => rate.RateDetails).Include(rate => rate.RateContainers)
             .AsSplitQuery().Take(2).ToArrayAsync(ct);
         if (matches.Length != 1) return Results.NotFound();
         var selected = matches[0];
-        if (!string.IsNullOrWhiteSpace(selected.IdtraNumber) &&
-            (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(selected.IdtraNumber, out var ids) ||
+        if (selected.OperationalIdtraOverride && string.IsNullOrWhiteSpace(selected.OperationalIdtraNumber))
+            return Results.NotFound();
+        if (!string.IsNullOrWhiteSpace(selected.EffectiveOperationalIdtra) &&
+            (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(selected.EffectiveOperationalIdtra, out var ids) ||
              ids.Length != 1 || !string.Equals(ids[0], reference.Idtra, StringComparison.Ordinal)))
             return Results.Conflict(new { code = "PRICING_HBL_FREIGHT_ALLOCATION_REQUIRED" });
-        if (string.IsNullOrWhiteSpace(selected.IdtraNumber) && !reference.RateId.HasValue)
+        if (string.IsNullOrWhiteSpace(selected.EffectiveOperationalIdtra) && !reference.RateId.HasValue)
             return Results.NotFound();
 
         var parents = await db.Database.SqlQueryRaw<Guid>(
