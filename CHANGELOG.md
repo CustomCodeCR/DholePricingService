@@ -1,3 +1,8 @@
+## [4.3.7] - 2026-12-17
+
+- Resolve the persisted Operations binding for discovery, enqueue, validation, retries and pre-send guard; trigger bounded outbox recovery without resending uncertain jobs.
+- Draft only: compile, authenticated staging, real Dynamics payload, 37 job audit and production authorization pending. Do not merge or deploy.
+
 ## [4.3.6] - 2026-12-17
 
 - Preserve confirmed Operations case identifiers, normalize equivalent lookup identities when guarding delivery, and expose the Dynamics IDTRA in diagnostics.
