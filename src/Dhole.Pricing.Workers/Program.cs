@@ -32,6 +32,9 @@ builder.Services.AddPersistence(builder.Configuration);
 
 builder.Services.AddPricingWorker(builder.Configuration);
 
+Dhole.WorkerHealth.WorkerReadiness.Install(builder.Services, "pricing-workers");
+Dhole.WorkerHealth.OutboxReadiness.Install(builder.Services, builder.Configuration);
+Dhole.WorkerHealth.StreamReadiness.Install(builder.Services, builder.Configuration);
 var host = builder.Build();
 
 // El Worker persiste importaciones directamente en PostgreSQL. No puede asumir

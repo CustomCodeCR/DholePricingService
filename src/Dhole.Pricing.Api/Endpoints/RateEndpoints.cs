@@ -2569,6 +2569,10 @@ public static class RateEndpoints
                 acceptedQuoteGroupId = parents[0];
         }
 
+        if (status == RateStatus.AcceptedByClient && !string.IsNullOrWhiteSpace(request.IdtraNumber) &&
+            (!RateIdtraEndpoints.IsPricingIdtraActor(httpContext.User) || !HasScope(httpContext.User, "pricing.idtra.link")))
+            return Results.Forbid();
+
         var acceptanceObservations = status == RateStatus.AcceptedByClient
             ? request.Observations?.Trim() : null;
 
