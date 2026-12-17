@@ -1,5 +1,6 @@
 using CustomCodeFramework.Cqrs.Dispatching;
 using Dhole.Pricing.Api.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Dhole.Pricing.Api.Extensions;
 using Dhole.Pricing.Api.Services;
 using Dhole.Pricing.Application.Abstractions.Auditing;
@@ -25,7 +26,7 @@ public static class SellerRateStatusEndpoints
         app.MapPatch("/api/pricing/seller-rates/{rateId:guid}/status", SetStatusAsync)
             .WithTags("Seller rates")
             .RequireAuthorization()
-            .RequireScope("dhole.pricing.seller-rates.edit-status");
+            .RequireAnyScope("dhole.pricing.seller-rates.edit-status", "pricing.seller-rate.client-decision");
 
         app.MapGet("/api/pricing/seller-rates/{rateId:guid}/options", GetGroupOptionsAsync)
             .WithTags("Seller rates").RequireAuthorization()
@@ -209,6 +210,14 @@ public static class SellerRateStatusEndpoints
             });
         }
 
+        // An acceptance/rejection-only grant never authorizes cancellation.
+        if (status == RateStatus.Cancelled && !(await httpContext.RequestServices.GetRequiredService<IAuthorizationService>()
+            .AuthorizeAsync(httpContext.User, null, "Scope:dhole.pricing.seller-rates.edit-status")).Succeeded)
+            return Results.Forbid();
+
+        // Sales records the commercial decision only. Existing identifiers are loaded by the handler.
+        if (!string.IsNullOrWhiteSpace(request.IdtraNumber)) return Results.Forbid();
+
         var rateRequest = await db.RateRequests
             .AsNoTracking()
             .Where(x => x.SellerUserId == currentUserId.Value && x.RateId == rateId
@@ -365,6 +374,19 @@ public static class SellerRateStatusEndpoints
             });
         }
 
+        // Use the same server-owned group identity for both commercial entry points.
+        // Operations serializes on the parent QUO and the selected option.
+        Guid? quoteGroupId = null;
+        if (status == RateStatus.AcceptedByClient && groupChoices.Count > 0)
+        {
+            quoteGroupId = await db.Database.SqlQuery<Guid>($"""
+                SELECT parent_rate_id AS "Value" FROM pricing.rate_quote_alternatives
+                WHERE rate_id = {rateId} AND status = 'Selected'
+                """).Select(x => (Guid?)x).SingleOrDefaultAsync(cancellationToken);
+            if (quoteGroupId is null || quoteGroupId == Guid.Empty)
+                return Results.Conflict(new { code = "Pricing.SellerAlternativeRequiresSelection" });
+        }
+
         // Único flujo de dominio para decisiones con IDTRA y sin IDTRA.
         // SetCommercialStatus registra AcceptedAtUtc, revisión, auditoría y eventos.
         // La capacidad del consolidado no es un requisito de aceptación comercial.
@@ -375,10 +397,11 @@ public static class SellerRateStatusEndpoints
                     rateId,
                     status,
                     request.Reason,
-                    status == RateStatus.AcceptedByClient ? request.IdtraNumber : null,
+                    null,
                     currentUserId,
                     AllowDirectClientDecision: isOpenDecision,
                     AcceptanceObservations: acceptanceObservations,
+                    QuoteGroupId: quoteGroupId,
                     SaleWithdrawalAuthorized: await SaleWithdrawalAuthorization.IsAuthorizedAsync(httpContext, status)
                 ),
                 cancellationToken
