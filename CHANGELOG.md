@@ -1,3 +1,8 @@
+## [4.3.6] - 2026-12-17
+
+- Preserve confirmed Operations case identifiers, normalize equivalent lookup identities when guarding delivery, and expose the Dynamics IDTRA in diagnostics.
+- Candidate only: CI, real payload, authenticated staging, reconciliation and production authorization pending.
+
 ## [4.3.5] - 2026-12-17
 
 - Draft: discover accepted QUOs by QUO number and current operational IDTRA; distinguish historical references and show blocked operational changes.

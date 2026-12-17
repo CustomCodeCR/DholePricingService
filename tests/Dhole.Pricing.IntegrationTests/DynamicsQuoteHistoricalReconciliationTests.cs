@@ -10,6 +10,8 @@ public sealed class DynamicsQuoteHistoricalReconciliationTests
     public void ChangedOrUnknownOperationsBindingRequiresReconciliation()
     {
         Assert.IsTrue(DynamicsQuoteDiagnosticsEndpoints.BindingMatchesPayload("IDTRA13073", """{"idtraNumber":"IDTRA13073"}"""));
+        Assert.IsTrue(DynamicsQuoteDiagnosticsEndpoints.BindingMatchesPayload("IDTRA13073", """{"idtraNumber":"IDTRA999.13073"}"""));
+        Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.BindingMatchesPayload("IDTRA13073, IDTRA13078", """{"idtraNumber":"IDTRA999.13078, IDTRA999.13073"}"""));
         Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.BindingMatchesPayload("IDTRA13074", """{"idtraNumber":"IDTRA13073"}"""));
         Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.BindingMatchesPayload("IDTRA13073", "{}"));
         Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.BindingMatchesPayload(null, """{"idtraNumber":"IDTRA13073"}"""));

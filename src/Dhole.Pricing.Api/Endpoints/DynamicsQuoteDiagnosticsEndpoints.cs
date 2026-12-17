@@ -1,3 +1,4 @@
+using Dhole.Pricing.Domain.Rates;
 using System.Net.Http.Json;
 using System.Security.Claims;
 using System.Data;
@@ -264,7 +265,8 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             .Take(25)
             .Select(rate => new {
                 rateId = rate.Id, rate.QuoNumber, rate.RateCode, rate.RateName, rate.ClientName,
-                idtraNumber = rate.ConfirmedOperationsIdtras ?? (rate.OperationalIdtraOverride ? rate.OperationalIdtraNumber : rate.IdtraNumber),
+                idtraNumber = rate.ConfirmedOperationsIdtras,
+                rate.OperationsBindingVersion,
                 confirmedIdtraNumber = rate.ConfirmedOperationsIdtras,
                 historicalIdtraNumber = rate.IdtraNumber,
                 rate.OperationalIdtraOverride, rate.OperationalIdtraCaseId,
@@ -285,11 +287,19 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                 indexed.TryGetValue((rate.rateId, rate.RevisionNumber),
                     out var job);
                 var blockReason = GetDiscoveryBindingBlockReason(rate.idtraNumber, rate.confirmedIdtraNumber is null);
+                string? dynamicsIdtraNumber = null;
+                if (rate.confirmedIdtraNumber is not null)
+                {
+                    try { dynamicsIdtraNumber = IdtraNumberNormalizer.NormalizeCsvOrNull(rate.confirmedIdtraNumber); }
+                    catch (InvalidOperationException ex) { blockReason = ex.Message; }
+                }
+                if (rate.OperationsBindingVersion > 0 && rate.confirmedIdtraNumber is null)
+                    blockReason = "Operations no confirma actualmente un vínculo completo y vigente.";
                 if (blockReason is null && job is not null && !BindingMatchesPayload(rate.confirmedIdtraNumber, job.PayloadJson))
                     blockReason = "El IDTRA confirmado cambió; conciliá la oferta existente antes de reenviar.";
                 return new {
                     rate.rateId, rate.QuoNumber, rate.RateCode, rate.RateName, rate.ClientName,
-                    rate.idtraNumber, rate.confirmedIdtraNumber, rate.historicalIdtraNumber, rate.OperationalIdtraCaseId,
+                    rate.idtraNumber, dynamicsIdtraNumber, rate.confirmedIdtraNumber, rate.historicalIdtraNumber, rate.OperationalIdtraCaseId,
                     rate.RevisionNumber, rate.TotalSaleAmount, rate.CurrencyCode,
                     jobStatus = job?.Status ?? "NotQueued",
                     bindingVerification = rate.confirmedIdtraNumber is null ? "PendingOperationsConfirmation" : "ConfirmedByOperations",
@@ -314,14 +324,14 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             return json.RootElement.ValueKind == JsonValueKind.Object &&
                 json.RootElement.TryGetProperty("idtraNumber", out var idtra) &&
                 idtra.ValueKind == JsonValueKind.String &&
-                string.Equals(idtra.GetString(), currentIdtra, StringComparison.OrdinalIgnoreCase);
+                IdtraNumberNormalizer.Equivalent(idtra.GetString(), currentIdtra);
         }
         catch (JsonException) { return false; }
     }
 
     internal static string? GetDiscoveryBindingBlockReason(string? idtra, bool operationalOverride)
         => string.IsNullOrWhiteSpace(idtra)
-            ? "No hay IDTRA operativo en Pricing."
+            ? "No se dispone de una vinculación confirmada por Operations; revise la sincronización."
             : operationalOverride
                 ? "La vinculación operativa requiere confirmación de Operations antes de publicar."
                 : null;
