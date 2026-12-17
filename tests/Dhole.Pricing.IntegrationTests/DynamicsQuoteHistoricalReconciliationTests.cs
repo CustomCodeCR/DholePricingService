@@ -7,6 +7,24 @@ namespace Dhole.Pricing.IntegrationTests;
 public sealed class DynamicsQuoteHistoricalReconciliationTests
 {
     [TestMethod]
+    public void ChangedOrUnknownOperationsBindingRequiresReconciliation()
+    {
+        Assert.IsTrue(DynamicsQuoteDiagnosticsEndpoints.BindingMatchesPayload("IDTRA13073", """{"idtraNumber":"IDTRA13073"}"""));
+        Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.BindingMatchesPayload("IDTRA13074", """{"idtraNumber":"IDTRA13073"}"""));
+        Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.BindingMatchesPayload("IDTRA13073", "{}"));
+        Assert.IsFalse(DynamicsQuoteDiagnosticsEndpoints.BindingMatchesPayload(null, """{"idtraNumber":"IDTRA13073"}"""));
+    }
+
+    [TestMethod]
+    public void DiscoveryDoesNotAdvertiseUnverifiedOperationalChangesAsPublishable()
+    {
+        Assert.IsNotNull(DynamicsQuoteDiagnosticsEndpoints.GetDiscoveryBindingBlockReason(null, true));
+        Assert.IsNotNull(DynamicsQuoteDiagnosticsEndpoints.GetDiscoveryBindingBlockReason("  ", false));
+        Assert.IsNotNull(DynamicsQuoteDiagnosticsEndpoints.GetDiscoveryBindingBlockReason("IDTRA13073", true));
+        Assert.IsNull(DynamicsQuoteDiagnosticsEndpoints.GetDiscoveryBindingBlockReason("IDTRA999.12950", false));
+    }
+
+    [TestMethod]
     public void ExplicitHistoricalRevisionKeepsItsOwnLedgerIdentity()
     {
         Assert.IsTrue(DynamicsQuoteDiagnosticsEndpoints.TrySelectReconciliationRevision(

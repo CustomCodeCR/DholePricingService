@@ -205,6 +205,8 @@ public static class PricingAuditSnapshots
             rateHeader.ClientName,
             rateHeader.ExecutiveName,
             rateHeader.IdtraNumber,
+            rateHeader.ConfirmedOperationsIdtras,
+            rateHeader.OperationsBindingVersion,
             rateHeader.OperationalIdtraOverride,
             rateHeader.OperationalIdtraCaseId,
             rateHeader.OperationalIdtraNumber,
