@@ -374,6 +374,19 @@ public static class SellerRateStatusEndpoints
             });
         }
 
+        // Use the same server-owned group identity for both commercial entry points.
+        // Operations serializes on the parent QUO and the selected option.
+        Guid? quoteGroupId = null;
+        if (status == RateStatus.AcceptedByClient && groupChoices.Count > 0)
+        {
+            quoteGroupId = await db.Database.SqlQuery<Guid>($"""
+                SELECT parent_rate_id AS "Value" FROM pricing.rate_quote_alternatives
+                WHERE rate_id = {rateId} AND status = 'Selected'
+                """).Select(x => (Guid?)x).SingleOrDefaultAsync(cancellationToken);
+            if (quoteGroupId is null || quoteGroupId == Guid.Empty)
+                return Results.Conflict(new { code = "Pricing.SellerAlternativeRequiresSelection" });
+        }
+
         // Único flujo de dominio para decisiones con IDTRA y sin IDTRA.
         // SetCommercialStatus registra AcceptedAtUtc, revisión, auditoría y eventos.
         // La capacidad del consolidado no es un requisito de aceptación comercial.
@@ -388,6 +401,7 @@ public static class SellerRateStatusEndpoints
                     currentUserId,
                     AllowDirectClientDecision: isOpenDecision,
                     AcceptanceObservations: acceptanceObservations,
+                    QuoteGroupId: quoteGroupId,
                     SaleWithdrawalAuthorized: await SaleWithdrawalAuthorization.IsAuthorizedAsync(httpContext, status)
                 ),
                 cancellationToken
