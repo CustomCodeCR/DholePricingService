@@ -32,7 +32,12 @@ internal sealed class OperationsQuoteBindingConfirmedStreamHandler(
             input.ActorId == Guid.Empty || input.Version <= 0 || input.Links is null ||
             (input.Complete && input.Links.Length > 30) || input.Links.Any(l => l.CaseId == Guid.Empty || string.IsNullOrWhiteSpace(l.Idtra)))
             throw new InvalidOperationException("Invalid Operations binding confirmation.");
-        var ids = input.Complete ? IdtraNumberNormalizer.NormalizeCsvOrNull(string.Join(", ", input.Links.Select(l => l.Idtra))) : null;
+        // Preserve Operations' exact identifiers; only the Dynamics payload builder canonicalizes.
+        var ids = input.Complete && input.Links.Length > 0
+            ? string.Join(", ", input.Links.Select(l => l.Idtra.Trim()))
+            : null;
+        if (ids is not null && IdtraNumberNormalizer.Parse(ids).Length != input.Links.Length)
+            throw new InvalidOperationException("Operations binding contains duplicate or invalid IDTRA identities.");
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
