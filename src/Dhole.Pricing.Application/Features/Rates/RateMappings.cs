@@ -174,6 +174,8 @@ internal static class RateMappings
             OperationalIdtraOverride = rate.OperationalIdtraOverride,
             OperationalIdtraCaseId = rate.OperationalIdtraCaseId,
             OperationalIdtraNumber = rate.OperationalIdtraNumber,
+            ConfirmedOperationsIdtras = rate.ConfirmedOperationsIdtras,
+            OperationsBindingVersion = rate.OperationsBindingVersion,
             CarrierRoute = rate.CarrierRoute,
             CarrierComments = rate.CarrierComments,
             AcceptedAtUtc = rate.AcceptedAtUtc,

@@ -1,3 +1,8 @@
+## [4.3.7] - 2026-12-17
+
+- Replay the preserved acceptance Outbox payload for unbound accepted rates and expose confirmed Operations identifiers on rate DTOs.
+- Candidate only: CI, authenticated staging, production recovery evidence and coordinated promotion pending.
+
 ## [4.3.6] - 2026-12-17
 
 - Preserve confirmed Operations case identifiers, normalize equivalent lookup identities when guarding delivery, and expose the Dynamics IDTRA in diagnostics.
