@@ -242,21 +242,29 @@ public static class DynamicsQuoteDiagnosticsEndpoints
 
         var normalized = text.ToLowerInvariant();
         var rateGuid = Guid.TryParse(text, out var parsedId) ? parsedId : Guid.Empty;
+        // The historical IDTRA is immutable evidence, not the current operational
+        // association. An explicit unlink must never fall back to the historical IDTRA.
+        // Discovery includes accepted-but-blocked records so an operator can diagnose them.
         var eligible = await db.RateHeaders.AsNoTracking()
             .Where(rate => !rate.IsDeleted &&
                 rate.Status == RateStatus.AcceptedByClient &&
-                rate.IdtraNumber != null && rate.IdtraNumber != "" &&
                 (rate.Id == rateGuid ||
+                 (rate.QuoNumber != null && rate.QuoNumber.ToLower().Contains(normalized)) ||
                  rate.RateCode.ToLower().Contains(normalized) ||
                  (rate.RateName != null && rate.RateName.ToLower().Contains(normalized)) ||
                  (rate.ClientName != null && rate.ClientName.ToLower().Contains(normalized)) ||
-                 rate.IdtraNumber.ToLower().Contains(normalized)))
-            .OrderByDescending(rate => rate.ValidFrom)
+                 (rate.OperationalIdtraOverride
+                     ? rate.OperationalIdtraNumber != null && rate.OperationalIdtraNumber.ToLower().Contains(normalized)
+                     : rate.IdtraNumber != null && rate.IdtraNumber.ToLower().Contains(normalized))))
+            .OrderByDescending(rate => rate.Id == rateGuid || rate.QuoNumber == text || rate.RateCode == text)
+            .ThenByDescending(rate => rate.ValidFrom)
             .Take(25)
             .Select(rate => new {
-                rateId = rate.Id, rate.RateCode, rate.RateName, rate.ClientName,
-                rate.IdtraNumber, rate.RevisionNumber, rate.TotalSaleAmount,
-                rate.CurrencyCode
+                rateId = rate.Id, rate.QuoNumber, rate.RateCode, rate.RateName, rate.ClientName,
+                idtraNumber = rate.OperationalIdtraOverride ? rate.OperationalIdtraNumber : rate.IdtraNumber,
+                historicalIdtraNumber = rate.IdtraNumber,
+                rate.OperationalIdtraOverride, rate.OperationalIdtraCaseId,
+                rate.RevisionNumber, rate.TotalSaleAmount, rate.CurrencyCode
             })
             .ToListAsync(cancellationToken);
         var ids = eligible.Select(rate => rate.rateId).ToArray();
@@ -273,17 +281,29 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                 indexed.TryGetValue((rate.rateId, rate.RevisionNumber),
                     out var job);
                 return new {
-                    rate.rateId, rate.RateCode, rate.RateName, rate.ClientName,
-                    rate.IdtraNumber, rate.RevisionNumber, rate.TotalSaleAmount,
-                    rate.CurrencyCode,
+                    rate.rateId, rate.QuoNumber, rate.RateCode, rate.RateName, rate.ClientName,
+                    rate.idtraNumber, rate.historicalIdtraNumber, rate.OperationalIdtraCaseId,
+                    rate.RevisionNumber, rate.TotalSaleAmount, rate.CurrencyCode,
                     jobStatus = job?.Status ?? "NotQueued",
-                    canRetry = job is not null && CanRetry(
-                        job.Status, job.ResponseJson)
+                    bindingVerification = rate.OperationalIdtraOverride ? "PendingOperationsConfirmation" : "HistoricalUnverified",
+                    publishBlockReason = GetDiscoveryBindingBlockReason(rate.idtraNumber, rate.OperationalIdtraOverride),
+                    canRetry = GetDiscoveryBindingBlockReason(rate.idtraNumber, rate.OperationalIdtraOverride) is null &&
+                        job is not null && CanRetry(job.Status, job.ResponseJson)
                 };
             }),
             noPostExecuted = true
         });
     }
+
+    // Discovery is not an Operations confirmation. Until the cross-service
+    // reconciliation is implemented, never advertise changed operational bindings
+    // as safe to write via the legacy enqueue/retry contract.
+    internal static string? GetDiscoveryBindingBlockReason(string? idtra, bool operationalOverride)
+        => string.IsNullOrWhiteSpace(idtra)
+            ? "No hay IDTRA operativo en Pricing."
+            : operationalOverride
+                ? "La vinculación operativa requiere confirmación de Operations antes de publicar."
+                : null;
 
     // These fields come from the immutable accepted snapshot for THIS
     // revision; do not show newer edited commercial details on an old job.

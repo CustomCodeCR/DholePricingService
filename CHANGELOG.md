@@ -1,3 +1,8 @@
+## [4.3.5] - 2026-12-17
+
+- Draft: discover accepted QUOs by QUO number and current operational IDTRA; distinguish historical references and show blocked operational changes.
+- Incomplete: Operations confirmation, authoritative reconciliation and writer guards still required. Do not integrate or deploy.
+
 ## [4.3.4] - 2026-12-17
 
 - Persist operational case GUID and IDTRA separately from the Dynamics historical reference; publish link/unlink confirmations, audit and acceptance override.
