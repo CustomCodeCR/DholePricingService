@@ -2447,7 +2447,10 @@ public static class RateEndpoints
         // El permiso de aprobación de margen bajo también habilita registrar la
         // decisión del cliente directamente desde una tarifa Abierta. El resto
         // de transiciones comerciales sigue requiriendo pricing.rate.update.
-        if (!canUpdateRateStatus && !canSendFromAccount && !(isClientDecision && canApproveLowMargin))
+        // The endpoint's granular edit-status policy already authorized the commercial decision.
+        // Neither general tariff editing nor QUO–IDTRA linkage is required to accept/reject.
+        var isAcceptanceOrRejection = status is RateStatus.AcceptedByClient or RateStatus.RejectedByClient;
+        if (!isAcceptanceOrRejection && !canUpdateRateStatus && !canSendFromAccount && !(isClientDecision && canApproveLowMargin))
         {
             return Results.Forbid();
         }

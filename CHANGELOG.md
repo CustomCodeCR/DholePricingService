@@ -1,3 +1,7 @@
+## [4.3.1] - 2026-12-16
+
+- Authorize commercial acceptance independently from IDTRA linkage, forbid Sales IDTRA mutation and preserve existing IDs.
+
 ## [4.3.0] - 2026-12-16
 
 - Reserve existing IDTRA on Open/Sent QUO through the existing durable link worker; accepted QUO still uses the immutable accepted snapshot. CI pending.

@@ -209,6 +209,9 @@ public static class SellerRateStatusEndpoints
             });
         }
 
+        // Sales records the commercial decision only. Existing identifiers are loaded by the handler.
+        if (!string.IsNullOrWhiteSpace(request.IdtraNumber)) return Results.Forbid();
+
         var rateRequest = await db.RateRequests
             .AsNoTracking()
             .Where(x => x.SellerUserId == currentUserId.Value && x.RateId == rateId
@@ -375,7 +378,7 @@ public static class SellerRateStatusEndpoints
                     rateId,
                     status,
                     request.Reason,
-                    status == RateStatus.AcceptedByClient ? request.IdtraNumber : null,
+                    null,
                     currentUserId,
                     AllowDirectClientDecision: isOpenDecision,
                     AcceptanceObservations: acceptanceObservations,

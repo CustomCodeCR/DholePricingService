@@ -105,6 +105,10 @@ public sealed class SetRateStatusCommandHandler(
             if (command.Status == RateStatus.AcceptedByClient
                 && !string.IsNullOrWhiteSpace(command.IdtraNumber))
             {
+                // Acceptance cannot replace an existing operational relationship.
+                if (!string.IsNullOrWhiteSpace(rate.IdtraNumber) &&
+                    !string.Equals(rate.IdtraNumber.Trim(), command.IdtraNumber.Trim(), StringComparison.OrdinalIgnoreCase))
+                    return Result.Failure(PricingErrors.RateInvalidStatus);
                 rate.SetIdtraNumber(command.IdtraNumber, command.UpdatedBy);
             }
 
