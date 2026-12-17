@@ -1,3 +1,4 @@
+using Dhole.Pricing.Application.Abstractions.Services;
 using CustomCodeFramework.Core.Results;
 using CustomCodeFramework.Cqrs.Commands;
 using CustomCodeFramework.Persistence.Abstractions;
@@ -18,7 +19,8 @@ public sealed class SetRateStatusCommandHandler(
     IIntegrationEventOutboxWriter integrationEvents,
     IRateHeaderCacheService cache,
     IUnitOfWork unitOfWork,
-    ILogger<SetRateStatusCommandHandler> logger
+    ILogger<SetRateStatusCommandHandler> logger,
+    IPricingConfigCatalogClient? catalog = null
 ) : ICommandHandler<SetRateStatusCommand, Result>
 {
     public async Task<Result> HandleAsync(
@@ -159,6 +161,7 @@ public sealed class SetRateStatusCommandHandler(
         // Write to the SAME EF unit of work as Pricing's commercial state.
         if (command.Status == RateStatus.AcceptedByClient && !wasAcceptedByClient)
         {
+            var countries = await AcceptedQuoteSnapshot.ResolveRoadCountriesAsync(rate, catalog, cancellationToken);
             if (!string.IsNullOrWhiteSpace(rate.EffectiveOperationalIdtra))
             {
                 if (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(rate.EffectiveOperationalIdtra, out var idtras))
@@ -166,7 +169,7 @@ public sealed class SetRateStatusCommandHandler(
                 foreach (var idtra in idtras)
                     await integrationEvents.WriteAsync("pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
                         AcceptedQuoteSnapshot.Build(rate, command.QuoteGroupId ?? rate.Id, command.UpdatedBy,
-                            historicalIdtra: idtra, historicalIdtras: idtras),
+                            historicalIdtra: idtra, historicalIdtras: idtras, originCountryCode: countries.Origin, destinationCountryCode: countries.Destination),
                         correlationId: $"quote-accepted:{rate.Id:D}:{rate.RevisionNumber}:{idtra}",
                         cancellationToken: cancellationToken);
             }
@@ -174,7 +177,8 @@ public sealed class SetRateStatusCommandHandler(
             {
                 await integrationEvents.WriteAsync(
                     "pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
-                    AcceptedQuoteSnapshot.Build(rate, command.QuoteGroupId ?? rate.Id, command.UpdatedBy),
+                    AcceptedQuoteSnapshot.Build(rate, command.QuoteGroupId ?? rate.Id, command.UpdatedBy,
+                        originCountryCode: countries.Origin, destinationCountryCode: countries.Destination),
                     correlationId: $"quote-accepted:{rate.Id:D}:{rate.RevisionNumber}",
                     cancellationToken: cancellationToken);
             }

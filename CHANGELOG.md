@@ -1,3 +1,8 @@
+## [4.3.7] - 2026-12-17
+
+- Enrich accepted and historical road snapshots with exact Config-verified country metadata; preserve the stored CRM identity and legacy payload compatibility.
+- Incomplete candidate only; staging and production not verified.
+
 ## [4.3.6] - 2026-12-17
 
 - Preserve confirmed Operations case identifiers, normalize equivalent lookup identities when guarding delivery, and expose the Dynamics IDTRA in diagnostics.
