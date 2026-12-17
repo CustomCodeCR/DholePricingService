@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "4.3.2",
-  "ecosystemVersion": "7.11.1",
-  "releaseId": "DH-20261217-QUO-IDTRA-SELECTION",
+  "version": "4.3.3",
+  "ecosystemVersion": "7.11.3",
+  "releaseId": "DH-20261217-QUO-IDTRA-REPLACEMENT",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261217-QUO-IDTRA-SELECTION"
+  "businessReleaseId": "DH-20261217-QUO-IDTRA-REPLACEMENT"
 }

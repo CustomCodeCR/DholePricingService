@@ -1,3 +1,8 @@
+## [4.3.3] - 2026-12-17
+
+- Compare-and-set a single previous historical IDTRA on a verified unaccepted quote, using the existing Streams/Outbox request and audit. Reject accepted snapshots and ambiguous multi-IDTRA replacements.
+- Candidate: CI and authenticated staging validation pending; no production changes.
+
 ## [4.3.2] - 2026-12-17
 
 - Candidate: allow reservation of a validated existing Operations IDTRA for newly saved unaccepted QUOs awaiting management approval, retaining the existing durable stream and approval state. Add reservation status policy tests.

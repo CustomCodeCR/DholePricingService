@@ -19,7 +19,7 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
 {
     public string MessageType => "operations.quote-link.requested.v1";
     private sealed record Request(Guid RequestId, Guid CaseId, Guid AccountId, Guid CompanyId,
-        Guid RateId, Guid RequestedBy, string Idtra, string ModalityCode, string[] ExistingIdtras);
+        Guid RateId, Guid RequestedBy, string Idtra, string ModalityCode, string[] ExistingIdtras, string? ExpectedPreviousIdtra = null);
 
     public async Task HandleAsync(RedisStreamEnvelope envelope, CancellationToken cancellationToken = default)
     {
@@ -53,7 +53,17 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
                 !string.Equals(rate.ShipmentMode.ToString(), request.ModalityCode, StringComparison.OrdinalIgnoreCase) ? "QUOTE_MODALITY_MISMATCH" :
                 memberships.Length > 0 && selected.Length != 1 ? "QUOTE_OPTION_NOT_SELECTED" : null;
             string[] ids = [];
-            if (reason is null)
+            if (reason is null && request.ExpectedPreviousIdtra is not null)
+            {
+                // Replacement is a compare-and-set of a single historical/pre-acceptance
+                // reservation, never an implicit append or a rewrite of an accepted snapshot.
+                if (accepted || rate!.AcceptedAtUtc.HasValue || !reservable || request.ExistingIdtras.Length != 0 ||
+                    !IdtraReservationStatusPolicy.CanReplace(rate.IdtraNumber, request.ExpectedPreviousIdtra))
+                    reason = "QUOTE_IDTRA_REPLACEMENT_CONFLICT";
+                else
+                    ids = target;
+            }
+            else if (reason is null)
             {
                 var csv = string.Join(", ", new[] { rate!.IdtraNumber, request.Idtra }.Concat(request.ExistingIdtras).Where(x => !string.IsNullOrWhiteSpace(x)));
                 if (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(csv, out ids) || ids.Length > 30)
@@ -72,7 +82,7 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
                     EventType: PricingAuditEventTypes.RateHeaderUpdated, Action: PricingAuditActions.Updated,
                     EntityType: PricingAuditEntityTypes.RateHeader, EntityId: rate.Id,
                     ActorUserId: request.RequestedBy, Before: before, After: PricingAuditSnapshots.From(rate),
-                    Payload: new { rate.Id, rate.IdtraNumber, request.CaseId, request.RequestId, Source = "ManualOperationsQuoteLink" }), cancellationToken);
+                    Payload: new { rate.Id, rate.IdtraNumber, request.CaseId, request.RequestId, request.ExpectedPreviousIdtra, Source = request.ExpectedPreviousIdtra is null ? "ManualOperationsQuoteLink" : "ManualOperationsQuoteReplacement" }), cancellationToken);
                 var parent = selected.Length == 1 ? selected[0] : rate.Id;
                 if (accepted)
                     await outbox.WriteAsync("pricing.quote.linked.v1", "pricing.quote.linked.v1",
