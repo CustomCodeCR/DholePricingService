@@ -2803,6 +2803,18 @@ namespace Dhole.Pricing.Persistence.Migrations
                         .HasColumnType("integer")
                         .HasColumnName("free_days");
 
+                    b.Property<long>("OperationsBindingVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("operations_binding_version")
+                        .HasDefaultValue(0L);
+
+                    b.Property<string>("ConfirmedOperationsIdtras")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)")
+                        .HasColumnName("confirmed_operations_idtras");
+
                     b.Property<bool>("OperationalIdtraOverride")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAdd()

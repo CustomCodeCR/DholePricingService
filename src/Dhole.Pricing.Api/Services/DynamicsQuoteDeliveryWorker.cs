@@ -95,7 +95,7 @@ public sealed class DynamicsQuoteDeliveryWorker(
                           AND r.revision_number = j."RevisionNumber"
                           AND r.status = 'AcceptedByClient'
                           AND r.is_deleted = false
-                          AND NULLIF(btrim(r.idtra_number), '') IS NOT NULL
+                          AND NULLIF(btrim(r.confirmed_operations_idtras), '') IS NOT NULL
                    )
                 """, stoppingToken);
             if (recovered > 0)
@@ -207,7 +207,7 @@ public sealed class DynamicsQuoteDeliveryWorker(
                       AND r.revision_number = j."RevisionNumber"
                       AND r.status = 'AcceptedByClient'
                       AND r.is_deleted = false
-                      AND NULLIF(btrim(r.idtra_number), '') IS NOT NULL
+                      AND NULLIF(btrim(r.confirmed_operations_idtras), '') IS NOT NULL
                )
                AND NOT EXISTS (
                    SELECT 1 FROM pricing."DynamicsQuoteSyncJobs" newer
@@ -461,6 +461,17 @@ public sealed class DynamicsQuoteDeliveryWorker(
             execute.Headers.TryAddWithoutValidation("Idempotency-Key",
                 "dhole-pricing-quote-" + job.RateId.ToString("N") + "-v" + job.RevisionNumber +
                 (job.RecoveryAttempt > 0 ? "-r" + job.RecoveryAttempt : ""));
+            // A stored job is an immutable commercial snapshot, not authority
+            // to send an obsolete IDTRA after Operations has changed the link.
+            var currentBinding = await dbContext.RateHeaders.AsNoTracking()
+                .Where(r => r.Id == job.RateId && !r.IsDeleted &&
+                    r.Status == Dhole.Pricing.Domain.Rates.Enums.RateStatus.AcceptedByClient)
+                .Select(r => r.ConfirmedOperationsIdtras).SingleOrDefaultAsync(ct);
+            var snapshotBinding = source.RootElement.TryGetProperty("idtraNumber", out var snapshotIdtra) &&
+                snapshotIdtra.ValueKind == JsonValueKind.String ? snapshotIdtra.GetString() : null;
+            if (string.IsNullOrWhiteSpace(currentBinding) ||
+                !string.Equals(currentBinding, snapshotBinding, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Operations binding missing or changed; reconcile the existing Dynamics job before sending.");
             postAttempted = true;
             using var result = await client.SendAsync(execute, ct);
             if (!result.IsSuccessStatusCode)

@@ -103,6 +103,7 @@ public static class WorkerServiceCollectionExtensions
         services.AddCustomCodeRedisStreamHandler<OperationsPricingReviewRequestedStreamHandler>();
         services.AddCustomCodeRedisStreamHandler<OperationsPricingReviewReconciledStreamHandler>();
         services.AddCustomCodeRedisStreamHandler<OperationsQuoteLinkRequestedStreamHandler>();
+        services.AddCustomCodeRedisStreamHandler<OperationsQuoteBindingConfirmedStreamHandler>();
         return services;
     }
 

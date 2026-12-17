@@ -85,7 +85,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
     {
         var rate = await db.RateHeaders.AsNoTracking()
             .Where(x => x.Id == rateId && !x.IsDeleted)
-            .Select(x => new { x.Status, x.IdtraNumber, x.RevisionNumber })
+            .Select(x => new { x.Status, IdtraNumber = x.ConfirmedOperationsIdtras, x.RevisionNumber })
             .SingleOrDefaultAsync(cancellationToken);
         if (rate is null) return Results.NotFound(new { code = "rate_not_found" });
 
@@ -144,7 +144,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         // event was missed. Expose read-only, never auto-create or resend.
         var notQueued = await db.RateHeaders.AsNoTracking()
             .Where(r => !r.IsDeleted && r.Status == RateStatus.AcceptedByClient &&
-                r.IdtraNumber != null && r.IdtraNumber != "" &&
+                r.ConfirmedOperationsIdtras != null && r.ConfirmedOperationsIdtras != "" &&
                 !db.DynamicsQuoteSyncJobs.Any(j =>
                     j.RateId == r.Id && j.RevisionNumber == r.RevisionNumber))
             .OrderByDescending(r => r.ValidFrom)
@@ -155,7 +155,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                 r.RateCode,
                 r.RateName,
                 r.ClientName,
-                r.IdtraNumber,
+                IdtraNumber = r.ConfirmedOperationsIdtras,
                 r.RevisionNumber,
                 r.PolName,
                 r.PoeName,
@@ -174,7 +174,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         var rateIds = jobs.Select(x => x.RateId).Distinct().ToArray();
         var currentRates = await db.RateHeaders.IgnoreQueryFilters().AsNoTracking()
             .Where(x => rateIds.Contains(x.Id))
-            .Select(x => new { x.Id, x.Status, x.RevisionNumber, x.IdtraNumber, x.IsDeleted })
+            .Select(x => new { x.Id, x.Status, x.RevisionNumber, IdtraNumber = x.ConfirmedOperationsIdtras, x.IsDeleted })
             .ToDictionaryAsync(x => x.Id, cancellationToken);
 
         return Results.Ok(new
@@ -253,6 +253,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                  rate.RateCode.ToLower().Contains(normalized) ||
                  (rate.RateName != null && rate.RateName.ToLower().Contains(normalized)) ||
                  (rate.ClientName != null && rate.ClientName.ToLower().Contains(normalized)) ||
+                 (rate.ConfirmedOperationsIdtras != null && rate.ConfirmedOperationsIdtras.ToLower().Contains(normalized)) ||
                  (rate.OperationalIdtraOverride
                      ? rate.OperationalIdtraNumber != null && rate.OperationalIdtraNumber.ToLower().Contains(normalized)
                      : rate.IdtraNumber != null && rate.IdtraNumber.ToLower().Contains(normalized))))
@@ -261,7 +262,8 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             .Take(25)
             .Select(rate => new {
                 rateId = rate.Id, rate.QuoNumber, rate.RateCode, rate.RateName, rate.ClientName,
-                idtraNumber = rate.OperationalIdtraOverride ? rate.OperationalIdtraNumber : rate.IdtraNumber,
+                idtraNumber = rate.ConfirmedOperationsIdtras ?? (rate.OperationalIdtraOverride ? rate.OperationalIdtraNumber : rate.IdtraNumber),
+                confirmedIdtraNumber = rate.ConfirmedOperationsIdtras,
                 historicalIdtraNumber = rate.IdtraNumber,
                 rate.OperationalIdtraOverride, rate.OperationalIdtraCaseId,
                 rate.RevisionNumber, rate.TotalSaleAmount, rate.CurrencyCode
@@ -282,12 +284,12 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                     out var job);
                 return new {
                     rate.rateId, rate.QuoNumber, rate.RateCode, rate.RateName, rate.ClientName,
-                    rate.idtraNumber, rate.historicalIdtraNumber, rate.OperationalIdtraCaseId,
+                    rate.idtraNumber, rate.confirmedIdtraNumber, rate.historicalIdtraNumber, rate.OperationalIdtraCaseId,
                     rate.RevisionNumber, rate.TotalSaleAmount, rate.CurrencyCode,
                     jobStatus = job?.Status ?? "NotQueued",
-                    bindingVerification = rate.OperationalIdtraOverride ? "PendingOperationsConfirmation" : "HistoricalUnverified",
-                    publishBlockReason = GetDiscoveryBindingBlockReason(rate.idtraNumber, rate.OperationalIdtraOverride),
-                    canRetry = GetDiscoveryBindingBlockReason(rate.idtraNumber, rate.OperationalIdtraOverride) is null &&
+                    bindingVerification = rate.confirmedIdtraNumber is null ? "PendingOperationsConfirmation" : "ConfirmedByOperations",
+                    publishBlockReason = GetDiscoveryBindingBlockReason(rate.idtraNumber, rate.confirmedIdtraNumber is null),
+                    canRetry = GetDiscoveryBindingBlockReason(rate.idtraNumber, rate.confirmedIdtraNumber is null) is null &&
                         job is not null && CanRetry(job.Status, job.ResponseJson)
                 };
             }),
@@ -716,7 +718,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         if (!CanInspectQuoteSync(http.User)) return Results.Forbid();
         var rate = await db.RateHeaders.IgnoreQueryFilters().AsNoTracking()
             .Where(x => x.Id == rateId)
-            .Select(x => new { x.Status, x.RevisionNumber, x.IdtraNumber, x.IsDeleted })
+            .Select(x => new { x.Status, x.RevisionNumber, IdtraNumber = x.ConfirmedOperationsIdtras, x.IsDeleted })
             .SingleOrDefaultAsync(cancellationToken);
         if (rate is null)
             return Results.NotFound(new
@@ -812,7 +814,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         if (!CanInspectQuoteSync(http.User)) return Results.Forbid();
         var rate = await db.RateHeaders.IgnoreQueryFilters().AsNoTracking()
             .Where(x => x.Id == rateId)
-            .Select(x => new { x.Status, x.RevisionNumber, x.IdtraNumber, x.IsDeleted })
+            .Select(x => new { x.Status, x.RevisionNumber, IdtraNumber = x.ConfirmedOperationsIdtras, x.IsDeleted })
             .SingleOrDefaultAsync(ct);
         if (rate is null || rate.IsDeleted ||
             rate.Status != RateStatus.AcceptedByClient ||
@@ -921,7 +923,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             "/adopt-single-line", StringComparison.Ordinal) == true;
         var rate = await db.RateHeaders.AsNoTracking()
             .Where(x => x.Id == rateId && !x.IsDeleted)
-            .Select(x => new { x.Status, x.RevisionNumber, x.IdtraNumber })
+            .Select(x => new { x.Status, x.RevisionNumber, IdtraNumber = x.ConfirmedOperationsIdtras })
             .SingleOrDefaultAsync(ct);
         if (rate is null || rate.Status != RateStatus.AcceptedByClient ||
             string.IsNullOrWhiteSpace(rate.IdtraNumber))
@@ -1433,7 +1435,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         // required. Ledger and read-only preview still gate every new key.
         var rate = await db.RateHeaders.IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.Id == rateId)
-            .Select(r => new { r.IsDeleted, r.Status, r.RevisionNumber, r.IdtraNumber })
+            .Select(r => new { r.IsDeleted, r.Status, r.RevisionNumber, IdtraNumber = r.ConfirmedOperationsIdtras })
             .SingleOrDefaultAsync(ct);
         if (rate is null || rate.IsDeleted ||
             rate.Status != RateStatus.AcceptedByClient ||

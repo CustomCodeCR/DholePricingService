@@ -40,6 +40,14 @@ public sealed class DynamicsQuoteEnqueueRateReaderTests
         """;
 
     [TestMethod]
+    public void HistoricalIdtraAloneDoesNotAuthorizeEnqueue()
+    {
+        Assert.IsNull(DynamicsQuoteEnqueueRateReader.Parse(LegacyRow).IdtraNumber);
+        var confirmed = LegacyRow.Replace("\"idtra_number\":", "\"confirmed_operations_idtras\":\"IDTRA13073\", \"idtra_number\":");
+        Assert.AreEqual("IDTRA13073", DynamicsQuoteEnqueueRateReader.Parse(confirmed).IdtraNumber);
+    }
+
+    [TestMethod]
     public void ReadsHistoricalSnakeCaseWithoutHydratingLegacyAggregate()
     {
         var rate = DynamicsQuoteEnqueueRateReader.Parse(LegacyRow);
