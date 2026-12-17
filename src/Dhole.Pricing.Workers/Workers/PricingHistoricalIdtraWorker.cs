@@ -1,5 +1,7 @@
 using Dhole.Pricing.Application.Abstractions.Services;
 using System.Data;
+using System.Text.Json;
+using CustomCodeFramework.Messaging.Outbox;
 using CustomCodeFramework.Workers.Abstractions;
 using Dhole.Pricing.Application.Abstractions.Messaging;
 using Dhole.Pricing.Application.Features.Rates.SetRateStatus;
@@ -19,6 +21,7 @@ internal sealed class PricingHistoricalIdtraWorker(
     public string Name => "pricing.historical-idtra";
     public async Task ExecuteAsync(IWorkerExecutionContext context, CancellationToken ct)
     {
+        await RecoverMissingAcceptanceAsync(ct);
         if (!configuration.GetValue("Pricing:HistoricalIdtra:Enabled", true)) return;
         // Do not fabricate a commercial acceptance date or associate an ambiguous
         // legacy identifier. Surface excluded records in the migration log.
@@ -124,4 +127,87 @@ internal sealed class PricingHistoricalIdtraWorker(
         }
         logger.LogInformation("Historical IDTRA scan: queued={Queued}; already queued={Existing}; review={Review}", queued, alreadyQueued, skipped);
     }
+
+    // Reconcile accepted quotations with no Operations confirmation from the
+    // original durable acceptance payload, not the last editor/current quote.
+    // Intentional operational unlinks/overrides are never automatically revived.
+    private async Task RecoverMissingAcceptanceAsync(CancellationToken ct)
+    {
+        const string eventName = "pricing.quote.accepted.v1";
+        const int batch = 100;
+        for (var offset = 0; ; offset += batch)
+        {
+            var ids = await db.RateHeaders.AsNoTracking().Where(r => !r.IsDeleted &&
+                r.Status == RateStatus.AcceptedByClient && r.AcceptedAtUtc != null &&
+                !r.OperationalIdtraOverride && (r.IdtraNumber == null || r.IdtraNumber == "") &&
+                (r.ConfirmedOperationsIdtras == null || r.ConfirmedOperationsIdtras == ""))
+                .OrderBy(r => r.Id).Skip(offset).Take(batch).Select(r => r.Id).ToArrayAsync(ct);
+            if (ids.Length == 0) break;
+            foreach (var rateId in ids)
+            {
+                try
+                {
+                    await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+                    {
+                        db.ChangeTracker.Clear();
+                        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+                        var key = "acceptance-recovery:" + rateId.ToString("N");
+                        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0));", ct);
+                        var rate = await db.RateHeaders.AsNoTracking().SingleOrDefaultAsync(r => r.Id == rateId && !r.IsDeleted &&
+                            r.Status == RateStatus.AcceptedByClient && r.AcceptedAtUtc != null && !r.OperationalIdtraOverride &&
+                            (r.IdtraNumber == null || r.IdtraNumber == "") &&
+                            (r.ConfirmedOperationsIdtras == null || r.ConfirmedOperationsIdtras == ""), ct);
+                        if (rate is null) { await tx.CommitAsync(ct); return; }
+                        var prefix = $"quote-accepted:{rateId:D}:";
+                        var candidates = await db.OutboxMessages.AsNoTracking().Where(m => m.EventName == eventName &&
+                            m.SourceService == "DholePricingService" && m.CorrelationId != null && m.CorrelationId.StartsWith(prefix))
+                            .OrderBy(m => m.CreatedAtUtc).ToArrayAsync(ct);
+                        // Ambiguous multiple original acceptances need evidence; never reconstruct from UpdatedBy.
+                        if (candidates.Length != 1)
+                        {
+                            logger.LogWarning("Acceptance recovery requires original evidence for QUO {QuoteNumber}, rate {RateId}; candidates={Count}", rate.QuoNumber, rateId, candidates.Length);
+                            await tx.CommitAsync(ct); return;
+                        }
+                        var original = candidates[0];
+                        if (original.Status == OutboxMessageStatus.Pending) { await tx.CommitAsync(ct); return; }
+                        using var payload = JsonDocument.Parse(original.PayloadJson);
+                        var root = payload.RootElement;
+                        if (root.ValueKind != JsonValueKind.Object ||
+                            !root.TryGetProperty("rateId", out var savedRate) || savedRate.ValueKind != JsonValueKind.String ||
+                            !savedRate.TryGetGuid(out var savedId) || savedId != rateId ||
+                            !root.TryGetProperty("acceptedByUserId", out var actor) || actor.ValueKind != JsonValueKind.String ||
+                            !actor.TryGetGuid(out var actorId) || actorId == Guid.Empty ||
+                            !root.TryGetProperty("quoteNumber", out var quote) || quote.ValueKind != JsonValueKind.String || quote.GetString() != rate.QuoNumber ||
+                            !root.TryGetProperty("acceptedAtUtc", out var date) || date.ValueKind != JsonValueKind.String ||
+                            !date.TryGetDateTime(out var acceptedAt) || acceptedAt.ToUniversalTime() != rate.AcceptedAtUtc.Value.ToUniversalTime())
+                        {
+                            logger.LogWarning("Acceptance recovery evidence mismatch for QUO {QuoteNumber}, rate {RateId}", rate.QuoNumber, rateId);
+                            await tx.CommitAsync(ct); return;
+                        }
+                        var correlation = $"acceptance-recovery:{original.EventId:N}";
+                        if (await db.OutboxMessages.AnyAsync(m => m.EventName == eventName && m.CorrelationId == correlation, ct))
+                        { await tx.CommitAsync(ct); return; }
+                        // A fresh event identity lets Operations re-emit a lost binding confirmation;
+                        // its existing quote/option transaction lock prevents double allocation.
+                        db.OutboxMessages.Add(new OutboxMessage
+                        {
+                            EventId = Guid.NewGuid(), EventType = original.EventType, EventName = eventName,
+                            SourceService = original.SourceService, PayloadJson = original.PayloadJson,
+                            CorrelationId = correlation, Status = OutboxMessageStatus.Pending,
+                            RetryCount = 0, CreatedAtUtc = DateTime.UtcNow
+                        });
+                        await db.SaveChangesAsync(ct);
+                        await tx.CommitAsync(ct);
+                        logger.LogInformation("Recovery queued for QUO {QuoteNumber} from acceptance event {OriginalEventId}", rate.QuoNumber, original.EventId);
+                    });
+                }
+                catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+                catch (Exception ex)
+                { logger.LogError(ex, "Acceptance recovery failed for {RateId}; next scan will retry", rateId); }
+                finally { db.ChangeTracker.Clear(); }
+            }
+            if (ids.Length < batch) break;
+        }
+    }
+
 }

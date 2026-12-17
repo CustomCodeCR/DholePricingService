@@ -1,3 +1,8 @@
+## [4.3.9] - 2026-12-17
+
+- Replay original durable acceptance events for missing confirmed bindings; retain live Dynamics binding and route recovery.
+- Candidate only: fresh CI, authenticated staging and production recovery evidence pending.
+
 ## [4.3.8] - 2026-12-17
 
 - Resolve the persisted Operations binding for discovery, enqueue, validation, retries and pre-send guard; trigger bounded outbox recovery without resending uncertain jobs.

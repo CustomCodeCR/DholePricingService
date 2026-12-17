@@ -518,6 +518,8 @@ public sealed class RateHeaderRepository(ServiceDbContext dbContext)
                 OperationalIdtraOverride = x.OperationalIdtraOverride,
                 OperationalIdtraCaseId = x.OperationalIdtraCaseId,
                 OperationalIdtraNumber = x.OperationalIdtraNumber,
+                ConfirmedOperationsIdtras = x.ConfirmedOperationsIdtras,
+                OperationsBindingVersion = x.OperationsBindingVersion,
                 PendingReapproval = x.PendingReapproval,
                 ReapprovalReason = x.ReapprovalReason,
             })

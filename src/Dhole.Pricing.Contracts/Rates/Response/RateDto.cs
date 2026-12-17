@@ -98,6 +98,8 @@ public sealed record RateDto(
     public bool OperationalIdtraOverride { get; init; }
     public Guid? OperationalIdtraCaseId { get; init; }
     public string? OperationalIdtraNumber { get; init; }
+    public string? ConfirmedOperationsIdtras { get; init; }
+    public long OperationsBindingVersion { get; init; }
     public string? CarrierRoute { get; init; }
     public string? CarrierComments { get; init; }
     public Dhole.Pricing.Contracts.Rates.RateInlandServiceLocation? InlandPickupLocation { get; init; }
