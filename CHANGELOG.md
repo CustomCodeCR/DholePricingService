@@ -1,7 +1,17 @@
+## [4.3.9] - 2026-12-17
+
+- Replay original durable acceptance events for missing confirmed bindings; retain live Dynamics binding and route recovery.
+- Candidate only: fresh CI, authenticated staging and production recovery evidence pending.
+
+## [4.3.8] - 2026-12-17
+
+- Resolve the persisted Operations binding for discovery, enqueue, validation, retries and pre-send guard; trigger bounded outbox recovery without resending uncertain jobs.
+- Reconciled with the existing 7.12.3 CRM/Pricing Inbox release in both target branches; fresh CI and real staging evidence pending. Do not merge or deploy.
+
 ## [4.3.7] - 2026-12-17
 
-- Replay the preserved acceptance Outbox payload for unbound accepted rates and expose confirmed Operations identifiers on rate DTOs.
-- Candidate only: CI, authenticated staging, production recovery evidence and coordinated promotion pending.
+- Enrich accepted and historical road snapshots with exact Config-verified country metadata; preserve the stored CRM identity and legacy payload compatibility.
+- Incomplete candidate only; staging and production not verified.
 
 ## [4.3.6] - 2026-12-17
 

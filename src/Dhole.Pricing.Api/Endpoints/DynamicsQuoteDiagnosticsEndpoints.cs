@@ -82,13 +82,14 @@ public static class DynamicsQuoteDiagnosticsEndpoints
     }
 
     private static async Task<IResult> GetOneAsync(
-        Guid rateId, ServiceDbContext db, CancellationToken cancellationToken)
+        Guid rateId, ServiceDbContext db, DynamicsOperationsBindingResolver resolver, CancellationToken cancellationToken)
     {
         var rate = await db.RateHeaders.AsNoTracking()
             .Where(x => x.Id == rateId && !x.IsDeleted)
-            .Select(x => new { x.Status, IdtraNumber = x.ConfirmedOperationsIdtras, x.RevisionNumber })
+            .Select(x => new { x.Status, IdtraNumber = x.ConfirmedOperationsIdtras, x.RevisionNumber, x.ClientAccountId, x.OperationsBindingVersion })
             .SingleOrDefaultAsync(cancellationToken);
         if (rate is null) return Results.NotFound(new { code = "rate_not_found" });
+        var binding = await resolver.ResolveAsync(rateId, rate.ClientAccountId, rate.IdtraNumber, rate.OperationsBindingVersion, cancellationToken);
 
         var jobs = await db.DynamicsQuoteSyncJobs.AsNoTracking()
             .Where(x => x.RateId == rateId)
@@ -100,7 +101,10 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         {
             rateId,
             rateStatus = rate.Status.ToString(),
-            hasIdtra = !string.IsNullOrWhiteSpace(rate.IdtraNumber),
+            hasIdtra = binding.Idtras is not null,
+            bindingVerification = binding.State,
+            idtraNumber = binding.Idtras,
+            bindingError = binding.BlockReason,
             currentRevision = rate.RevisionNumber,
             status = jobs.FirstOrDefault()?.Status ?? "NotQueued",
             lastError = jobs.FirstOrDefault()?.LastError,
@@ -232,7 +236,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
     // queue incidents. Explicit user selection is required for any write.
     // No records are created by this read-only discovery operation.
     private static async Task<IResult> SearchEligibleRatesAsync(
-        string? search, HttpContext http, ServiceDbContext db,
+        string? search, HttpContext http, ServiceDbContext db, DynamicsOperationsBindingResolver resolver,
         CancellationToken cancellationToken)
     {
         if (!CanInspectQuoteSync(http.User)) return Results.Forbid();
@@ -266,7 +270,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             .Select(rate => new {
                 rateId = rate.Id, rate.QuoNumber, rate.RateCode, rate.RateName, rate.ClientName,
                 idtraNumber = rate.ConfirmedOperationsIdtras,
-                rate.OperationsBindingVersion,
+                rate.OperationsBindingVersion, rate.ClientAccountId,
                 confirmedIdtraNumber = rate.ConfirmedOperationsIdtras,
                 historicalIdtraNumber = rate.IdtraNumber,
                 rate.OperationalIdtraOverride, rate.OperationalIdtraCaseId,
@@ -282,39 +286,41 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         var indexed = jobs.ToDictionary(
             job => (job.RateId, job.RevisionNumber),
             job => job);
-        return Results.Ok(new {
-            results = eligible.Select(rate => {
-                indexed.TryGetValue((rate.rateId, rate.RevisionNumber),
-                    out var job);
-                var blockReason = GetDiscoveryBindingBlockReason(rate.idtraNumber, rate.confirmedIdtraNumber is null);
+        // Parallel bounded live verification; projection is only a recovery hint.
+        using var concurrency = new SemaphoreSlim(5);
+        var results = await Task.WhenAll(eligible.Select(async rate => {
+            await concurrency.WaitAsync(cancellationToken);
+            try
+            {
+                var binding = await resolver.ResolveAsync(rate.rateId, rate.ClientAccountId,
+                    rate.confirmedIdtraNumber, rate.OperationsBindingVersion, cancellationToken);
+                indexed.TryGetValue((rate.rateId, rate.RevisionNumber), out var job);
+                var blockReason = binding.BlockReason;
                 string? dynamicsIdtraNumber = null;
-                if (rate.confirmedIdtraNumber is not null)
+                var idtra = binding.Idtras;
+                if (idtra is not null)
                 {
-                    try { dynamicsIdtraNumber = IdtraNumberNormalizer.NormalizeCsvOrNull(rate.confirmedIdtraNumber); }
+                    try { dynamicsIdtraNumber = IdtraNumberNormalizer.NormalizeCsvOrNull(idtra); }
                     catch (InvalidOperationException ex) { blockReason = ex.Message; }
                 }
-                if (rate.OperationsBindingVersion > 0 && rate.confirmedIdtraNumber is null)
-                    blockReason = "Operations no confirma actualmente un vínculo completo y vigente.";
-                if (blockReason is null && job is not null && !BindingMatchesPayload(rate.confirmedIdtraNumber, job.PayloadJson))
+                if (blockReason is null && job is not null && !BindingMatchesPayload(idtra, job.PayloadJson))
                     blockReason = "El IDTRA confirmado cambió; conciliá la oferta existente antes de reenviar.";
                 return new {
                     rate.rateId, rate.QuoNumber, rate.RateCode, rate.RateName, rate.ClientName,
-                    rate.idtraNumber, dynamicsIdtraNumber, rate.confirmedIdtraNumber, rate.historicalIdtraNumber, rate.OperationalIdtraCaseId,
-                    rate.RevisionNumber, rate.TotalSaleAmount, rate.CurrencyCode,
+                    idtraNumber = idtra, dynamicsIdtraNumber, confirmedIdtraNumber = idtra, rate.historicalIdtraNumber,
+                    rate.OperationalIdtraCaseId, rate.RevisionNumber, rate.TotalSaleAmount, rate.CurrencyCode,
                     jobStatus = job?.Status ?? "NotQueued",
-                    bindingVerification = rate.confirmedIdtraNumber is null ? "PendingOperationsConfirmation" : "ConfirmedByOperations",
+                    bindingVerification = binding.State == "Confirmed" ? "ConfirmedByOperations" : binding.State,
                     publishBlockReason = blockReason,
-                    canRetry = blockReason is null &&
-                        job is not null && CanRetry(job.Status, job.ResponseJson)
+                    canRetry = blockReason is null && job is not null && CanRetry(job.Status, job.ResponseJson)
                 };
-            }),
-            noPostExecuted = true
-        });
+            }
+            finally { concurrency.Release(); }
+        }));
+        return Results.Ok(new { results, noPostExecuted = true });
     }
 
-    // Discovery is not an Operations confirmation. Until the cross-service
-    // reconciliation is implemented, never advertise changed operational bindings
-    // as safe to write via the legacy enqueue/retry contract.
+    // Compare immutable job payloads against the live operational identity.
     internal static bool BindingMatchesPayload(string? currentIdtra, string payload)
     {
         if (string.IsNullOrWhiteSpace(currentIdtra)) return false;
@@ -423,7 +429,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
 
     private static async Task<IResult> EnqueueAcceptedAsync(
         Guid rateId, HttpContext http, ServiceDbContext db,
-        ILoggerFactory loggerFactory,
+        DynamicsOperationsBindingResolver resolver, ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
     {
         if (!CanInspectQuoteSync(http.User)) return Results.Forbid();
@@ -473,6 +479,15 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             var rate = DynamicsQuoteEnqueueRateReader.Parse(databaseRow);
             if (rate.Id != rateId || rate.IsDeleted)
                 return Results.NotFound(new { code = "rate_not_found" });
+            var identity = await db.RateHeaders.AsNoTracking().Where(r => r.Id == rateId)
+                .Select(r => new { r.ClientAccountId, r.OperationsBindingVersion }).SingleAsync(cancellationToken);
+            var binding = await resolver.ResolveAsync(rateId, identity.ClientAccountId, rate.IdtraNumber,
+                identity.OperationsBindingVersion, cancellationToken);
+            if (binding.BlockReason is not null)
+                return Results.Json(new { code = "operations_binding_" + binding.State.ToLowerInvariant(),
+                    message = binding.BlockReason }, statusCode: binding.State == "Unavailable" ? 503 :
+                    binding.State == "Forbidden" ? 403 : 409);
+            rate = rate with { IdtraNumber = binding.Idtras };
             if (rate.Status != RateStatus.AcceptedByClient.ToString() ||
                 string.IsNullOrWhiteSpace(rate.IdtraNumber))
                 return Results.Conflict(new
@@ -742,12 +757,12 @@ public static class DynamicsQuoteDiagnosticsEndpoints
 
     private static async Task<IResult> RetryPreWriteAsync(
         Guid rateId, HttpContext http, ServiceDbContext db,
-        IHttpClientFactory clients, IConfiguration configuration, CancellationToken cancellationToken)
+        IHttpClientFactory clients, IConfiguration configuration, DynamicsOperationsBindingResolver resolver, CancellationToken cancellationToken)
     {
         if (!CanInspectQuoteSync(http.User)) return Results.Forbid();
         var rate = await db.RateHeaders.IgnoreQueryFilters().AsNoTracking()
             .Where(x => x.Id == rateId)
-            .Select(x => new { x.Status, x.RevisionNumber, IdtraNumber = x.ConfirmedOperationsIdtras, x.IsDeleted })
+            .Select(x => new { x.Status, x.RevisionNumber, IdtraNumber = x.ConfirmedOperationsIdtras, x.IsDeleted, x.ClientAccountId, x.OperationsBindingVersion })
             .SingleOrDefaultAsync(cancellationToken);
         if (rate is null)
             return Results.NotFound(new
@@ -761,8 +776,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                 code = "rate_deleted_cannot_retry",
                 message = "La tarifa está eliminada y no se puede sincronizar con Dynamics."
             });
-        if (rate.Status != RateStatus.AcceptedByClient ||
-            string.IsNullOrWhiteSpace(rate.IdtraNumber))
+        if (rate.Status != RateStatus.AcceptedByClient)
             return Results.Conflict(new
             {
                 code = "rate_no_longer_accepted",
@@ -794,6 +808,13 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                     message = "La tarifa existe, pero no tiene un trabajo de sincronización en Pricing."
                 });
         }
+
+        var binding = await resolver.ResolveAsync(rateId, rate.ClientAccountId, rate.IdtraNumber,
+            rate.OperationsBindingVersion, cancellationToken);
+        if (binding.BlockReason is not null || !BindingMatchesPayload(binding.Idtras, job.PayloadJson))
+            return Results.Json(new { code = "operations_binding_requires_reconciliation",
+                message = binding.BlockReason ?? "El IDTRA actual no coincide con el trabajo existente." },
+                statusCode: binding.State == "Unavailable" ? 503 : binding.State == "Forbidden" ? 403 : 409);
 
         // Never replay old/uncategorized or post-attempt failures. An HTTP
         // timeout or 409 might have successfully written to Dataverse.
@@ -838,16 +859,15 @@ public static class DynamicsQuoteDiagnosticsEndpoints
 
     private static async Task<IResult> ResumeLinkedLegacyAsync(
         Guid rateId, HttpContext http, ServiceDbContext db,
-        IHttpClientFactory clients, IConfiguration configuration, CancellationToken ct)
+        IHttpClientFactory clients, IConfiguration configuration, DynamicsOperationsBindingResolver resolver, CancellationToken ct)
     {
         if (!CanInspectQuoteSync(http.User)) return Results.Forbid();
         var rate = await db.RateHeaders.IgnoreQueryFilters().AsNoTracking()
             .Where(x => x.Id == rateId)
-            .Select(x => new { x.Status, x.RevisionNumber, IdtraNumber = x.ConfirmedOperationsIdtras, x.IsDeleted })
+            .Select(x => new { x.Status, x.RevisionNumber, IdtraNumber = x.ConfirmedOperationsIdtras, x.IsDeleted, x.ClientAccountId, x.OperationsBindingVersion })
             .SingleOrDefaultAsync(ct);
         if (rate is null || rate.IsDeleted ||
-            rate.Status != RateStatus.AcceptedByClient ||
-            string.IsNullOrWhiteSpace(rate.IdtraNumber))
+            rate.Status != RateStatus.AcceptedByClient)
             return Results.Conflict(new {
                 code = "legacy_quote_rate_not_accepted",
                 message = "La tarifa ya no está aceptada y vigente para la revisión actual."
@@ -882,6 +902,13 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                 code = "dynamics_quote_writes_not_ready", providerCode = ready.Code,
                 message = ready.Message
             });
+        var binding = await resolver.ResolveAsync(rateId, rate.ClientAccountId, rate.IdtraNumber,
+            rate.OperationsBindingVersion, ct);
+        if (binding.BlockReason is not null || !BindingMatchesPayload(binding.Idtras, job.PayloadJson))
+            return Results.Json(new { code = "operations_binding_requires_reconciliation",
+                message = binding.BlockReason ?? "El IDTRA actual no coincide con el trabajo existente." },
+                statusCode: binding.State == "Unavailable" ? 503 : binding.State == "Forbidden" ? 403 : 409);
+
         var apiKey = configuration["DynamicsQuoteSync:ApiKey"];
         if (string.IsNullOrWhiteSpace(apiKey))
             return Results.Conflict(new { code = "dynamics_api_key_missing" });
@@ -945,17 +972,16 @@ public static class DynamicsQuoteDiagnosticsEndpoints
 
     private static async Task<IResult> ResumePartialAsync(
         Guid rateId, HttpContext http, ServiceDbContext db,
-        IHttpClientFactory clients, IConfiguration configuration, CancellationToken ct)
+        IHttpClientFactory clients, IConfiguration configuration, DynamicsOperationsBindingResolver resolver, CancellationToken ct)
     {
         if (!CanApproveRecovery(http.User)) return Results.Forbid();
         var adoptSingleUnmanagedLine = http.Request.Path.Value?.EndsWith(
             "/adopt-single-line", StringComparison.Ordinal) == true;
         var rate = await db.RateHeaders.AsNoTracking()
             .Where(x => x.Id == rateId && !x.IsDeleted)
-            .Select(x => new { x.Status, x.RevisionNumber, IdtraNumber = x.ConfirmedOperationsIdtras })
+            .Select(x => new { x.Status, x.RevisionNumber, IdtraNumber = x.ConfirmedOperationsIdtras, x.ClientAccountId, x.OperationsBindingVersion })
             .SingleOrDefaultAsync(ct);
-        if (rate is null || rate.Status != RateStatus.AcceptedByClient ||
-            string.IsNullOrWhiteSpace(rate.IdtraNumber))
+        if (rate is null || rate.Status != RateStatus.AcceptedByClient)
             return Results.Conflict(new {
                 code = "partial_resume_rate_not_eligible",
                 message = "La tarifa ya no está aceptada con IDTRA para su revisión actual."
@@ -969,6 +995,13 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                 code = "partial_resume_job_not_ready",
                 message = "La revisión ya cambió, está en curso o usa otra generación de recuperación."
             });
+
+        var binding = await resolver.ResolveAsync(rateId, rate.ClientAccountId, rate.IdtraNumber,
+            rate.OperationsBindingVersion, ct);
+        if (binding.BlockReason is not null || !BindingMatchesPayload(binding.Idtras, job.PayloadJson))
+            return Results.Json(new { code = "operations_binding_requires_reconciliation",
+                message = binding.BlockReason ?? "El IDTRA actual no coincide con el trabajo existente." },
+                statusCode: binding.State == "Unavailable" ? 503 : binding.State == "Forbidden" ? 403 : 409);
 
         // Do not turn unrelated HTTP 409 responses into retry authorization.
         try
@@ -1456,7 +1489,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
     private static async Task<IResult> RecoverRejectedAsync(
         Guid rateId, HttpContext http,
         ServiceDbContext db, IHttpClientFactory clients,
-        IConfiguration configuration, CancellationToken ct)
+        IConfiguration configuration, DynamicsOperationsBindingResolver resolver, CancellationToken ct)
     {
         if (!CanApproveRecovery(http.User)) return Results.Forbid();
         // The button click is the explicit authorization. The server records
@@ -1464,11 +1497,10 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         // required. Ledger and read-only preview still gate every new key.
         var rate = await db.RateHeaders.IgnoreQueryFilters().AsNoTracking()
             .Where(r => r.Id == rateId)
-            .Select(r => new { r.IsDeleted, r.Status, r.RevisionNumber, IdtraNumber = r.ConfirmedOperationsIdtras })
+            .Select(r => new { r.IsDeleted, r.Status, r.RevisionNumber, IdtraNumber = r.ConfirmedOperationsIdtras, r.ClientAccountId, r.OperationsBindingVersion })
             .SingleOrDefaultAsync(ct);
         if (rate is null || rate.IsDeleted ||
-            rate.Status != RateStatus.AcceptedByClient ||
-            string.IsNullOrWhiteSpace(rate.IdtraNumber))
+            rate.Status != RateStatus.AcceptedByClient)
             return Results.Conflict(new {
                 code = "rate_not_eligible",
                 message = "La tarifa debe estar vigente, aceptada y con IDTRA."
@@ -1482,6 +1514,13 @@ public static class DynamicsQuoteDiagnosticsEndpoints
                 code = "recovery_job_not_eligible",
                 message = "No hay una incidencia recuperable o se alcanzó el límite de 3 recuperaciones."
             });
+
+        var binding = await resolver.ResolveAsync(rateId, rate.ClientAccountId, rate.IdtraNumber,
+            rate.OperationsBindingVersion, ct);
+        if (binding.BlockReason is not null || !BindingMatchesPayload(binding.Idtras, job.PayloadJson))
+            return Results.Json(new { code = "operations_binding_requires_reconciliation",
+                message = binding.BlockReason ?? "El IDTRA actual no coincide con el trabajo existente." },
+                statusCode: binding.State == "Unavailable" ? 503 : binding.State == "Forbidden" ? 403 : 409);
 
         var apiKey = configuration["DynamicsQuoteSync:ApiKey"];
         if (string.IsNullOrWhiteSpace(apiKey))
@@ -1605,7 +1644,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
 
     private static async Task<IResult> ValidateAsync(
         Guid rateId, HttpContext http, ServiceDbContext db, IHttpClientFactory clients,
-        IConfiguration configuration, CancellationToken cancellationToken)
+        IConfiguration configuration, DynamicsOperationsBindingResolver resolver, CancellationToken cancellationToken)
     {
         if (!CanInspectQuoteSync(http.User)) return Results.Forbid();
         var job = await db.DynamicsQuoteSyncJobs.AsNoTracking()
@@ -1613,6 +1652,17 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             .OrderByDescending(x => x.CreatedAtUtc)
             .FirstOrDefaultAsync(cancellationToken);
         if (job is null) return Results.NotFound(new { code = "sync_job_not_found" });
+
+        var identity = await db.RateHeaders.AsNoTracking().Where(r => r.Id == rateId && !r.IsDeleted)
+            .Select(r => new { r.ClientAccountId, r.ConfirmedOperationsIdtras, r.OperationsBindingVersion })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (identity is null) return Results.NotFound(new { code = "rate_not_found" });
+        var binding = await resolver.ResolveAsync(rateId, identity.ClientAccountId, identity.ConfirmedOperationsIdtras,
+            identity.OperationsBindingVersion, cancellationToken);
+        if (binding.BlockReason is not null || !BindingMatchesPayload(binding.Idtras, job.PayloadJson))
+            return Results.Ok(new { valid = false, stage = "operations_binding",
+                code = "operations_binding_requires_reconciliation",
+                message = binding.BlockReason ?? "El IDTRA actual no coincide con el trabajo existente.", noPostExecuted = true });
 
         var apiKey = configuration["DynamicsQuoteSync:ApiKey"];
         if (string.IsNullOrWhiteSpace(apiKey))
