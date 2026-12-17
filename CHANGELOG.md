@@ -1,3 +1,8 @@
+## [4.3.8] - 2026-12-17
+
+- Resolve the persisted Operations binding for discovery, enqueue, validation, retries and pre-send guard; trigger bounded outbox recovery without resending uncertain jobs.
+- Reconciled with the existing 7.12.3 CRM/Pricing Inbox release in both target branches; fresh CI and real staging evidence pending. Do not merge or deploy.
+
 ## [4.3.7] - 2026-12-17
 
 - Enrich accepted and historical road snapshots with exact Config-verified country metadata; preserve the stored CRM identity and legacy payload compatibility.

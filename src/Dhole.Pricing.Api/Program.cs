@@ -81,6 +81,8 @@ builder.Services.AddScoped<CompetitorTariffImportProcessor>();
 builder.Services.AddHostedService<CompetitorTariffImportWorker>();
 builder.Services.AddHostedService<ManualImportExtractionWorker>();
 builder.Services.AddSingleton<DynamicsQuoteWorkerState>();
+builder.Services.AddScoped<DynamicsOperationsBindingResolver>();
+builder.Services.AddHostedService<DynamicsOperationsBindingRecoveryWorker>();
 builder.Services.AddHostedService<DynamicsQuoteDeliveryWorker>();
 builder.Services.AddHttpClient("DynamicsQuoteSync", client =>
 {

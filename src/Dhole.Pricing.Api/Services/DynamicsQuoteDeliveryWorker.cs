@@ -464,15 +464,23 @@ public sealed class DynamicsQuoteDeliveryWorker(
                 (job.RecoveryAttempt > 0 ? "-r" + job.RecoveryAttempt : ""));
             // A stored job is an immutable commercial snapshot, not authority
             // to send an obsolete IDTRA after Operations has changed the link.
-            var currentBinding = await dbContext.RateHeaders.AsNoTracking()
+            stage = "operations_binding";
+            var identity = await dbContext.RateHeaders.AsNoTracking()
                 .Where(r => r.Id == job.RateId && !r.IsDeleted &&
                     r.Status == Dhole.Pricing.Domain.Rates.Enums.RateStatus.AcceptedByClient)
-                .Select(r => r.ConfirmedOperationsIdtras).SingleOrDefaultAsync(ct);
+                .Select(r => new { r.ClientAccountId, r.ConfirmedOperationsIdtras, r.OperationsBindingVersion })
+                .SingleOrDefaultAsync(ct);
+            if (identity is null) throw new DeliveryException("Pricing rate no longer accepted.", false);
+            var binding = await new DynamicsOperationsBindingResolver(clients, configuration)
+                .ResolveAsync(job.RateId, identity.ClientAccountId, identity.ConfirmedOperationsIdtras,
+                    identity.OperationsBindingVersion, ct);
+            if (binding.BlockReason is not null)
+                throw new DeliveryException(binding.BlockReason, binding.State is "Unavailable" or "Pending");
             var snapshotBinding = source.RootElement.TryGetProperty("idtraNumber", out var snapshotIdtra) &&
                 snapshotIdtra.ValueKind == JsonValueKind.String ? snapshotIdtra.GetString() : null;
-            if (string.IsNullOrWhiteSpace(currentBinding) ||
-                !IdtraNumberNormalizer.Equivalent(currentBinding, snapshotBinding))
-                throw new InvalidOperationException("Operations binding missing or changed; reconcile the existing Dynamics job before sending.");
+            if (!IdtraNumberNormalizer.Equivalent(binding.Idtras, snapshotBinding))
+                throw new DeliveryException("Operations binding changed; reconcile the existing Dynamics job before sending.", false);
+            stage = "execute";
             postAttempted = true;
             using var result = await client.SendAsync(execute, ct);
             if (!result.IsSuccessStatusCode)
