@@ -57,8 +57,8 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
             {
                 // Replacement is a compare-and-set of a single historical/pre-acceptance
                 // reservation, never an implicit append or a rewrite of an accepted snapshot.
-                if (accepted || rate!.AcceptedAtUtc.HasValue || !reservable || request.ExistingIdtras.Length != 0 ||
-                    !IdtraReservationStatusPolicy.CanReplace(rate.IdtraNumber, request.ExpectedPreviousIdtra))
+                if (accepted || !reservable || request.ExistingIdtras.Length != 0 ||
+                    !IdtraReservationStatusPolicy.CanReplace(rate!.IdtraNumber, request.ExpectedPreviousIdtra))
                     reason = "QUOTE_IDTRA_REPLACEMENT_CONFLICT";
                 else
                     ids = target;
