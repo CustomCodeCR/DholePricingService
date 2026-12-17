@@ -19,7 +19,7 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
 {
     public string MessageType => "operations.quote-link.requested.v1";
     private sealed record Request(Guid RequestId, Guid CaseId, Guid AccountId, Guid CompanyId,
-        Guid RateId, Guid RequestedBy, string Idtra, string ModalityCode, string[] ExistingIdtras, string? ExpectedPreviousIdtra = null);
+        Guid RateId, Guid RequestedBy, string Idtra, string ModalityCode, string[] ExistingIdtras, string? ExpectedPreviousIdtra = null, bool OperationalChange = false, Guid? ExpectedPreviousCaseId = null, bool Unlink = false);
 
     public async Task HandleAsync(RedisStreamEnvelope envelope, CancellationToken cancellationToken = default)
     {
@@ -35,7 +35,7 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
             await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, cancellationToken);
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({correlation}, 0));", cancellationToken);
             if (await db.OutboxMessages.AnyAsync(x => x.CorrelationId == correlation &&
-                (x.EventName == "pricing.quote.linked.v1" || x.EventName == "pricing.quote-link.reserved.v1" || x.EventName == "pricing.quote-link.rejected.v1"), cancellationToken))
+                (x.EventName == "pricing.quote.linked.v1" || x.EventName == "pricing.quote-link.reserved.v1" || x.EventName == "pricing.quote-link.rejected.v1" || x.EventName == "pricing.quote-link.unlinked.v1"), cancellationToken))
             {
                 await tx.CommitAsync(cancellationToken);
                 return;
@@ -47,13 +47,24 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
             var selected = await db.Database.SqlQueryRaw<Guid>("SELECT parent_rate_id AS \"Value\" FROM pricing.rate_quote_alternatives WHERE rate_id = {0} AND status = 'Selected'", request.RateId).ToArrayAsync(cancellationToken);
             var accepted = rate is { Status: RateStatus.AcceptedByClient, AcceptedAtUtc: not null };
             var reservable = IdtraReservationStatusPolicy.CanReserve(rate?.Status);
-            var reason = rate is null || (!accepted && !reservable) ||
-                string.IsNullOrWhiteSpace(rate.QuoNumber) ? "QUOTE_NOT_ACCEPTED" :
+            var reason = rate is null || (!request.OperationalChange && !accepted && !reservable) ||
+                string.IsNullOrWhiteSpace(rate.QuoNumber) ||
+                (rate.Status == RateStatus.AcceptedByClient && rate.AcceptedAtUtc is null) ? "QUOTE_NOT_ACCEPTED" :
                 rate.ClientAccountId != request.AccountId ? "QUOTE_CUSTOMER_MISMATCH" :
                 !string.Equals(rate.ShipmentMode.ToString(), request.ModalityCode, StringComparison.OrdinalIgnoreCase) ? "QUOTE_MODALITY_MISMATCH" :
                 memberships.Length > 0 && selected.Length != 1 ? "QUOTE_OPTION_NOT_SELECTED" : null;
             string[] ids = [];
-            if (reason is null && request.ExpectedPreviousIdtra is not null)
+            if (reason is null && request.OperationalChange)
+            {
+                if (rate!.OperationalIdtraOverride && rate.OperationalIdtraCaseId != request.ExpectedPreviousCaseId ||
+                    request.Unlink && request.ExpectedPreviousCaseId != request.CaseId)
+                    reason = "QUOTE_IDTRA_REPLACEMENT_CONFLICT";
+                else
+                    ids = request.Unlink ? [] : target;
+            }
+            else if (reason is null && rate!.OperationalIdtraOverride)
+                reason = "QUOTE_OPERATIONAL_IDTRA_MANAGED";
+            else if (reason is null && request.ExpectedPreviousIdtra is not null)
             {
                 // Replacement is a compare-and-set of a single historical/pre-acceptance
                 // reservation, never an implicit append or a rewrite of an accepted snapshot.
@@ -77,14 +88,20 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
             else
             {
                 var before = PricingAuditSnapshots.From(rate!);
-                rate!.SetIdtraNumber(string.Join(", ", ids), request.RequestedBy);
+                if (request.OperationalChange)
+                    rate!.SetOperationalIdtra(request.Unlink ? null : request.CaseId, request.Unlink ? null : request.Idtra, request.RequestedBy);
+                else
+                    rate!.SetIdtraNumber(string.Join(", ", ids), request.RequestedBy);
                 await audit.PublishAsync(new PricingAuditEvent(
                     EventType: PricingAuditEventTypes.RateHeaderUpdated, Action: PricingAuditActions.Updated,
                     EntityType: PricingAuditEntityTypes.RateHeader, EntityId: rate.Id,
                     ActorUserId: request.RequestedBy, Before: before, After: PricingAuditSnapshots.From(rate),
-                    Payload: new { rate.Id, rate.IdtraNumber, request.CaseId, request.RequestId, request.ExpectedPreviousIdtra, Source = request.ExpectedPreviousIdtra is null ? "ManualOperationsQuoteLink" : "ManualOperationsQuoteReplacement" }), cancellationToken);
+                    Payload: new { rate.Id, rate.IdtraNumber, request.CaseId, request.RequestId, request.ExpectedPreviousIdtra, request.ExpectedPreviousCaseId, request.OperationalChange, request.Unlink, rate.OperationalIdtraCaseId, rate.OperationalIdtraNumber, Source = request.ExpectedPreviousIdtra is null ? "ManualOperationsQuoteLink" : "ManualOperationsQuoteReplacement" }), cancellationToken);
                 var parent = selected.Length == 1 ? selected[0] : rate.Id;
-                if (accepted)
+                if (request.Unlink)
+                    await outbox.WriteAsync("pricing.quote-link.unlinked.v1", "pricing.quote-link.unlinked.v1",
+                        new { caseId = request.CaseId, quoteLinkRequestId = request.RequestId, rateId = request.RateId }, correlation, cancellationToken);
+                else if (accepted)
                     await outbox.WriteAsync("pricing.quote.linked.v1", "pricing.quote.linked.v1",
                         AcceptedQuoteSnapshot.Build(rate, parent, null, request.RequestedBy, request.Idtra, ids, request.CaseId, request.RequestId),
                         correlation, cancellationToken);

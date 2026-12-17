@@ -352,6 +352,22 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
     public string? ClientName { get; private set; }
     public string? ExecutiveName { get; private set; }
     public string? IdtraNumber { get; private set; }
+    // Operational link is independent of the historical Dynamics reference.
+    public bool OperationalIdtraOverride { get; private set; }
+    public Guid? OperationalIdtraCaseId { get; private set; }
+    public string? OperationalIdtraNumber { get; private set; }
+    public string? EffectiveOperationalIdtra => OperationalIdtraOverride ? OperationalIdtraNumber : IdtraNumber;
+
+    public void SetOperationalIdtra(Guid? caseId, string? number, Guid actor)
+    {
+        if (caseId == Guid.Empty || caseId.HasValue != !string.IsNullOrWhiteSpace(number))
+            throw new InvalidOperationException("Operational IDTRA requires a verified case identity.");
+        OperationalIdtraOverride = true;
+        OperationalIdtraCaseId = caseId;
+        OperationalIdtraNumber = number;
+        MarkAsUpdated(DateTime.UtcNow, actor.ToString());
+        AddDomainEvent(new RateHeaderUpdatedDomainEvent(Id, actor));
+    }
     public string? OtherReferences { get; private set; }
     public string? QuoNumber { get; private set; }
     public string? Includes { get; private set; }

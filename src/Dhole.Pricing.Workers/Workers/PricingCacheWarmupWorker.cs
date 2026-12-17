@@ -777,7 +777,11 @@ internal sealed class PricingCacheWarmupWorker(
                 .OrderBy(x => x.ServiceName)
                 .Select(x => new RateServiceDto(x.ServiceId, x.ServiceName, x.ServiceCode))
                 .ToList()
-        );
+        ) {
+            OperationalIdtraOverride = rate.OperationalIdtraOverride,
+            OperationalIdtraCaseId = rate.OperationalIdtraCaseId,
+            OperationalIdtraNumber = rate.OperationalIdtraNumber
+        };
     }
 
     private static RateDetailDto ToRateDetailDto(RateDetail detail)

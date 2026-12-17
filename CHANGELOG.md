@@ -1,3 +1,8 @@
+## [4.3.4] - 2026-12-17
+
+- Persist operational case GUID and IDTRA separately from the Dynamics historical reference; publish link/unlink confirmations, audit and acceptance override.
+- Candidate: .NET build, CI, authenticated staging and production pending.
+
 ## [4.3.3] - 2026-12-17
 
 - Compare-and-set a single previous historical IDTRA on a verified unaccepted quote, using the existing Streams/Outbox request and audit. Reject accepted snapshots and ambiguous multi-IDTRA replacements.

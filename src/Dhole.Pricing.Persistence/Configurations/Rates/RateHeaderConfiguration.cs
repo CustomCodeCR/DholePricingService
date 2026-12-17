@@ -27,6 +27,10 @@ internal sealed class RateHeaderConfiguration : EntityTypeConfigurationBase<Rate
 
         // Serialize concurrent IDTRA replacements and commercial decisions through EF optimistic concurrency.
         builder.Property(x => x.IdtraNumber).HasMaxLength(2000).IsRequired(false).IsConcurrencyToken();
+        builder.Ignore(x => x.EffectiveOperationalIdtra);
+        builder.Property(x => x.OperationalIdtraOverride).HasDefaultValue(false).IsConcurrencyToken();
+        builder.Property(x => x.OperationalIdtraCaseId).IsConcurrencyToken();
+        builder.Property(x => x.OperationalIdtraNumber).HasMaxLength(100);
         builder.Property(x => x.OtherReferences).HasMaxLength(2000).IsRequired(false);
 
         builder.Property(x => x.QuoNumber).HasMaxLength(100).IsRequired(false);
