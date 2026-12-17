@@ -780,7 +780,9 @@ internal sealed class PricingCacheWarmupWorker(
         ) {
             OperationalIdtraOverride = rate.OperationalIdtraOverride,
             OperationalIdtraCaseId = rate.OperationalIdtraCaseId,
-            OperationalIdtraNumber = rate.OperationalIdtraNumber
+            OperationalIdtraNumber = rate.OperationalIdtraNumber,
+            ConfirmedOperationsIdtras = rate.ConfirmedOperationsIdtras,
+            OperationsBindingVersion = rate.OperationsBindingVersion
         };
     }
 
