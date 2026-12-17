@@ -711,6 +711,31 @@ public sealed class DynamicsQuotePayloadBuilderTests
     }
 
     [TestMethod]
+    public void HongYingAutomaticIdtraIsCanonicalAndIdempotent()
+    {
+        foreach (var input in new[] { "IDTRA13073", "IDTRA999.13073", "13073", " idtra13073 " })
+        {
+            Assert.AreEqual("IDTRA999.13073", IdtraNumberNormalizer.NormalizeCsvOrNull(input));
+            Assert.AreEqual("IDTRA999.13073", IdtraNumberNormalizer.NormalizeCsvOrNull(
+                IdtraNumberNormalizer.NormalizeCsvOrNull(input)));
+        }
+        Assert.ThrowsExactly<InvalidOperationException>(() => IdtraNumberNormalizer.Parse("IDTRA13073ABC"));
+        var fields = Schema.Replace(
+            """{"name":"new_cantidadequipos","target":"new_cantidadequipos","type":"string","dataverseType":"String","required":false,"options":[]}""",
+            """
+            {"name":"new_idtra1","target":"new_IDTRA1@odata.bind","type":"string","dataverseType":"Lookup","required":false,"options":[]},
+            {"name":"new_cantidadequipos","target":"new_cantidadequipos","type":"string","dataverseType":"String","required":false,"options":[]}
+            """, StringComparison.Ordinal);
+        var accepted = Accepted.Replace("IDTRA-2026-045", "IDTRA13073")
+            .Replace("QUO-2026-003", "QUO-00000-000950")
+            .Replace("Cliente Prueba", "HONG YING SOCIEDAD ANONIMA");
+        using var result = JsonDocument.Parse(JsonSerializer.Serialize(
+            DynamicsQuotePayloadBuilder.Build(accepted, DynamicsQuotePayloadBuilder.ReadSchema(fields),
+                null, null, Guid.Parse("2654d556-61fa-4b6c-9d08-0b03cf7a260e"))));
+        Assert.AreEqual("IDTRA999.13073", result.RootElement.GetProperty("inputs").GetProperty("new_idtra1").GetString());
+    }
+
+    [TestMethod]
     public void ActiveQuoteLookupUsesCanonicalIdtraForExistingRawSnapshot()
     {
         var fields = Schema.Replace(

@@ -365,7 +365,9 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
     {
         if (version <= OperationsBindingVersion) return false;
         OperationsBindingVersion = version;
-        ConfirmedOperationsIdtras = IdtraNumberNormalizer.NormalizeCsvOrNull(idtras);
+        // The projection stores Operations identifiers, not the Dynamics lookup format.
+        if (!string.IsNullOrWhiteSpace(idtras)) _ = IdtraNumberNormalizer.Parse(idtras);
+        ConfirmedOperationsIdtras = string.IsNullOrWhiteSpace(idtras) ? null : idtras.Trim();
         MarkAsUpdated(DateTime.UtcNow, actor.ToString());
         AddDomainEvent(new RateHeaderUpdatedDomainEvent(Id, actor));
         return true;

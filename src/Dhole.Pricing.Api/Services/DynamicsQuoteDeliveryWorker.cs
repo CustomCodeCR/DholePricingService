@@ -1,3 +1,4 @@
+using Dhole.Pricing.Domain.Rates;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -470,7 +471,7 @@ public sealed class DynamicsQuoteDeliveryWorker(
             var snapshotBinding = source.RootElement.TryGetProperty("idtraNumber", out var snapshotIdtra) &&
                 snapshotIdtra.ValueKind == JsonValueKind.String ? snapshotIdtra.GetString() : null;
             if (string.IsNullOrWhiteSpace(currentBinding) ||
-                !string.Equals(currentBinding, snapshotBinding, StringComparison.OrdinalIgnoreCase))
+                !IdtraNumberNormalizer.Equivalent(currentBinding, snapshotBinding))
                 throw new InvalidOperationException("Operations binding missing or changed; reconcile the existing Dynamics job before sending.");
             postAttempted = true;
             using var result = await client.SendAsync(execute, ct);

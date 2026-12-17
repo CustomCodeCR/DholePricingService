@@ -16,7 +16,7 @@ public static class IdtraNumberNormalizer
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     private static readonly Regex ValidBody = new(
-        @"^[0-9][0-9A-Za-z._-]*$",
+        @"^[0-9]+(?:-[0-9]+)*$",
         RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     public static string[] Parse(string? source)
@@ -34,6 +34,18 @@ public static class IdtraNumberNormalizer
     {
         var values = Parse(source);
         return values.Length == 0 ? null : string.Join(", ", values);
+    }
+
+    /// <summary>Compare lookup identities without changing the operational snapshot or its order.</summary>
+    public static bool Equivalent(string? left, string? right)
+    {
+        try
+        {
+            var a = Parse(left);
+            var b = Parse(right);
+            return a.Length > 0 && a.SequenceEqual(b, StringComparer.OrdinalIgnoreCase);
+        }
+        catch (InvalidOperationException) { return false; }
     }
 
     private static string NormalizeOne(string source)
