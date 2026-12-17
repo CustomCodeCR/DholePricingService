@@ -159,9 +159,9 @@ public sealed class SetRateStatusCommandHandler(
         // Write to the SAME EF unit of work as Pricing's commercial state.
         if (command.Status == RateStatus.AcceptedByClient && !wasAcceptedByClient)
         {
-            if (!string.IsNullOrWhiteSpace(rate.IdtraNumber))
+            if (!string.IsNullOrWhiteSpace(rate.EffectiveOperationalIdtra))
             {
-                if (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(rate.IdtraNumber, out var idtras))
+                if (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(rate.EffectiveOperationalIdtra, out var idtras))
                     logger.LogWarning("Accepted rate {RateId} has an unresolved historical IDTRA; automatic allocation suppressed.", rate.Id);
                 foreach (var idtra in idtras)
                     await integrationEvents.WriteAsync("pricing.quote.accepted.v1", "pricing.quote.accepted.v1",

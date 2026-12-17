@@ -24,4 +24,11 @@ public sealed class IdtraReservationStatusPolicyTests
         Assert.IsFalse(IdtraReservationStatusPolicy.CanReserve(RateStatus.Cancelled));
         Assert.IsFalse(IdtraReservationStatusPolicy.CanReserve(RateStatus.Closed));
     }
+    [TestMethod]
+    [DataRow("IDTRA999.13060", "IDTRA999.13060", true)]
+    [DataRow("IDTRA999.13060", "IDTRA999.13078", false)]
+    [DataRow("IDTRA999.13060, IDTRA999.13078", "IDTRA999.13060", false)]
+    [DataRow(null, "IDTRA999.13060", false)]
+    public void ReplacementRequiresExactSinglePreviousReference(string? current, string expected, bool allowed)
+        => Assert.AreEqual(allowed, IdtraReservationStatusPolicy.CanReplace(current, expected));
 }

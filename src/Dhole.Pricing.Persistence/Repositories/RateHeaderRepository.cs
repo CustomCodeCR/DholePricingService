@@ -515,6 +515,9 @@ public sealed class RateHeaderRepository(ServiceDbContext dbContext)
                 ClientLeadId = x.ClientLeadId,
                 LinkedAcceptedRateId = x.LinkedAcceptedRateId,
                 OtherReferences = x.OtherReferences,
+                OperationalIdtraOverride = x.OperationalIdtraOverride,
+                OperationalIdtraCaseId = x.OperationalIdtraCaseId,
+                OperationalIdtraNumber = x.OperationalIdtraNumber,
                 PendingReapproval = x.PendingReapproval,
                 ReapprovalReason = x.ReapprovalReason,
             })
