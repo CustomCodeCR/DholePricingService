@@ -1,0 +1,58 @@
+name: Read-only Dynamics readiness for 7.13.10
+on:
+  push:
+    branches: [diagnostics/dynamics-readiness-71310]
+    paths: ['.github/workflows/diagnostics-dynamics-readiness-71310.yml']
+permissions:
+  contents: read
+jobs:
+  staging-readiness:
+    runs-on: dhole-staging
+    timeout-minutes: 3
+    steps:
+      - name: Verify actual staging Pricing connector without writing or exposing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, re, subprocess, sys
+          def run(args, **kw):
+              return subprocess.run(args, capture_output=True, text=True, timeout=45, **kw)
+          p = run(['docker','ps','--filter','label=com.docker.compose.project=dhole-staging','--filter','label=com.docker.compose.service=pricing-api','--format','{{.ID}}'])
+          ids = p.stdout.strip().splitlines()
+          if p.returncode or len(ids) != 1 or not re.fullmatch(r'[a-f0-9]{12,64}', ids[0]):
+              sys.exit('Staging Pricing container not uniquely resolved')
+          cid = ids[0]
+          def env(name):
+              p = run(['docker','exec',cid,'printenv',name])
+              return p.stdout.strip() if p.returncode == 0 else ''
+          base = (env('DynamicsQuoteSync__BaseUrl') or 'http://api-gateway:8080/api/dynamics-connector').rstrip('/')
+          if base not in ('http://api-gateway:8080/api/dynamics-connector','https://dhole-api.customcodecr.com/api/dynamics-connector'):
+              sys.exit('Unexpected connector base: refusing to send key')
+          key = env('DynamicsQuoteSync__ApiKey')
+          if not re.fullmatch(r'dkw1_[0-9a-fA-F]{32}_[A-Za-z0-9_-]{43}',key):
+              sys.exit('Invalid or missing staging key format')
+          if env('DynamicsQuoteSync__Enabled').lower() in ('false','0'):
+              sys.exit('Dynamics synchronization disabled')
+          config = 'header = "X-Dhole-Api-Key: ' + key + '"\nheader = "Accept: application/json"\n'
+          for kind in ('schema','write-readiness'):
+              url = base+'/keyed/templates/crear_oferta/'+kind+'?connectionCode=principal'
+              p = run(['docker','exec','-i',cid,'curl','--config','-','--silent','--connect-timeout','5','--max-time','25','--write-out','\n%{http_code}',url],input=config)
+              body,_,status = p.stdout.rpartition('\n')
+              print(kind+' HTTP '+(status if re.fullmatch('[0-9]{3}',status) else 'unknown'))
+              if p.returncode or status != '200':
+                  sys.exit('Authenticated GET failed')
+              try:
+                  data = json.loads(body)
+              except ValueError:
+                  sys.exit('Invalid connector JSON')
+              if kind == 'schema':
+                  if (data.get('name'),data.get('entityName'),data.get('connectionCode')) != ('crear_oferta','quote','principal'):
+                      sys.exit('Unexpected schema')
+              else:
+                  missing = data.get('missingGrants', [])
+                  print('Missing grants count: '+str(len(missing) if isinstance(missing,list) else 'unknown'))
+                  if data.get('ready') is not True or data.get('code') != 'DYNAMICS_QUOTE_WRITES_READY' or missing:
+                      sys.exit('Dynamics is not ready for writes')
+          print('Staging authenticated read-only readiness verified; no Dataverse write attempted.')
+          PY
