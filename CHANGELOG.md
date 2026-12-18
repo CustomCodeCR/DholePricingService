@@ -1,3 +1,10 @@
+## [4.3.11] - 2026-12-18
+
+- Retry unconfirmed accepted QUO openings after prior replay completion or failure using bounded persistent backoff and the original commercial evidence.
+- Reconstruct missing events only from a unique matching committed acceptance audit; preserve prior reservations and reject ambiguous evidence.
+- Suppress stale cancelled acceptance events and route acceptance messages to the configured Operations consumer stream.
+- Candidate: CI, staging and real QUO recovery remain pending.
+
 ## [4.3.10] - 2026-12-17
 
 - Recover original acceptance events using the exact commercial revision, verified identity, and PostgreSQL timestamp precision; log the mismatching evidence field.

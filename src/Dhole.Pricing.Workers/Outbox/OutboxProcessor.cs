@@ -68,11 +68,13 @@ internal sealed class OutboxProcessor(
                     var hasHistorical = root.TryGetProperty("historicalIdtra", out var historical)
                         && historical.ValueKind == JsonValueKind.String
                         && !string.IsNullOrWhiteSpace(historical.GetString());
-                    if (!hasHistorical && root.TryGetProperty("rateId", out var rateElement)
+                    if (root.TryGetProperty("rateId", out var rateElement)
                         && rateElement.ValueKind == JsonValueKind.String && rateElement.TryGetGuid(out var acceptedRateId)
-                        && await OpeningNotificationIdtraGuard.HasAssignedIdtraAsync(dbContext, acceptedRateId, cancellationToken))
+                        && (!await dbContext.RateHeaders.AsNoTracking().AnyAsync(r => r.Id == acceptedRateId &&
+                            !r.IsDeleted && r.Status == Dhole.Pricing.Domain.Rates.Enums.RateStatus.AcceptedByClient, cancellationToken)
+                            || (!hasHistorical && await OpeningNotificationIdtraGuard.HasAssignedIdtraAsync(dbContext, acceptedRateId, cancellationToken))))
                     {
-                        logger.LogInformation("Stale automatic acceptance {EventId} superseded by explicit IDTRA reconciliation.", message.EventId);
+                        logger.LogInformation("Stale acceptance {EventId} suppressed: no longer eligible or superseded by explicit IDTRA reconciliation.", message.EventId);
                         message.Status = OutboxMessageStatus.Processed;
                         message.ProcessedAtUtc = DateTime.UtcNow;
                         message.ErrorMessage = null;
@@ -184,7 +186,8 @@ internal sealed class OutboxProcessor(
         if (eventName is "pricing.operations-review.resolved.v1" or "pricing.operations-review.revision-saved.v1")
             return configuration["Redis:Streams:OperationsStreamName"]
                 ?? "dhole.operations.events";
-        if (eventName == "pricing.consolidation-schedule.changed.v1")
+        if (eventName is "pricing.consolidation-schedule.changed.v1" or "pricing.quote.accepted.v1" or
+            "pricing.quote.linked.v1" or "pricing.quote-link.rejected.v1" or "pricing.quote-link.reserved.v1" or "pricing.quote-link.unlinked.v1")
             return configuration["Redis:PricingAcceptance:StreamName"] ?? configuration["Redis:Streams:DefaultStreamName"] ?? "dhole.pricing.events";
         if (PricingRealtimeInvalidation.IsRealtimeEvent(eventName))
             return PricingRealtimeInvalidation.StreamName;
