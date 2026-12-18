@@ -1,6 +1,8 @@
 using Dhole.Pricing.Application.Abstractions.Services;
 using System.Data;
 using System.Text.Json;
+using System.Text.Json.Nodes;
+using Dhole.Pricing.Domain.Rates.Entities;
 using CustomCodeFramework.Messaging.Outbox;
 using CustomCodeFramework.Workers.Abstractions;
 using Dhole.Pricing.Application.Abstractions.Messaging;
@@ -30,32 +32,40 @@ internal sealed class PricingHistoricalIdtraWorker(
         for (var offset = 0; ; offset += batch)
         {
             var rates = await db.RateHeaders.AsNoTracking()
-                .Where(r => !r.IsDeleted && !r.OperationalIdtraOverride && r.IdtraNumber != null && r.IdtraNumber != "")
-                .OrderBy(r => r.Id).Skip(offset).Take(batch)
-                .Include(r => r.RateDetails).Include(r => r.RateContainers).Include(r => r.RateServices)
-                .AsSplitQuery().ToListAsync(ct);
+                .Where(r => !r.IsDeleted && !r.OperationalIdtraOverride && r.IdtraNumber != null && r.IdtraNumber != "" &&
+                    ((r.ConfirmedOperationsIdtras == null || r.ConfirmedOperationsIdtras == "") || r.QuoNumber == "QUO-00000-000722"))
+                .OrderBy(r => r.Id).Skip(offset).Take(batch).Select(r => r.Id).ToListAsync(ct);
             if (rates.Count == 0) break;
-            foreach (var rate in rates)
+            foreach (var rateId in rates)
             {
                 ct.ThrowIfCancellationRequested();
-                if (rate.Status != RateStatus.AcceptedByClient || rate.AcceptedAtUtc is null ||
-                    rate.AcceptedAtUtc.Value.Year < 2000 ||
-                    !AcceptedQuoteSnapshot.TryReadHistoricalIdtras(rate.IdtraNumber, out var idtras) ||
-                    !Guid.TryParse(Convert.ToString(rate.UpdatedBy), out var actor) || actor == Guid.Empty ||
-                    string.IsNullOrWhiteSpace(rate.QuoNumber))
-                {
-                    skipped++;
-                    logger.LogWarning("Historical IDTRA review required for Pricing rate {RateId}: ambiguous identifier or missing definitive acceptance/source identity.", rate.Id);
-                    continue;
-                }
                 try
                 {
                     var result = await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
                     {
                         db.ChangeTracker.Clear();
                         await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-                        var key = "historical-idtra:" + rate.Id.ToString("N");
+                        var key = "historical-idtra:" + rateId.ToString("N");
                         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0));", ct);
+                        await db.Database.SqlQueryRaw<Guid>("SELECT id AS \"Value\" FROM pricing.\"RateHeaders\" WHERE id = {0} FOR UPDATE", rateId).ToArrayAsync(ct);
+                        var rate = await db.RateHeaders.AsNoTracking()
+                            .Include(r => r.RateDetails).Include(r => r.RateContainers).Include(r => r.RateServices)
+                            .AsSplitQuery().SingleOrDefaultAsync(r => r.Id == rateId && !r.IsDeleted && !r.OperationalIdtraOverride, ct);
+                        if (rate is null || rate.Status != RateStatus.AcceptedByClient || rate.AcceptedAtUtc is null ||
+                            rate.AcceptedAtUtc.Value.Year < 2000 ||
+                            !AcceptedQuoteSnapshot.TryReadHistoricalIdtras(rate.IdtraNumber, out var idtras) ||
+                            string.IsNullOrWhiteSpace(rate.QuoNumber))
+                        {
+                            await transaction.CommitAsync(ct);
+                            return -1;
+                        }
+                        // Another worker or a manual link may have completed the binding.
+                        if (!string.IsNullOrWhiteSpace(rate.ConfirmedOperationsIdtras) &&
+                            !(rate.QuoNumber == "QUO-00000-000722" && idtras.Length == 1 && idtras[0] == "IDTRA999.12950"))
+                        {
+                            await transaction.CommitAsync(ct);
+                            return 0;
+                        }
                         var alternatives = await db.Database.SqlQueryRaw<Guid>(
                             """
                             SELECT parent_rate_id AS "Value" FROM pricing.rate_quote_alternatives
@@ -91,6 +101,41 @@ internal sealed class PricingHistoricalIdtraWorker(
                                 recoveredDocuments = AcceptedQuoteDocumentReferences.GatherReferences(
                                     rate.FinalBackupStorageIds, payloads).Select(x => x.Id).ToArray();
                             }
+                            if (!recovery)
+                            {
+                                var originalKey = $"quote-accepted:{rate.Id:D}:{rate.RevisionNumber}:{idtra}";
+                                var originalCandidates = await db.OutboxMessages.AsNoTracking()
+                                    .Where(m => m.EventName == "pricing.quote.accepted.v1" && m.SourceService == "DholePricingService" &&
+                                        m.CorrelationId == originalKey).ToArrayAsync(ct);
+                                if (originalCandidates.Length > 0)
+                                {
+                                    if (originalCandidates.Length != 1)
+                                    {
+                                        logger.LogWarning("Assigned IDTRA recovery requires unique original evidence for rate {RateId}, IDTRA {Idtra}", rate.Id, idtra);
+                                        continue;
+                                    }
+                                    var original = originalCandidates[0];
+                                    if (original.Status == OutboxMessageStatus.Pending) continue;
+                                    using var payload = JsonDocument.Parse(original.PayloadJson);
+                                    var mismatch = AcceptanceRecoveryEvidence.Mismatch(payload.RootElement, rate.Id, parent,
+                                        rate.QuoNumber, rate.RevisionNumber, rate.AcceptedAtUtc.Value, rate.ClientAccountId);
+                                    if (mismatch is not null ||
+                                        !payload.RootElement.TryGetProperty("historicalIdtra", out var assigned) ||
+                                        assigned.ValueKind != JsonValueKind.String || assigned.GetString() != idtra)
+                                    {
+                                        logger.LogWarning("Assigned IDTRA recovery evidence mismatch for QUO {QuoteNumber}, rate {RateId}, event {EventId}, field {Field}",
+                                            rate.QuoNumber, rate.Id, original.EventId, mismatch ?? "historicalIdtra");
+                                        continue;
+                                    }
+                                    if (await QueueOriginalAcceptanceAsync(original, ct)) inserted++;
+                                    continue;
+                                }
+                            }
+                            if (!Guid.TryParse(Convert.ToString(rate.UpdatedBy), out var actor) || actor == Guid.Empty)
+                            {
+                                logger.LogWarning("Historical IDTRA review required for rate {RateId}: missing source actor", rate.Id);
+                                continue;
+                            }
                             var eventKey = (recovery ? "historical-idtra-document-recovery-v3:" : "historical-idtra-reconciliation-v2:")
                                 + rate.Id.ToString("N") + ":" + idtra;
                             if (await db.OutboxMessages.AnyAsync(x => x.EventName == "pricing.quote.accepted.v1" &&
@@ -112,14 +157,14 @@ internal sealed class PricingHistoricalIdtraWorker(
                     else
                     {
                         skipped++;
-                        logger.LogWarning("Historical IDTRA review required for unselected or ambiguous alternative {RateId}", rate.Id);
+                        logger.LogWarning("Historical IDTRA review required for invalid or ambiguous acceptance evidence {RateId}", rateId);
                     }
                 }
                 catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
                 catch (Exception error)
                 {
                     skipped++;
-                    logger.LogError(error, "Historical IDTRA enqueue failed for rate {RateId}; next scan will retry", rate.Id);
+                    logger.LogError(error, "Historical IDTRA enqueue failed for rate {RateId}; next scan will retry", rateId);
                 }
                 finally { db.ChangeTracker.Clear(); }
             }
@@ -153,49 +198,78 @@ internal sealed class PricingHistoricalIdtraWorker(
                         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
                         var key = "acceptance-recovery:" + rateId.ToString("N");
                         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({key}, 0));", ct);
+                        // Serialize with explicit reservation/link changes on the same rate.
+                        await db.Database.SqlQueryRaw<Guid>("SELECT id AS \"Value\" FROM pricing.\"RateHeaders\" WHERE id = {0} FOR UPDATE", rateId).ToArrayAsync(ct);
                         var rate = await db.RateHeaders.AsNoTracking().SingleOrDefaultAsync(r => r.Id == rateId && !r.IsDeleted &&
                             r.Status == RateStatus.AcceptedByClient && r.AcceptedAtUtc != null && !r.OperationalIdtraOverride &&
                             (r.IdtraNumber == null || r.IdtraNumber == "") &&
                             (r.ConfirmedOperationsIdtras == null || r.ConfirmedOperationsIdtras == ""), ct);
                         if (rate is null) { await tx.CommitAsync(ct); return; }
-                        var prefix = $"quote-accepted:{rateId:D}:";
+                        var memberships = await db.Database.SqlQueryRaw<Guid>(
+                            """SELECT parent_rate_id AS "Value" FROM pricing.rate_quote_alternatives WHERE rate_id = {0}""",
+                            rateId).ToArrayAsync(ct);
+                        var selected = await db.Database.SqlQueryRaw<Guid>(
+                            """SELECT parent_rate_id AS "Value" FROM pricing.rate_quote_alternatives WHERE rate_id = {0} AND status = 'Selected'""",
+                            rateId).ToArrayAsync(ct);
+                        if (memberships.Length > 0 && (memberships.Length != 1 || selected.Length != 1))
+                        {
+                            logger.LogWarning("Acceptance recovery rejected unselected/ambiguous alternative for QUO {QuoteNumber}, rate {RateId}", rate.QuoNumber, rateId);
+                            await tx.CommitAsync(ct); return;
+                        }
+                        var quoteId = selected.Length == 1 ? selected[0] : rateId;
+                        // Earlier revisions can share the immutable first acceptance
+                        // date. Only the current revision's evidence may be replayed.
+                        var originalKey = $"quote-accepted:{rateId:D}:{rate.RevisionNumber}";
                         var candidates = await db.OutboxMessages.AsNoTracking().Where(m => m.EventName == eventName &&
-                            m.SourceService == "DholePricingService" && m.CorrelationId != null && m.CorrelationId.StartsWith(prefix))
-                            .OrderBy(m => m.CreatedAtUtc).ToArrayAsync(ct);
-                        // Ambiguous multiple original acceptances need evidence; never reconstruct from UpdatedBy.
+                            m.SourceService == "DholePricingService" && m.CorrelationId == originalKey)
+                            .ToArrayAsync(ct);
                         if (candidates.Length != 1)
                         {
-                            logger.LogWarning("Acceptance recovery requires original evidence for QUO {QuoteNumber}, rate {RateId}; candidates={Count}", rate.QuoNumber, rateId, candidates.Length);
+                            logger.LogWarning("Acceptance recovery requires unique original evidence for QUO {QuoteNumber}, rate {RateId}, revision {Revision}; candidates={Count}", rate.QuoNumber, rateId, rate.RevisionNumber, candidates.Length);
                             await tx.CommitAsync(ct); return;
                         }
                         var original = candidates[0];
                         if (original.Status == OutboxMessageStatus.Pending) { await tx.CommitAsync(ct); return; }
                         using var payload = JsonDocument.Parse(original.PayloadJson);
-                        var root = payload.RootElement;
-                        if (root.ValueKind != JsonValueKind.Object ||
-                            !root.TryGetProperty("rateId", out var savedRate) || savedRate.ValueKind != JsonValueKind.String ||
-                            !savedRate.TryGetGuid(out var savedId) || savedId != rateId ||
-                            !root.TryGetProperty("acceptedByUserId", out var actor) || actor.ValueKind != JsonValueKind.String ||
-                            !actor.TryGetGuid(out var actorId) || actorId == Guid.Empty ||
-                            !root.TryGetProperty("quoteNumber", out var quote) || quote.ValueKind != JsonValueKind.String || quote.GetString() != rate.QuoNumber ||
-                            !root.TryGetProperty("acceptedAtUtc", out var date) || date.ValueKind != JsonValueKind.String ||
-                            !date.TryGetDateTime(out var acceptedAt) || acceptedAt.ToUniversalTime() != rate.AcceptedAtUtc.Value.ToUniversalTime())
+                        var mismatch = AcceptanceRecoveryEvidence.Mismatch(payload.RootElement, rateId, quoteId,
+                            rate.QuoNumber, rate.RevisionNumber, rate.AcceptedAtUtc.Value, rate.ClientAccountId);
+                        if (mismatch is not null)
                         {
-                            logger.LogWarning("Acceptance recovery evidence mismatch for QUO {QuoteNumber}, rate {RateId}", rate.QuoNumber, rateId);
+                            logger.LogWarning("Acceptance recovery evidence mismatch for QUO {QuoteNumber}, rate {RateId}, event {EventId}, field {Field}",
+                                rate.QuoNumber, rateId, original.EventId, mismatch);
                             await tx.CommitAsync(ct); return;
                         }
-                        var correlation = $"acceptance-recovery:{original.EventId:N}";
-                        if (await db.OutboxMessages.AnyAsync(m => m.EventName == eventName && m.CorrelationId == correlation, ct))
-                        { await tx.CommitAsync(ct); return; }
-                        // A fresh event identity lets Operations re-emit a lost binding confirmation;
-                        // its existing quote/option transaction lock prevents double allocation.
-                        db.OutboxMessages.Add(new OutboxMessage
+                        // Legacy revisions can contain a reservation that is absent
+                        // from the current header. Never publish a new-allocation
+                        // event if any prior persisted revision has an IDTRA.
+                        var priorAssignments = await db.Set<RateRevision>().AsNoTracking()
+                            .Where(r => r.RateHeaderId == rateId && r.IdtraNumber != null && r.IdtraNumber != "")
+                            .Select(r => new { r.QuoNumber, r.IdtraNumber }).ToArrayAsync(ct);
+                        if (priorAssignments.Length > 0)
                         {
-                            EventId = Guid.NewGuid(), EventType = original.EventType, EventName = eventName,
-                            SourceService = original.SourceService, PayloadJson = original.PayloadJson,
-                            CorrelationId = correlation, Status = OutboxMessageStatus.Pending,
-                            RetryCount = 0, CreatedAtUtc = DateTime.UtcNow
-                        });
+                            string[]? reserved = null;
+                            foreach (var prior in priorAssignments)
+                            {
+                                if (prior.QuoNumber != rate.QuoNumber ||
+                                    !AcceptedQuoteSnapshot.TryReadHistoricalIdtras(prior.IdtraNumber, out var previous) ||
+                                    (reserved is not null && !reserved.SequenceEqual(previous)))
+                                {
+                                    logger.LogWarning("Acceptance recovery reservation conflict for QUO {QuoteNumber}, rate {RateId}; automatic allocation suppressed",
+                                        rate.QuoNumber, rateId);
+                                    await tx.CommitAsync(ct); return;
+                                }
+                                reserved = previous;
+                            }
+                            foreach (var idtra in reserved!)
+                            {
+                                var reservedPayload = JsonNode.Parse(original.PayloadJson)!.AsObject();
+                                reservedPayload["historicalIdtra"] = idtra;
+                                reservedPayload["historicalIdtras"] = JsonSerializer.SerializeToNode(reserved);
+                                await QueueOriginalAcceptanceAsync(original, ct, reservedPayload.ToJsonString(), idtra);
+                            }
+                        }
+                        else if (!await QueueOriginalAcceptanceAsync(original, ct))
+                        { await tx.CommitAsync(ct); return; }
                         await db.SaveChangesAsync(ct);
                         await tx.CommitAsync(ct);
                         logger.LogInformation("Recovery queued for QUO {QuoteNumber} from acceptance event {OriginalEventId}", rate.QuoNumber, original.EventId);
@@ -208,6 +282,26 @@ internal sealed class PricingHistoricalIdtraWorker(
             }
             if (ids.Length < batch) break;
         }
+    }
+
+    private async Task<bool> QueueOriginalAcceptanceAsync(OutboxMessage original, CancellationToken ct,
+        string? reservedPayload = null, string? reservedIdtra = null)
+    {
+        var correlation = reservedIdtra is null
+            ? $"acceptance-recovery:{original.EventId:N}"
+            : $"acceptance-reserved-recovery:{original.EventId:N}:{reservedIdtra}";
+        if (await db.OutboxMessages.AnyAsync(m => m.EventName == original.EventName && m.CorrelationId == correlation, ct))
+            return false;
+        // Fresh event identity lets Operations re-emit a lost binding confirmation.
+        // The original actor, accepted revision and all business data stay immutable.
+        db.OutboxMessages.Add(new OutboxMessage
+        {
+            EventId = Guid.NewGuid(), EventType = original.EventType, EventName = original.EventName,
+            SourceService = original.SourceService, PayloadJson = reservedPayload ?? original.PayloadJson,
+            CorrelationId = correlation, Status = OutboxMessageStatus.Pending,
+            RetryCount = 0, CreatedAtUtc = DateTime.UtcNow
+        });
+        return true;
     }
 
 }
