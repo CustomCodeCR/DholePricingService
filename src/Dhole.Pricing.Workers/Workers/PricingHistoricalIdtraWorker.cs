@@ -223,6 +223,15 @@ internal sealed class PricingHistoricalIdtraWorker(
                         var candidates = await db.OutboxMessages.AsNoTracking().Where(m => m.EventName == eventName &&
                             m.SourceService == "DholePricingService" && m.CorrelationId == originalKey)
                             .ToArrayAsync(ct);
+                        if (candidates.Length == 0)
+                        {
+                            // An accepted rate can predate the durable opening contract.
+                            // Rebuild only from a unique committed acceptance audit whose
+                            // snapshot still matches this exact persisted commercial revision.
+                            await RebuildMissingAcceptanceAsync(rateId, quoteId, originalKey, ct);
+                            await tx.CommitAsync(ct);
+                            return;
+                        }
                         if (candidates.Length != 1)
                         {
                             logger.LogWarning("Acceptance recovery requires unique original evidence for QUO {QuoteNumber}, rate {RateId}, revision {Revision}; candidates={Count}", rate.QuoNumber, rateId, rate.RevisionNumber, candidates.Length);
@@ -284,14 +293,64 @@ internal sealed class PricingHistoricalIdtraWorker(
         }
     }
 
+    private async Task RebuildMissingAcceptanceAsync(Guid rateId, Guid quoteId, string correlation, CancellationToken ct)
+    {
+        if (await db.Set<RateRevision>().AsNoTracking().AnyAsync(r => r.RateHeaderId == rateId &&
+            r.IdtraNumber != null && r.IdtraNumber.Trim() != "", ct))
+            return; // Never allocate over a historical reservation.
+        var rate = await db.RateHeaders.AsNoTracking()
+            .Include(r => r.RateDetails).Include(r => r.RateContainers).Include(r => r.RateServices)
+            .AsSplitQuery().SingleAsync(r => r.Id == rateId, ct);
+        var audits = await db.Database.SqlQueryRaw<string>(
+            """
+            SELECT payload_json::text AS "Value" FROM pricing.outbox_messages
+            WHERE event_name = 'audit.event.registered' AND source_service = 'DholePricingService'
+              AND payload_json ->> 'entityId' = {0}
+            """, rateId.ToString("D")).ToArrayAsync(ct);
+        var current = JsonSerializer.SerializeToNode(
+            Dhole.Pricing.Application.Auditing.PricingAuditSnapshots.From(rate),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var actors = audits.Select(a => AcceptanceRecoveryEvidence.ReconstructionActor(a, current))
+            .Where(a => a.HasValue).ToArray();
+        if (actors.Length != 1 || string.IsNullOrWhiteSpace(rate.QuoNumber))
+        {
+            logger.LogWarning("Cannot reconstruct missing acceptance for {RateId}: unique matching acceptance audit required", rateId);
+            return;
+        }
+        var countries = await AcceptedQuoteSnapshot.ResolveRoadCountriesAsync(rate, catalog, ct);
+        await outbox.WriteAsync("pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
+            AcceptedQuoteSnapshot.Build(rate, quoteId, actors[0],
+                originCountryCode: countries.Origin, destinationCountryCode: countries.Destination),
+            correlation, ct);
+        await db.SaveChangesAsync(ct);
+        logger.LogInformation("Reconstructed missing acceptance from committed audit for QUO {QuoteNumber}", rate.QuoNumber);
+    }
+
     private async Task<bool> QueueOriginalAcceptanceAsync(OutboxMessage original, CancellationToken ct,
         string? reservedPayload = null, string? reservedIdtra = null)
     {
         var correlation = reservedIdtra is null
             ? $"acceptance-recovery:{original.EventId:N}"
             : $"acceptance-reserved-recovery:{original.EventId:N}:{reservedIdtra}";
-        if (await db.OutboxMessages.AnyAsync(m => m.EventName == original.EventName && m.CorrelationId == correlation, ct))
+        // A published/rejected replay is not a confirmed Operations binding.
+        // Keep retrying until the authoritative Pricing projection is confirmed.
+        // The caller holds the rate row lock across this check and the insert.
+        var prefix = correlation + ":";
+        var previous = await db.OutboxMessages.AsNoTracking()
+            .Where(m => m.EventName == original.EventName && m.SourceService == original.SourceService &&
+                (m.CorrelationId == correlation || (m.CorrelationId != null && m.CorrelationId.StartsWith(prefix))))
+            .Select(m => new { m.Status, m.CreatedAtUtc, m.ProcessedAtUtc })
+            .ToArrayAsync(ct);
+        var now = DateTime.UtcNow;
+        var lastAttempt = previous.Select(m => m.ProcessedAtUtc ?? m.CreatedAtUtc)
+            .DefaultIfEmpty(original.ProcessedAtUtc ?? original.CreatedAtUtc).Max();
+        if (!AcceptanceRecoveryRetry.ShouldReplay(previous.Any(m => m.Status == OutboxMessageStatus.Pending),
+                previous.Length, lastAttempt, now))
             return false;
+        // Preserve the legacy first replay key; subsequent attempts get a unique,
+        // bounded correlation and a fresh transport ID (Operations dedupes by QUO).
+        if (previous.Length > 0)
+            correlation = prefix + new DateTimeOffset(now).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
         // Fresh event identity lets Operations re-emit a lost binding confirmation.
         // The original actor, accepted revision and all business data stay immutable.
         db.OutboxMessages.Add(new OutboxMessage

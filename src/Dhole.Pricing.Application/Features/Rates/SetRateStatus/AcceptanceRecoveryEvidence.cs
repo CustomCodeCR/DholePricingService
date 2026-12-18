@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.Json;
 
 namespace Dhole.Pricing.Application.Features.Rates.SetRateStatus;
@@ -37,6 +38,36 @@ public static class AcceptanceRecoveryEvidence
         bool MatchesId(string name, Guid expected)
             => payload.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String &&
                value.TryGetGuid(out var actual) && actual == expected && expected != Guid.Empty;
+    }
+
+    /// <summary>Only a committed, matching acceptance transition identifies the actor for reconstruction.</summary>
+    public static Guid? ReconstructionActor(string auditJson, JsonNode currentSnapshot)
+    {
+        try
+        {
+            var audit = JsonNode.Parse(auditJson)?.AsObject();
+            if (audit is null || audit["sourceService"]?.GetValue<string>() != "DholePricingService" ||
+                !Guid.TryParse(audit["userId"]?.GetValue<string>(), out var actor) || actor == Guid.Empty)
+                return null;
+            var before = JsonNode.Parse(audit["beforeJson"]?.GetValue<string>() ?? "null") as JsonObject;
+            var after = JsonNode.Parse(audit["afterJson"]?.GetValue<string>() ?? "null") as JsonObject;
+            if (before?["status"] is null || before["status"]!.GetValue<string>() == "AcceptedByClient" ||
+                after?["status"]?.GetValue<string>() != "AcceptedByClient" ||
+                !DateTime.TryParse(after["acceptedAtUtc"]?.GetValue<string>(), null,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var originalDate) ||
+                !DateTime.TryParse(currentSnapshot["acceptedAtUtc"]?.GetValue<string>(), null,
+                    System.Globalization.DateTimeStyles.RoundtripKind, out var persistedDate) ||
+                originalDate.Kind == DateTimeKind.Unspecified || persistedDate.Kind == DateTimeKind.Unspecified ||
+                !SamePersistedTimestamp(originalDate.ToUniversalTime(), persistedDate.ToUniversalTime()))
+                return null;
+            // Only timestamp precision loss is accepted, never an altered snapshot.
+            after["acceptedAtUtc"] = currentSnapshot["acceptedAtUtc"]?.DeepClone();
+            return JsonNode.DeepEquals(after, currentSnapshot) ? actor : null;
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
+        {
+            return null;
+        }
     }
 
     // PostgreSQL timestamptz stores microseconds; .NET DateTime / JSON retain
