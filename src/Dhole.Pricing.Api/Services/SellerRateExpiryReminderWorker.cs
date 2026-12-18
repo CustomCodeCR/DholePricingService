@@ -145,113 +145,120 @@ public sealed class SellerRateExpiryReminderWorker(
                     .Where(address => !string.Equals(address, to, StringComparison.OrdinalIgnoreCase))
                     .ToArray();
 
-                await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-
-                // Revalidate after the directory lookup; acceptance, rejection,
-                // cancellation, expiry or a newly prepared revision stops reminders.
-                var current = await db.RateHeaders.AsNoTracking()
-                    .SingleOrDefaultAsync(x => x.Id == rateId && !x.IsDeleted, cancellationToken);
-                if (current is null
-                    || current.Status is not (RateStatus.Sent or RateStatus.RequestedByClient)
-                    || current.RevisionNumber != rate.RevisionNumber
-                    || current.ValidTo.Date != rate.ValidTo.Date
-                    || !string.Equals(current.ExecutiveName?.Trim(), rate.ExecutiveName?.Trim(),
-                        StringComparison.OrdinalIgnoreCase)
-                    || SellerRateExpiryReminderPolicy.Due(current.ValidTo, DateTimeOffset.UtcNow)?.Key
-                        != milestone.Key)
+                await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
                 {
-                    await transaction.RollbackAsync(cancellationToken);
-                    continue;
-                }
+                    // A failed or ambiguously committed attempt must not leak its
+                    // tracked Outbox message into the retry or the next quotation.
+                    db.ChangeTracker.Clear();
+                    await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-                // ON CONFLICT DO NOTHING serializes competing replicas on the
-                // composite primary key. A failed enqueue rolls the marker back.
-                var claimed = await db.Database.ExecuteSqlInterpolatedAsync($"""
-                    INSERT INTO pricing."RateExpiryReminderQueue"
-                        ("RateId", "RevisionNumber", "ValidToDate", "Milestone")
-                    VALUES ({current.Id}, {current.RevisionNumber},
-                            {DateOnly.FromDateTime(current.ValidTo)}, {milestone.Key})
-                    ON CONFLICT DO NOTHING
-                    """, cancellationToken);
-
-                if (claimed == 0)
-                {
-                    await transaction.RollbackAsync(cancellationToken);
-                    continue;
-                }
-
-                var quo = FirstNonEmpty(current.QuoNumber, current.RateCode)
-                    ?? current.Id.ToString("D");
-                var customer = FirstNonEmpty(current.ClientName, request?.SellerName) ?? "Cliente";
-                var route = string.Join(" → ", new[]
-                {
-                    current.PolName, current.PoeName, current.PodName,
-                }.Where(value => !string.IsNullOrWhiteSpace(value)));
-                var relativeRoute = $"/pricing/seller-rates/{current.Id:D}";
-                var configuredUrl = configuration["Pricing:PublicWebBaseUrl"];
-                var baseUrl = Uri.TryCreate(configuredUrl, UriKind.Absolute, out var uri)
-                              && uri.Scheme is "http" or "https"
-                    ? uri.GetLeftPart(UriPartial.Authority)
-                    : "https://sistema.logisticacastrofallas.com";
-                var url = baseUrl + relativeRoute;
-                var dateText = current.ValidTo.ToString("dd/MM/yyyy");
-                var body = $"""
-                    <p>La tarifa <strong>{Html(quo)}</strong> está próxima a vencer.
-                    Quedan aproximadamente <strong>{Html(milestone.Label)}</strong> para el cierre de su vigencia.</p>
-                    <table style="border-collapse:collapse;width:100%;max-width:740px">
-                      <tr><td style="padding:6px 10px"><strong>Cliente</strong></td><td>{Html(customer)}</td></tr>
-                      <tr><td style="padding:6px 10px"><strong>Vendedor</strong></td><td>{Html(current.ExecutiveName)}</td></tr>
-                      <tr><td style="padding:6px 10px"><strong>Ruta</strong></td><td>{Html(route)}</td></tr>
-                      <tr><td style="padding:6px 10px"><strong>Válida hasta</strong></td><td>{Html(dateText)}, 11:59 p. m. (Costa Rica)</td></tr>
-                    </table>
-                    <p>Revise la tarifa y dé seguimiento al cliente antes de su vencimiento.</p>
-                    <p><a href="{Html(url)}" style="display:inline-block;padding:12px 18px;background:#eb3a22;color:#fff;text-decoration:none;border-radius:8px;font-weight:700">Ver tarifa {Html(quo)}</a></p>
-                    <p>Enlace directo: <a href="{Html(url)}">{Html(url)}</a></p>
-                    """;
-
-                await outbox.WriteAsync(
-                    EventName, EventName,
-                    new
+                    // Revalidate after the directory lookup; acceptance, rejection,
+                    // cancellation, expiry or a newly prepared revision stops reminders.
+                    await db.Database.SqlQueryRaw<Guid>("SELECT id AS \"Value\" FROM pricing.\"RateHeaders\" WHERE id = {0} FOR UPDATE", rateId).ToArrayAsync(cancellationToken);
+                    var current = await db.RateHeaders.AsNoTracking()
+                        .SingleOrDefaultAsync(x => x.Id == rateId && !x.IsDeleted, cancellationToken);
+                    if (current is null
+                        || current.Status is not (RateStatus.Sent or RateStatus.RequestedByClient)
+                        || current.RevisionNumber != rate.RevisionNumber
+                        || current.ValidTo.Date != rate.ValidTo.Date
+                        || !string.Equals(current.ExecutiveName?.Trim(), rate.ExecutiveName?.Trim(),
+                            StringComparison.OrdinalIgnoreCase)
+                        || SellerRateExpiryReminderPolicy.Due(current.ValidTo, DateTimeOffset.UtcNow)?.Key
+                            != milestone.Key)
                     {
-                        notificationType = NotificationType,
-                        channel = "Email",
-                        entityType = "RateHeader",
-                        entityId = current.Id.ToString("D"),
-                        subject = $"Recordatorio de vencimiento - {quo} - {milestone.Label}",
-                        body,
-                        payload = new
+                        await transaction.RollbackAsync(cancellationToken);
+                        return;
+                    }
+
+                    // ON CONFLICT DO NOTHING serializes competing replicas on the
+                    // composite primary key. A failed enqueue rolls the marker back.
+                    var claimed = await db.Database.ExecuteSqlInterpolatedAsync($"""
+                        INSERT INTO pricing."RateExpiryReminderQueue"
+                            ("RateId", "RevisionNumber", "ValidToDate", "Milestone")
+                        VALUES ({current.Id}, {current.RevisionNumber},
+                                {DateOnly.FromDateTime(current.ValidTo)}, {milestone.Key})
+                        ON CONFLICT DO NOTHING
+                        """, cancellationToken);
+
+                    if (claimed == 0)
+                    {
+                        await transaction.RollbackAsync(cancellationToken);
+                        return;
+                    }
+
+                    var quo = FirstNonEmpty(current.QuoNumber, current.RateCode)
+                        ?? current.Id.ToString("D");
+                    var customer = FirstNonEmpty(current.ClientName, request?.SellerName) ?? "Cliente";
+                    var route = string.Join(" → ", new[]
+                    {
+                        current.PolName, current.PoeName, current.PodName,
+                    }.Where(value => !string.IsNullOrWhiteSpace(value)));
+                    var relativeRoute = $"/pricing/seller-rates/{current.Id:D}";
+                    var configuredUrl = configuration["Pricing:PublicWebBaseUrl"];
+                    var baseUrl = Uri.TryCreate(configuredUrl, UriKind.Absolute, out var uri)
+                                  && uri.Scheme is "http" or "https"
+                        ? uri.GetLeftPart(UriPartial.Authority)
+                        : "https://sistema.logisticacastrofallas.com";
+                    var url = baseUrl + relativeRoute;
+                    var dateText = current.ValidTo.ToString("dd/MM/yyyy");
+                    var body = $"""
+                        <p>La tarifa <strong>{Html(quo)}</strong> está próxima a vencer.
+                        Quedan aproximadamente <strong>{Html(milestone.Label)}</strong> para el cierre de su vigencia.</p>
+                        <table style="border-collapse:collapse;width:100%;max-width:740px">
+                          <tr><td style="padding:6px 10px"><strong>Cliente</strong></td><td>{Html(customer)}</td></tr>
+                          <tr><td style="padding:6px 10px"><strong>Vendedor</strong></td><td>{Html(current.ExecutiveName)}</td></tr>
+                          <tr><td style="padding:6px 10px"><strong>Ruta</strong></td><td>{Html(route)}</td></tr>
+                          <tr><td style="padding:6px 10px"><strong>Válida hasta</strong></td><td>{Html(dateText)}, 11:59 p. m. (Costa Rica)</td></tr>
+                        </table>
+                        <p>Revise la tarifa y dé seguimiento al cliente antes de su vencimiento.</p>
+                        <p><a href="{Html(url)}" style="display:inline-block;padding:12px 18px;background:#eb3a22;color:#fff;text-decoration:none;border-radius:8px;font-weight:700">Ver tarifa {Html(quo)}</a></p>
+                        <p>Enlace directo: <a href="{Html(url)}">{Html(url)}</a></p>
+                        """;
+
+                    await outbox.WriteAsync(
+                        EventName, EventName,
+                        new
                         {
-                            rateId = current.Id,
-                            quoNumber = quo,
-                            clientName = customer,
-                            sellerName = current.ExecutiveName,
-                            expiryDate = dateText,
-                            milestone = milestone.Key,
-                            action = "open-rate",
-                            route = relativeRoute,
-                            url,
-                            cc,
-                        },
-                        maxAttempts = 5,
-                        recipients = new[]
-                        {
-                            new
+                            notificationType = NotificationType,
+                            channel = "Email",
+                            entityType = "RateHeader",
+                            entityId = current.Id.ToString("D"),
+                            subject = $"Recordatorio de vencimiento - {quo} - {milestone.Label}",
+                            body,
+                            payload = new
                             {
-                                userId = (string?)null,
-                                address = to,
-                                displayName = current.ExecutiveName,
+                                rateId = current.Id,
+                                quoNumber = quo,
+                                clientName = customer,
+                                sellerName = current.ExecutiveName,
+                                expiryDate = dateText,
+                                milestone = milestone.Key,
+                                action = "open-rate",
+                                route = relativeRoute,
+                                url,
+                                cc,
+                            },
+                            maxAttempts = 5,
+                            recipients = new[]
+                            {
+                                new
+                                {
+                                    userId = (string?)null,
+                                    address = to,
+                                    displayName = current.ExecutiveName,
+                                },
                             },
                         },
-                    },
-                    correlationId: $"pricing-rate-expiry:{current.Id:N}:rev:{current.RevisionNumber}:to:{current.ValidTo:yyyyMMdd}:{milestone.Key}",
-                    cancellationToken: cancellationToken);
+                        correlationId: $"pricing-rate-expiry:{current.Id:N}:rev:{current.RevisionNumber}:to:{current.ValidTo:yyyyMMdd}:{milestone.Key}",
+                        cancellationToken: cancellationToken);
 
-                await db.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                    await db.SaveChangesAsync(cancellationToken);
+                    await transaction.CommitAsync(cancellationToken);
 
-                logger.LogInformation(
-                    "Queued {Milestone} expiry reminder for rate {RateId}, revision {Revision}.",
-                    milestone.Key, current.Id, current.RevisionNumber);
+                    logger.LogInformation(
+                        "Queued {Milestone} expiry reminder for rate {RateId}, revision {Revision}.",
+                        milestone.Key, current.Id, current.RevisionNumber);
+                });
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -263,6 +270,10 @@ public sealed class SellerRateExpiryReminderWorker(
                 // sellers. The transaction rolls back on disposal.
                 logger.LogError(exception,
                     "Could not queue expiry reminder for rate {RateId}.", rateId);
+            }
+            finally
+            {
+                db.ChangeTracker.Clear();
             }
         }
     }
@@ -303,87 +314,99 @@ public sealed class SellerRateExpiryReminderWorker(
             return;
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        var current = await db.RateHeaders.AsNoTracking()
-            .SingleOrDefaultAsync(rate => rate.Id == rateId && !rate.IsDeleted, cancellationToken);
-
-        if (current is null
-            || current.Status is not (RateStatus.Sent or RateStatus.RequestedByClient)
-            || current.RevisionNumber != revisionNumber
-            || current.ValidTo.Date != validTo.Date
-            || !string.Equals(current.ExecutiveName?.Trim(), executiveName.Trim(),
-                StringComparison.OrdinalIgnoreCase)
-            || SellerRateExpiryReminderPolicy.Due(current.ValidTo, DateTimeOffset.UtcNow)?.Key != "1d")
+        try
         {
-            await transaction.RollbackAsync(cancellationToken);
-            return;
-        }
-
-        // Independent marker: System still sends when an earlier release
-        // already inserted the original "1d" email marker.
-        const string systemMilestone = "1d-system";
-        var claimed = await db.Database.ExecuteSqlInterpolatedAsync($"""
-            INSERT INTO pricing."RateExpiryReminderQueue"
-                ("RateId", "RevisionNumber", "ValidToDate", "Milestone")
-            VALUES ({current.Id}, {current.RevisionNumber},
-                    {DateOnly.FromDateTime(current.ValidTo)}, {systemMilestone})
-            ON CONFLICT DO NOTHING
-            """, cancellationToken);
-
-        if (claimed == 0)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return;
-        }
-
-        var quo = FirstNonEmpty(current.QuoNumber, current.RateCode) ?? current.Id.ToString("D");
-        var clientName = FirstNonEmpty(current.ClientName) ?? "Cliente";
-        var expirationDate = current.ValidTo.ToString("dd/MM/yyyy");
-        var route = $"/pricing/seller-rates/{current.Id:D}";
-        var correlationId = $"pricing-expiry:{current.Id:N}:r{current.RevisionNumber}:{current.ValidTo:yyyyMMdd}:system-1d";
-
-        await outbox.WriteAsync(
-            EventName, EventName,
-            new
+            await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
-                notificationType = NotificationType,
-                idempotencyKey = correlationId,
-                channel = "System",
-                entityType = "RateHeader",
-                entityId = current.Id.ToString("D"),
-                subject = $"La tarifa {quo} vence mañana",
-                body = $"La tarifa {quo} del cliente {clientName} vence mañana, {expirationDate}, " +
-                       "a las 11:59 p. m. (Costa Rica). Revísela y dé seguimiento al cliente.",
-                payload = new
+                db.ChangeTracker.Clear();
+                await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+                await db.Database.SqlQueryRaw<Guid>("SELECT id AS \"Value\" FROM pricing.\"RateHeaders\" WHERE id = {0} FOR UPDATE", rateId).ToArrayAsync(cancellationToken);
+                var current = await db.RateHeaders.AsNoTracking()
+                    .SingleOrDefaultAsync(rate => rate.Id == rateId && !rate.IsDeleted, cancellationToken);
+
+                if (current is null
+                    || current.Status is not (RateStatus.Sent or RateStatus.RequestedByClient)
+                    || current.RevisionNumber != revisionNumber
+                    || current.ValidTo.Date != validTo.Date
+                    || !string.Equals(current.ExecutiveName?.Trim(), executiveName.Trim(),
+                        StringComparison.OrdinalIgnoreCase)
+                    || SellerRateExpiryReminderPolicy.Due(current.ValidTo, DateTimeOffset.UtcNow)?.Key != "1d")
                 {
-                    rateId = current.Id,
-                    quoNumber = quo,
-                    clientName,
-                    sellerName = current.ExecutiveName,
-                    expiryDate = expirationDate,
-                    milestone = "1d",
-                    action = "open-rate",
-                    route,
-                },
-                maxAttempts = 5,
-                recipients = new[]
+                    await transaction.RollbackAsync(cancellationToken);
+                    return;
+                }
+
+                // Independent marker: System still sends when an earlier release
+                // already inserted the original "1d" email marker.
+                const string systemMilestone = "1d-system";
+                var claimed = await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO pricing."RateExpiryReminderQueue"
+                        ("RateId", "RevisionNumber", "ValidToDate", "Milestone")
+                    VALUES ({current.Id}, {current.RevisionNumber},
+                            {DateOnly.FromDateTime(current.ValidTo)}, {systemMilestone})
+                    ON CONFLICT DO NOTHING
+                    """, cancellationToken);
+
+                if (claimed == 0)
                 {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return;
+                }
+
+                var quo = FirstNonEmpty(current.QuoNumber, current.RateCode) ?? current.Id.ToString("D");
+                var clientName = FirstNonEmpty(current.ClientName) ?? "Cliente";
+                var expirationDate = current.ValidTo.ToString("dd/MM/yyyy");
+                var route = $"/pricing/seller-rates/{current.Id:D}";
+                var correlationId = $"pricing-expiry:{current.Id:N}:r{current.RevisionNumber}:{current.ValidTo:yyyyMMdd}:system-1d";
+
+                await outbox.WriteAsync(
+                    EventName, EventName,
                     new
                     {
-                        userId = userId.Value.ToString("D"),
-                        address = userId.Value.ToString("D"),
-                        displayName = current.ExecutiveName,
+                        notificationType = NotificationType,
+                        idempotencyKey = correlationId,
+                        channel = "System",
+                        entityType = "RateHeader",
+                        entityId = current.Id.ToString("D"),
+                        subject = $"La tarifa {quo} vence mañana",
+                        body = $"La tarifa {quo} del cliente {clientName} vence mañana, {expirationDate}, " +
+                               "a las 11:59 p. m. (Costa Rica). Revísela y dé seguimiento al cliente.",
+                        payload = new
+                        {
+                            rateId = current.Id,
+                            quoNumber = quo,
+                            clientName,
+                            sellerName = current.ExecutiveName,
+                            expiryDate = expirationDate,
+                            milestone = "1d",
+                            action = "open-rate",
+                            route,
+                        },
+                        maxAttempts = 5,
+                        recipients = new[]
+                        {
+                            new
+                            {
+                                userId = userId.Value.ToString("D"),
+                                address = userId.Value.ToString("D"),
+                                displayName = current.ExecutiveName,
+                            },
+                        },
                     },
-                },
-            },
-            correlationId: correlationId,
-            cancellationToken: cancellationToken);
+                    correlationId: correlationId,
+                    cancellationToken: cancellationToken);
 
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        logger.LogInformation(
-            "Queued one-day System reminder for rate {RateId}, revision {Revision}, user {UserId}.",
-            current.Id, current.RevisionNumber, userId.Value);
+                await db.SaveChangesAsync(cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                logger.LogInformation(
+                    "Queued one-day System reminder for rate {RateId}, revision {Revision}, user {UserId}.",
+                    current.Id, current.RevisionNumber, userId.Value);
+            });
+        }
+        finally
+        {
+            db.ChangeTracker.Clear();
+        }
     }
 
     private static string? FirstNonEmpty(params string?[] values)

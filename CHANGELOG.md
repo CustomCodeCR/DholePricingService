@@ -1,3 +1,10 @@
+## [4.3.10] - 2026-12-17
+
+- Recover original acceptance events using the exact commercial revision, verified identity, and PostgreSQL timestamp precision; log the mismatching evidence field.
+- Preserve existing confirmed/manual IDTRA assignments and explicit unlinks; expose confirmed Operations binding in seller views.
+- Execute independent email and in-app expiry transactions within the Npgsql execution strategy, clearing failed tracked writes before retries.
+- Candidate: CI, authenticated staging and production recovery verification pending.
+
 ## [4.3.9] - 2026-12-17
 
 - Replay original durable acceptance events for missing confirmed bindings; retain live Dynamics binding and route recovery.
