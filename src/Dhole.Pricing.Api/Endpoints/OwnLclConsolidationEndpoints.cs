@@ -264,15 +264,6 @@ public static class OwnLclConsolidationEndpoints
     {
         var consolidation = await LoadAsync(id, db, ct);
         if (consolidation is null) return Results.NotFound();
-        if (consolidation.Etd.HasValue && CurrentBusinessDate() >= consolidation.Etd.Value)
-        {
-            return Results.Conflict(new
-            {
-                code = "Pricing.OwnLclEtdExpired",
-                message = "El consolidado ya alcanzó o superó su ETD y no está disponible para nuevas cotizaciones.",
-            });
-        }
-
         if (request.CargoLines.Count == 0) return Results.BadRequest(new { code = "Pricing.OwnLclCargoRequired", message = "Agregue al menos una línea de carga." });
 
         var destination = NormalizeDestination(request.DestinationCode);
@@ -669,7 +660,7 @@ public static class OwnLclConsolidationEndpoints
             row.ConsolidationNumber,
             ct
         );
-        var remainingCbm = Math.Max(0m, row.MaximumCbm - approvedCbm);
+        var remainingCbm = row.MaximumCbm - approvedCbm;
 
         return row with
         {
@@ -677,24 +668,6 @@ public static class OwnLclConsolidationEndpoints
             RemainingCbm = remainingCbm,
             CapacityReached = remainingCbm <= 0m,
         };
-    }
-
-    private static DateOnly CurrentBusinessDate()
-    {
-        try
-        {
-            var timeZone = TimeZoneInfo.FindSystemTimeZoneById("America/Costa_Rica");
-            var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, timeZone);
-            return DateOnly.FromDateTime(localNow);
-        }
-        catch (TimeZoneNotFoundException)
-        {
-            return DateOnly.FromDateTime(DateTime.UtcNow);
-        }
-        catch (InvalidTimeZoneException)
-        {
-            return DateOnly.FromDateTime(DateTime.UtcNow);
-        }
     }
 
     private static async Task<OwnLclConsolidationDto?> LoadAsync(Guid id, ServiceDbContext db, CancellationToken ct, bool includeInactive = false)
