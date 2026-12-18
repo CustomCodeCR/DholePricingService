@@ -56,32 +56,35 @@ public sealed class SellerRateExpiryReminderWorker(
 
     private async Task RunOnceAsync(CancellationToken cancellationToken)
     {
-        await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<ServiceDbContext>();
-        var sentNotification = scope.ServiceProvider
-            .GetRequiredService<SentRateEmailNotificationService>();
-        var authDirectory = scope.ServiceProvider
-            .GetRequiredService<AuthSellerDirectoryService>();
-        var outbox = scope.ServiceProvider
-            .GetRequiredService<IIntegrationEventOutboxWriter>();
-
         var now = DateTimeOffset.UtcNow;
         // A wide UTC bound keeps the database query index-friendly; the precise
         // date-only, Costa Rica business schedule is evaluated in the policy.
         var minUtc = now.UtcDateTime.Date.AddDays(-1);
         var maxUtc = now.UtcDateTime.Date.AddDays(8);
-        var candidateIds = await db.RateHeaders.AsNoTracking()
-            .Where(rate => !rate.IsDeleted
-                && (rate.Status == RateStatus.Sent
-                    || rate.Status == RateStatus.RequestedByClient)
-                && rate.ValidTo >= minUtc && rate.ValidTo < maxUtc)
-            .OrderBy(rate => rate.ValidTo)
-            .Select(rate => rate.Id)
-            .ToListAsync(cancellationToken);
+        List<Guid> candidateIds;
+        await using (var scanScope = scopes.CreateAsyncScope())
+        {
+            var db = scanScope.ServiceProvider.GetRequiredService<ServiceDbContext>();
+            candidateIds = await db.RateHeaders.AsNoTracking()
+                .Where(rate => !rate.IsDeleted
+                    && (rate.Status == RateStatus.Sent
+                        || rate.Status == RateStatus.RequestedByClient)
+                    && rate.ValidTo >= minUtc && rate.ValidTo < maxUtc)
+                .OrderBy(rate => rate.ValidTo)
+                .Select(rate => rate.Id)
+                .ToListAsync(cancellationToken);
+        }
 
         foreach (var rateId in candidateIds)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            // Each quotation owns its scoped services; a failed transaction or
+            // disposed context cannot contaminate the next quotation.
+            await using var scope = scopes.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<ServiceDbContext>();
+            var sentNotification = scope.ServiceProvider.GetRequiredService<SentRateEmailNotificationService>();
+            var authDirectory = scope.ServiceProvider.GetRequiredService<AuthSellerDirectoryService>();
+            var outbox = scope.ServiceProvider.GetRequiredService<IIntegrationEventOutboxWriter>();
             try
             {
                 var rate = await db.RateHeaders.AsNoTracking()
