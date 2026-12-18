@@ -350,7 +350,7 @@ internal sealed class PricingHistoricalIdtraWorker(
         // Preserve the legacy first replay key; subsequent attempts get a unique,
         // bounded correlation and a fresh transport ID (Operations dedupes by QUO).
         if (previous.Length > 0)
-            correlation = prefix + now.Ticks.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            correlation = prefix + new DateTimeOffset(now).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture);
         // Fresh event identity lets Operations re-emit a lost binding confirmation.
         // The original actor, accepted revision and all business data stay immutable.
         db.OutboxMessages.Add(new OutboxMessage
