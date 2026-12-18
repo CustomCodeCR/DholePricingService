@@ -1,3 +1,10 @@
+## [4.3.12] - 2026-12-18
+
+- Retry complete manual Dynamics enqueue and historical closure transactions with Npgsql execution strategy; verify ambiguous commits using stable job identity and reject changed binding projections.
+- Resolve Operations authority outside transactional retries and isolate expiry reminder scopes per quotation.
+- Exercise concurrent enqueue, rollback and serialization retry against PostgreSQL in CI; validate deployment credentials without logging values.
+- Candidate: CI, staging, live Dynamics reconciliation and production validation pending.
+
 ## [4.3.11] - 2026-12-18
 
 - Retry unconfirmed accepted QUO openings after prior replay completion or failure using bounded persistent backoff and the original commercial evidence.

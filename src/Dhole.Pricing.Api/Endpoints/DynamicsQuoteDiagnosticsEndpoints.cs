@@ -427,7 +427,7 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         };
     }
 
-    private static async Task<IResult> EnqueueAcceptedAsync(
+    internal static async Task<IResult> EnqueueAcceptedAsync(
         Guid rateId, HttpContext http, ServiceDbContext db,
         DynamicsOperationsBindingResolver resolver, ILoggerFactory loggerFactory,
         CancellationToken cancellationToken)
@@ -440,175 +440,211 @@ public static class DynamicsQuoteDiagnosticsEndpoints
         var stage = "acquire_lock";
         try
         {
-            await using var transaction = await db.Database.BeginTransactionAsync(
-                IsolationLevel.ReadCommitted, cancellationToken);
-            await using (var lockCommand = db.Database.GetDbConnection().CreateCommand())
-            {
-                lockCommand.Transaction = transaction.GetDbTransaction();
-                lockCommand.CommandText =
-                    """SELECT id FROM pricing."RateHeaders" WHERE id = @id FOR UPDATE""";
-                var parameter = lockCommand.CreateParameter();
-                parameter.ParameterName = "@id";
-                parameter.Value = rateId;
-                lockCommand.Parameters.Add(parameter);
-                if (await lockCommand.ExecuteScalarAsync(cancellationToken) is not Guid)
-                    return Results.NotFound(new { code = "rate_not_found" });
-            }
-
-            stage = "load_rate";
-            // Read the locked physical row as JSON. The previous EF projection
-            // still failed for legacy rates at load_rate: EF tried to convert
-            // columns before the queue could validate the actual snapshot.
-            // to_jsonb reads only the requested row without entity hydration
-            // and tolerates historical optional column differences.
-            string? databaseRow;
-            await using (var readCommand = db.Database.GetDbConnection().CreateCommand())
-            {
-                readCommand.Transaction = transaction.GetDbTransaction();
-                readCommand.CommandText =
-                    """SELECT to_jsonb(r)::text FROM pricing."RateHeaders" r WHERE r.id = @id""";
-                var idParameter = readCommand.CreateParameter();
-                idParameter.ParameterName = "@id";
-                idParameter.Value = rateId;
-                readCommand.Parameters.Add(idParameter);
-                databaseRow = await readCommand.ExecuteScalarAsync(cancellationToken) as string;
-            }
-            if (databaseRow is null)
+            // Resolve the authoritative binding before opening the local transaction.
+            // External I/O must not be replayed by the database execution strategy.
+            stage = "load_binding_projection";
+            var projection = await db.RateHeaders.AsNoTracking().Where(r => r.Id == rateId)
+                .Select(r => new { r.ClientAccountId, r.OperationsBindingVersion,
+                    r.ConfirmedOperationsIdtras, r.RevisionNumber, r.IsDeleted })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (projection is null || projection.IsDeleted)
                 return Results.NotFound(new { code = "rate_not_found" });
 
-            var rate = DynamicsQuoteEnqueueRateReader.Parse(databaseRow);
-            if (rate.Id != rateId || rate.IsDeleted)
-                return Results.NotFound(new { code = "rate_not_found" });
-            var identity = await db.RateHeaders.AsNoTracking().Where(r => r.Id == rateId)
-                .Select(r => new { r.ClientAccountId, r.OperationsBindingVersion }).SingleAsync(cancellationToken);
-            var binding = await resolver.ResolveAsync(rateId, identity.ClientAccountId, rate.IdtraNumber,
-                identity.OperationsBindingVersion, cancellationToken);
+            stage = "resolve_binding";
+            var binding = await resolver.ResolveAsync(rateId, projection.ClientAccountId,
+                projection.ConfirmedOperationsIdtras, projection.OperationsBindingVersion, cancellationToken);
             if (binding.BlockReason is not null)
                 return Results.Json(new { code = "operations_binding_" + binding.State.ToLowerInvariant(),
                     message = binding.BlockReason }, statusCode: binding.State == "Unavailable" ? 503 :
                     binding.State == "Forbidden" ? 403 : 409);
-            rate = rate with { IdtraNumber = binding.Idtras };
-            if (rate.Status != RateStatus.AcceptedByClient.ToString() ||
-                string.IsNullOrWhiteSpace(rate.IdtraNumber))
-                return Results.Conflict(new
-                {
-                    code = "rate_not_ready_for_dynamics",
-                    message = "La tarifa debe estar aceptada y tener IDTRA antes de crear la oferta."
-                });
-            if (rate.RevisionNumber < 1)
-                return Results.Conflict(new { code = "invalid_rate_revision" });
 
-            stage = "existing_job";
-            // All reads in this transaction use the same underlying Npgsql
-            // connection and transaction. Do not mix EF LINQ here: production
-            // failures moved from load_rate to existing_job after switching the
-            // first read to SQL, even though the job table is accessible to the
-            // normal queue viewer.
-            string? existingStatus;
-            await using (var jobCommand = db.Database.GetDbConnection().CreateCommand())
-            {
-                jobCommand.Transaction = transaction.GetDbTransaction();
-                jobCommand.CommandText =
-                    """
-                    SELECT "Status"
-                    FROM pricing."DynamicsQuoteSyncJobs"
-                    WHERE "RateId" = @rateId AND "RevisionNumber" = @revision
-                    LIMIT 1
-                    """;
-                var jobRateId = jobCommand.CreateParameter();
-                jobRateId.ParameterName = "@rateId";
-                jobRateId.Value = rate.Id;
-                jobCommand.Parameters.Add(jobRateId);
-                var jobRevision = jobCommand.CreateParameter();
-                jobRevision.ParameterName = "@revision";
-                jobRevision.Value = rate.RevisionNumber;
-                jobCommand.Parameters.Add(jobRevision);
-                existingStatus = await jobCommand.ExecuteScalarAsync(cancellationToken) as string;
-            }
-            if (existingStatus is not null)
-                return Results.Ok(new
-                {
-                    rateId, revisionNumber = rate.RevisionNumber,
-                    status = existingStatus, alreadyQueued = true,
-                    message = "Ya existe una sincronización para esta revisión. No se duplicó."
-                });
-
-            stage = "load_equipment";
-            // A second EF projection can fail on historical records too. Read
-            // only the three required physical columns; build the same JSON
-            // shape consumed by DynamicsQuotePayloadBuilder.
-            string? containersJson;
-            await using (var containerCommand = db.Database.GetDbConnection().CreateCommand())
-            {
-                containerCommand.Transaction = transaction.GetDbTransaction();
-                containerCommand.CommandText =
-                    """
-                    SELECT COALESCE(
-                        jsonb_agg(jsonb_build_object(
-                            'containerTypeName', c.container_type_name,
-                            'containerTypeCode', c.container_type_code,
-                            'quantity', c.quantity
-                        ) ORDER BY c.container_type_code),
-                        '[]'::jsonb)::text
-                    FROM pricing."RateContainerAllocations" c
-                    WHERE c.rate_header_id = @rateId
-                    """;
-                var containerRateId = containerCommand.CreateParameter();
-                containerRateId.ParameterName = "@rateId";
-                containerRateId.Value = rateId;
-                containerCommand.Parameters.Add(containerRateId);
-                containersJson = await containerCommand.ExecuteScalarAsync(cancellationToken) as string;
-            }
-
-            stage = "snapshot";
-            using var containersDocument = JsonDocument.Parse(containersJson ?? "[]");
-            var payloadJson = rate.ToPayloadJson(containersDocument.RootElement);
+            // Stable identities plus the unique (RateId, RevisionNumber) key
+            // make a lost commit acknowledgement safe to retry.
             var jobId = Guid.NewGuid();
             var eventId = Guid.NewGuid();
             var now = DateTime.UtcNow;
-
-            // The manual command is already audited by its immutable,
-            // uniquely keyed durable job. DO NOT invoke PricingAuditService
-            // with an artificial RateHeaderUpdated/Before=After event: it
-            // adds unrelated outbox writes and can roll back manual enqueues.
-            // Atomic PostgreSQL ON CONFLICT also handles any concurrent
-            // acceptance-created job without producing a 500 or duplicates.
-            stage = "insert_job";
-            var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
-                $"""
-                INSERT INTO pricing."DynamicsQuoteSyncJobs"
-                    ("Id","EventId","RateId","RevisionNumber","PayloadJson",
-                     "Status","Attempts","NextAttemptAtUtc","CreatedAtUtc")
-                VALUES ({jobId},{eventId},{rate.Id},{rate.RevisionNumber},
-                        {payloadJson},'Pending',0,{now},{now})
-                ON CONFLICT ("RateId","RevisionNumber") DO NOTHING
-                """, cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
-            if (inserted == 0)
+            var attempt = 0;
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync<IResult>(async () =>
             {
-                // Another acceptance or administrator inserted this revision.
-                // Return its real state; never create a second operation.
-                // The database unique constraint already proved another job
-                // owns this revision. Do not run an EF query after COMMIT merely
-                // to display its status; the queue GET provides its actual state.
-                return Results.Ok(new
+                if (attempt++ > 0)
                 {
-                    rateId, revisionNumber = rate.RevisionNumber,
-                    status = "Existing",
-                    alreadyQueued = true,
-                    message = "Esta revisión ya tiene un trabajo de Dynamics. No se duplicó. Actualizá la cola para consultar el estado."
-                });
-            }
-            logger.LogInformation(
-                "Manual Dynamics quote enqueue recorded for rate {RateId} revision {Revision} job {JobId}",
-                rateId, rate.RevisionNumber, jobId);
-            return Results.Accepted($"/api/pricing/rates/{rateId}/dynamics-sync",
-                new
+                    stage = "verify_previous_commit";
+                    var committed = await db.DynamicsQuoteSyncJobs.AsNoTracking()
+                        .Where(j => j.Id == jobId && j.EventId == eventId && j.RateId == rateId &&
+                            j.RevisionNumber == projection.RevisionNumber)
+                        .Select(j => j.Status).SingleOrDefaultAsync(cancellationToken);
+                    if (committed is not null)
+                        return Results.Ok(new { rateId, revisionNumber = projection.RevisionNumber,
+                            status = committed, alreadyQueued = true });
+                }
+                stage = "acquire_lock";
+                await using var transaction = await db.Database.BeginTransactionAsync(
+                    IsolationLevel.ReadCommitted, cancellationToken);
+                await using (var lockCommand = db.Database.GetDbConnection().CreateCommand())
                 {
-                    rateId, revisionNumber = rate.RevisionNumber,
-                    status = "Pending", alreadyQueued = false,
-                    message = "Trabajo guardado en Pricing. Dynamics aún no ha confirmado la QUO."
-                });
+                    lockCommand.Transaction = transaction.GetDbTransaction();
+                    lockCommand.CommandText =
+                        """SELECT id FROM pricing."RateHeaders" WHERE id = @id FOR UPDATE""";
+                    var parameter = lockCommand.CreateParameter();
+                    parameter.ParameterName = "@id";
+                    parameter.Value = rateId;
+                    lockCommand.Parameters.Add(parameter);
+                    if (await lockCommand.ExecuteScalarAsync(cancellationToken) is not Guid)
+                        return Results.NotFound(new { code = "rate_not_found" });
+                }
+
+                stage = "load_rate";
+                // Read the locked physical row as JSON. The previous EF projection
+                // still failed for legacy rates at load_rate: EF tried to convert
+                // columns before the queue could validate the actual snapshot.
+                // to_jsonb reads only the requested row without entity hydration
+                // and tolerates historical optional column differences.
+                string? databaseRow;
+                await using (var readCommand = db.Database.GetDbConnection().CreateCommand())
+                {
+                    readCommand.Transaction = transaction.GetDbTransaction();
+                    readCommand.CommandText =
+                        """SELECT to_jsonb(r)::text FROM pricing."RateHeaders" r WHERE r.id = @id""";
+                    var idParameter = readCommand.CreateParameter();
+                    idParameter.ParameterName = "@id";
+                    idParameter.Value = rateId;
+                    readCommand.Parameters.Add(idParameter);
+                    databaseRow = await readCommand.ExecuteScalarAsync(cancellationToken) as string;
+                }
+                if (databaseRow is null)
+                    return Results.NotFound(new { code = "rate_not_found" });
+
+                var rate = DynamicsQuoteEnqueueRateReader.Parse(databaseRow);
+                if (rate.Id != rateId || rate.IsDeleted)
+                    return Results.NotFound(new { code = "rate_not_found" });
+                var identity = await db.RateHeaders.AsNoTracking().Where(r => r.Id == rateId)
+                    .Select(r => new { r.ClientAccountId, r.OperationsBindingVersion,
+                        r.ConfirmedOperationsIdtras, r.RevisionNumber, r.IsDeleted })
+                    .SingleAsync(cancellationToken);
+                if (!Equals(identity, projection) || rate.RevisionNumber != projection.RevisionNumber ||
+                    !string.Equals(rate.IdtraNumber, projection.ConfirmedOperationsIdtras, StringComparison.Ordinal))
+                    return Results.Conflict(new { code = "operations_binding_changed",
+                        message = "La vinculación o revisión cambió. Volvé a consultar la tarifa." });
+                rate = rate with { IdtraNumber = binding.Idtras };
+                if (rate.Status != RateStatus.AcceptedByClient.ToString() ||
+                    string.IsNullOrWhiteSpace(rate.IdtraNumber))
+                    return Results.Conflict(new
+                    {
+                        code = "rate_not_ready_for_dynamics",
+                        message = "La tarifa debe estar aceptada y tener IDTRA antes de crear la oferta."
+                    });
+                if (rate.RevisionNumber < 1)
+                    return Results.Conflict(new { code = "invalid_rate_revision" });
+
+                stage = "existing_job";
+                // All reads in this transaction use the same underlying Npgsql
+                // connection and transaction. Do not mix EF LINQ here: production
+                // failures moved from load_rate to existing_job after switching the
+                // first read to SQL, even though the job table is accessible to the
+                // normal queue viewer.
+                string? existingStatus;
+                await using (var jobCommand = db.Database.GetDbConnection().CreateCommand())
+                {
+                    jobCommand.Transaction = transaction.GetDbTransaction();
+                    jobCommand.CommandText =
+                        """
+                        SELECT "Status"
+                        FROM pricing."DynamicsQuoteSyncJobs"
+                        WHERE "RateId" = @rateId AND "RevisionNumber" = @revision
+                        LIMIT 1
+                        """;
+                    var jobRateId = jobCommand.CreateParameter();
+                    jobRateId.ParameterName = "@rateId";
+                    jobRateId.Value = rate.Id;
+                    jobCommand.Parameters.Add(jobRateId);
+                    var jobRevision = jobCommand.CreateParameter();
+                    jobRevision.ParameterName = "@revision";
+                    jobRevision.Value = rate.RevisionNumber;
+                    jobCommand.Parameters.Add(jobRevision);
+                    existingStatus = await jobCommand.ExecuteScalarAsync(cancellationToken) as string;
+                }
+                if (existingStatus is not null)
+                    return Results.Ok(new
+                    {
+                        rateId, revisionNumber = rate.RevisionNumber,
+                        status = existingStatus, alreadyQueued = true,
+                        message = "Ya existe una sincronización para esta revisión. No se duplicó."
+                    });
+
+                stage = "load_equipment";
+                // A second EF projection can fail on historical records too. Read
+                // only the three required physical columns; build the same JSON
+                // shape consumed by DynamicsQuotePayloadBuilder.
+                string? containersJson;
+                await using (var containerCommand = db.Database.GetDbConnection().CreateCommand())
+                {
+                    containerCommand.Transaction = transaction.GetDbTransaction();
+                    containerCommand.CommandText =
+                        """
+                        SELECT COALESCE(
+                            jsonb_agg(jsonb_build_object(
+                                'containerTypeName', c.container_type_name,
+                                'containerTypeCode', c.container_type_code,
+                                'quantity', c.quantity
+                            ) ORDER BY c.container_type_code),
+                            '[]'::jsonb)::text
+                        FROM pricing."RateContainerAllocations" c
+                        WHERE c.rate_header_id = @rateId
+                        """;
+                    var containerRateId = containerCommand.CreateParameter();
+                    containerRateId.ParameterName = "@rateId";
+                    containerRateId.Value = rateId;
+                    containerCommand.Parameters.Add(containerRateId);
+                    containersJson = await containerCommand.ExecuteScalarAsync(cancellationToken) as string;
+                }
+
+                stage = "snapshot";
+                using var containersDocument = JsonDocument.Parse(containersJson ?? "[]");
+                var payloadJson = rate.ToPayloadJson(containersDocument.RootElement);
+
+                // The manual command is already audited by its immutable,
+                // uniquely keyed durable job. DO NOT invoke PricingAuditService
+                // with an artificial RateHeaderUpdated/Before=After event: it
+                // adds unrelated outbox writes and can roll back manual enqueues.
+                // Atomic PostgreSQL ON CONFLICT also handles any concurrent
+                // acceptance-created job without producing a 500 or duplicates.
+                stage = "insert_job";
+                var inserted = await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"""
+                    INSERT INTO pricing."DynamicsQuoteSyncJobs"
+                        ("Id","EventId","RateId","RevisionNumber","PayloadJson",
+                         "Status","Attempts","NextAttemptAtUtc","CreatedAtUtc")
+                    VALUES ({jobId},{eventId},{rate.Id},{rate.RevisionNumber},
+                            {payloadJson},'Pending',0,{now},{now})
+                    ON CONFLICT ("RateId","RevisionNumber") DO NOTHING
+                    """, cancellationToken);
+                await transaction.CommitAsync(cancellationToken);
+                if (inserted == 0)
+                {
+                    // Another acceptance or administrator inserted this revision.
+                    // Return its real state; never create a second operation.
+                    // The database unique constraint already proved another job
+                    // owns this revision. Do not run an EF query after COMMIT merely
+                    // to display its status; the queue GET provides its actual state.
+                    return Results.Ok(new
+                    {
+                        rateId, revisionNumber = rate.RevisionNumber,
+                        status = "Existing",
+                        alreadyQueued = true,
+                        message = "Esta revisión ya tiene un trabajo de Dynamics. No se duplicó. Actualizá la cola para consultar el estado."
+                    });
+                }
+                logger.LogInformation(
+                    "Manual Dynamics quote enqueue recorded for rate {RateId} revision {Revision} job {JobId}",
+                    rateId, rate.RevisionNumber, jobId);
+                return Results.Accepted($"/api/pricing/rates/{rateId}/dynamics-sync",
+                    new
+                    {
+                        rateId, revisionNumber = rate.RevisionNumber,
+                        status = "Pending", alreadyQueued = false,
+                        message = "Trabajo guardado en Pricing. Dynamics aún no ha confirmado la QUO."
+                    });
+            });
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1420,44 +1456,47 @@ public static class DynamicsQuoteDiagnosticsEndpoints
             // Recheck authority and job under row locks after the remote call.
             // A changed revision, job, recovery generation or evidence fails
             // closed. No lock is held while the connector is being queried.
-            stage = "lock_rate";
-            await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
-            var lockedRate = await ReadRateAsync(true);
-            if (lockedRate is null || ParseHistoricalClosureRate(lockedRate) != rate)
-                return Results.Conflict(new { code = "historical_job_state_changed", noPostExecuted = true });
-            stage = "lock_job";
-            var lockedJob = await ReadJobAsync(target, true);
-            if (lockedJob is not null && lockedJob.Id == job.Id && lockedJob.Status == "Superseded")
-                return Results.Ok(new { status = "Superseded", revisionNumber = target,
-                    currentRevision = rate.Revision, noPostExecuted = true, alreadyClosed = true });
-            if (lockedJob != job)
-                return Results.Conflict(new { code = "historical_job_state_changed", noPostExecuted = true });
+            return await db.Database.CreateExecutionStrategy().ExecuteAsync<IResult>(async () =>
+            {
+                stage = "lock_rate";
+                await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+                var lockedRate = await ReadRateAsync(true);
+                if (lockedRate is null || ParseHistoricalClosureRate(lockedRate) != rate)
+                    return Results.Conflict(new { code = "historical_job_state_changed", noPostExecuted = true });
+                stage = "lock_job";
+                var lockedJob = await ReadJobAsync(target, true);
+                if (lockedJob is not null && lockedJob.Id == job.Id && lockedJob.Status == "Superseded")
+                    return Results.Ok(new { status = "Superseded", revisionNumber = target,
+                        currentRevision = rate.Revision, noPostExecuted = true, alreadyClosed = true });
+                if (lockedJob != job)
+                    return Results.Conflict(new { code = "historical_job_state_changed", noPostExecuted = true });
 
-            var actor = http.User.Claims.FirstOrDefault(c =>
-                c.Type is ClaimTypes.NameIdentifier or "sub")?.Value ?? "dynamics-admin";
-            if (actor.Length > 128) actor = actor[..128];
-            var now = DateTime.UtcNow;
-            var evidence = JsonSerializer.Serialize(new { state = "superseded",
-                stage = "historical_no_effect_confirmed", revisionNumber = target,
-                currentRevision = rate.Revision, recoveryAttempt = job.RecoveryAttempt,
-                verifiedAtUtc = now, actor, noPostExecuted = true,
-                previousError = job.LastError, previousResponse = job.ResponseJson });
-            stage = "close_job";
-            var affected = await db.Database.ExecuteSqlInterpolatedAsync(
-                $"""
-                UPDATE pricing."DynamicsQuoteSyncJobs"
-                SET "Status" = 'Superseded', "ResponseJson" = {evidence},
-                    "LastError" = NULL, "CompletedAtUtc" = {now}, "LeaseExpiresAtUtc" = NULL
-                WHERE "Id" = {job.Id} AND "RateId" = {rateId}
-                    AND "RevisionNumber" = {target} AND "Status" = 'NeedsAttention'
-                    AND "RecoveryAttempt" = {job.RecoveryAttempt}
-                """, ct);
-            if (affected != 1)
-                return Results.Conflict(new { code = "historical_job_state_changed", noPostExecuted = true });
-            stage = "commit";
-            await transaction.CommitAsync(ct);
-            return Results.Ok(new { status = "Superseded", revisionNumber = target,
-                currentRevision = rate.Revision, noPostExecuted = true });
+                var actor = http.User.Claims.FirstOrDefault(c =>
+                    c.Type is ClaimTypes.NameIdentifier or "sub")?.Value ?? "dynamics-admin";
+                if (actor.Length > 128) actor = actor[..128];
+                var now = DateTime.UtcNow;
+                var evidence = JsonSerializer.Serialize(new { state = "superseded",
+                    stage = "historical_no_effect_confirmed", revisionNumber = target,
+                    currentRevision = rate.Revision, recoveryAttempt = job.RecoveryAttempt,
+                    verifiedAtUtc = now, actor, noPostExecuted = true,
+                    previousError = job.LastError, previousResponse = job.ResponseJson });
+                stage = "close_job";
+                var affected = await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"""
+                    UPDATE pricing."DynamicsQuoteSyncJobs"
+                    SET "Status" = 'Superseded', "ResponseJson" = {evidence},
+                        "LastError" = NULL, "CompletedAtUtc" = {now}, "LeaseExpiresAtUtc" = NULL
+                    WHERE "Id" = {job.Id} AND "RateId" = {rateId}
+                        AND "RevisionNumber" = {target} AND "Status" = 'NeedsAttention'
+                        AND "RecoveryAttempt" = {job.RecoveryAttempt}
+                    """, ct);
+                if (affected != 1)
+                    return Results.Conflict(new { code = "historical_job_state_changed", noPostExecuted = true });
+                stage = "commit";
+                await transaction.CommitAsync(ct);
+                return Results.Ok(new { status = "Superseded", revisionNumber = target,
+                    currentRevision = rate.Revision, noPostExecuted = true });
+            });
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception error)
