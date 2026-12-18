@@ -154,6 +154,20 @@ jobs:
         run: |
           [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
           docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -f "$COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" config -q
+      - name: Verify effective Pricing integration credentials (values hidden)
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -f "$COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" config --format json | python3 -c '
+          import json, sys
+          env = json.load(sys.stdin).get("services", {}).get("pricing-api", {}).get("environment") or {}
+          if isinstance(env, list):
+              env = dict(entry.split("=", 1) for entry in env if "=" in entry)
+          for key in ("Operations__PricingDynamicsBinding__InternalServiceKey", "DynamicsQuoteSync__ApiKey"):
+              if not str(env.get(key) or "").strip():
+                  raise SystemExit("::error::Missing required pricing-api credential: " + key)
+          print("Pricing integration credentials present (values hidden).")
+          '
       - name: Verify active Reports credentials before Pricing replacement
         run: |
           [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
