@@ -184,99 +184,122 @@ public static class RateComparisonEndpoints
 
     private static async Task<IResult> CreateRateAsync(
         Guid id,
-        ICommandDispatcher dispatcher,
+        IServiceScopeFactory scopes,
         ServiceDbContext db,
         HttpContext httpContext,
         CancellationToken ct
     )
     {
-        var comparison = await db.RateComparisons
-            .FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (comparison is null)
-            return Results.NotFound();
-        if (comparison.Status != RateComparisonStatus.Pending)
+        Guid? createdRateId = null;
+        IResult? committedResponse = null;
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync<IResult>(async () =>
         {
-            return Results.Conflict(new
+            await using var scope = scopes.CreateAsyncScope();
+            var attemptDb = scope.ServiceProvider.GetRequiredService<ServiceDbContext>();
+            var dispatcher = scope.ServiceProvider.GetRequiredService<ICommandDispatcher>();
+            await using var transaction = await attemptDb.Database.BeginTransactionAsync(ct);
+            await attemptDb.Database.SqlQueryRaw<Guid>(
+                "SELECT id AS \"Value\" FROM pricing.\"RateComparisons\" WHERE id = {0} FOR UPDATE", id).ToArrayAsync(ct);
+            var comparison = await attemptDb.RateComparisons
+                .FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (comparison is null)
+                return Results.NotFound();
+            if (createdRateId.HasValue && comparison.CreatedRateHeaderId == createdRateId && committedResponse is not null)
+                return committedResponse;
+            if (comparison.Status != RateComparisonStatus.Pending)
             {
-                code = "Pricing.RateComparisonAlreadyResolved",
-                message = "Esta comparación ya fue resuelta.",
-                comparison.CreatedRateHeaderId,
-            });
-        }
+                return Results.Conflict(new
+                {
+                    code = "Pricing.RateComparisonAlreadyResolved",
+                    message = "Esta comparación ya fue resuelta.",
+                    comparison.CreatedRateHeaderId,
+                });
+            }
 
-        CreateRateCommand? storedCommand;
-        try
-        {
-            storedCommand = JsonSerializer.Deserialize<CreateRateCommand>(
-                comparison.CandidatePayloadJson,
-                JsonOptions
-            );
-        }
-        catch (JsonException)
-        {
-            storedCommand = null;
-        }
-
-        if (storedCommand is null)
-        {
-            return Results.Conflict(new
+            CreateRateCommand? storedCommand;
+            try
             {
-                code = "Pricing.RateComparisonCandidateUnavailable",
-                message = "No fue posible recuperar la tarifa automática de esta comparación.",
-            });
-        }
+                storedCommand = JsonSerializer.Deserialize<CreateRateCommand>(
+                    comparison.CandidatePayloadJson,
+                    JsonOptions
+                );
+            }
+            catch (JsonException)
+            {
+                storedCommand = null;
+            }
 
-        var userId = httpContext.GetCurrentUserId();
-        var command = storedCommand with
-        {
-            CanApproveImportedRate = HasScope(
-                httpContext.User,
-                PricingConstants.Scopes.ImportFclRateApprove
-            ),
-            CanApproveLowMargin = HasScope(
-                httpContext.User,
-                PricingConstants.Scopes.RateApproveLowMargin
-            ),
-            CreatedBy = userId,
-        };
+            if (storedCommand is null)
+            {
+                return Results.Conflict(new
+                {
+                    code = "Pricing.RateComparisonCandidateUnavailable",
+                    message = "No fue posible recuperar la tarifa automática de esta comparación.",
+                });
+            }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
-        var result = await dispatcher.DispatchAsync(command, ct);
-        if (result.IsFailure)
-        {
-            await transaction.RollbackAsync(ct);
-            return EndpointResults.FromResult(result, httpContext);
-        }
+            var userId = httpContext.GetCurrentUserId();
+            var command = storedCommand with
+            {
+                CanApproveImportedRate = HasScope(
+                    httpContext.User,
+                    PricingConstants.Scopes.ImportFclRateApprove
+                ),
+                CanApproveLowMargin = HasScope(
+                    httpContext.User,
+                    PricingConstants.Scopes.RateApproveLowMargin
+                ),
+                CreatedBy = userId,
+            };
 
-        comparison.MarkCreated(result.Value, userId);
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+            var result = await dispatcher.DispatchAsync(command, ct);
+            if (result.IsFailure)
+            {
+                await transaction.RollbackAsync(ct);
+                return EndpointResults.FromResult(result, httpContext);
+            }
 
-        return EndpointResults.FromResult(result, httpContext);
+            comparison.MarkCreated(result.Value, userId);
+            await attemptDb.SaveChangesAsync(ct);
+            createdRateId = result.Value;
+            committedResponse = EndpointResults.FromResult(result, httpContext);
+            await transaction.CommitAsync(ct);
+
+            return committedResponse;
+        });
     }
 
     private static async Task<IResult> DismissAsync(
         Guid id,
+        IServiceScopeFactory scopes,
         ServiceDbContext db,
         HttpContext httpContext,
         CancellationToken ct
     )
     {
-        var comparison = await db.RateComparisons.FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (comparison is null)
-            return Results.NotFound();
-        if (comparison.Status != RateComparisonStatus.Pending)
+        var actor = httpContext.GetCurrentUserId();
+        var attempted = false;
+        return await db.Database.CreateExecutionStrategy().ExecuteAsync<IResult>(async () =>
         {
-            return Results.Conflict(new
-            {
-                code = "Pricing.RateComparisonAlreadyResolved",
-                message = "Esta comparación ya fue resuelta.",
-            });
-        }
-
-        comparison.Dismiss(httpContext.GetCurrentUserId());
-        await db.SaveChangesAsync(ct);
-        return Results.NoContent();
+            await using var scope = scopes.CreateAsyncScope();
+            var attemptDb = scope.ServiceProvider.GetRequiredService<ServiceDbContext>();
+            await using var transaction = await attemptDb.Database.BeginTransactionAsync(ct);
+            await attemptDb.Database.SqlQueryRaw<Guid>(
+                "SELECT id AS \"Value\" FROM pricing.\"RateComparisons\" WHERE id = {0} FOR UPDATE", id).ToArrayAsync(ct);
+            var comparison = await attemptDb.RateComparisons.FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (comparison is null)
+                return Results.NotFound();
+            if (attempted && comparison.Status == RateComparisonStatus.Dismissed && comparison.ResolvedBy == actor)
+                return Results.NoContent();
+            if (comparison.Status != RateComparisonStatus.Pending)
+                return Results.Conflict(new { code = "Pricing.RateComparisonAlreadyResolved",
+                    message = "Esta comparación ya fue resuelta.", comparison.CreatedRateHeaderId });
+            comparison.Dismiss(actor);
+            await attemptDb.SaveChangesAsync(ct);
+            attempted = true;
+            await transaction.CommitAsync(ct);
+            return Results.NoContent();
+        });
     }
 
     private static bool HasScope(ClaimsPrincipal user, string requiredScope)

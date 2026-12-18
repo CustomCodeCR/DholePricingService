@@ -135,24 +135,29 @@ public sealed class CostRoutePortSelectionStore(ServiceDbContext dbContext)
         var normalizedCarrierIds = Normalize(carrierIds);
         var normalizedAgentIds = Normalize(agentIds);
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await dbContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        {
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+            var lockKey = "cost-route-selection:" + costId.ToString("N");
+            await dbContext.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0));", cancellationToken);
 
-        await dbContext.Database.ExecuteSqlInterpolatedAsync(
-            $"DELETE FROM pricing.\"CostRoutePortSelections\" WHERE cost_id = {costId}",
-            cancellationToken
-        );
-        await dbContext.Database.ExecuteSqlInterpolatedAsync(
-            $"DELETE FROM pricing.\"CostPartySelections\" WHERE cost_id = {costId}",
-            cancellationToken
-        );
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"DELETE FROM pricing.\"CostRoutePortSelections\" WHERE cost_id = {costId}",
+                cancellationToken
+            );
+            await dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"DELETE FROM pricing.\"CostPartySelections\" WHERE cost_id = {costId}",
+                cancellationToken
+            );
 
-        await InsertPortAsync(costId, "Pol", normalizedPolIds, cancellationToken);
-        await InsertPortAsync(costId, "Poe", normalizedPoeIds, cancellationToken);
-        await InsertPortAsync(costId, "Pod", normalizedPodIds, cancellationToken);
-        await InsertPartyAsync(costId, "Carrier", normalizedCarrierIds, cancellationToken);
-        await InsertPartyAsync(costId, "Agent", normalizedAgentIds, cancellationToken);
+            await InsertPortAsync(costId, "Pol", normalizedPolIds, cancellationToken);
+            await InsertPortAsync(costId, "Poe", normalizedPoeIds, cancellationToken);
+            await InsertPortAsync(costId, "Pod", normalizedPodIds, cancellationToken);
+            await InsertPartyAsync(costId, "Carrier", normalizedCarrierIds, cancellationToken);
+            await InsertPartyAsync(costId, "Agent", normalizedAgentIds, cancellationToken);
 
-        await transaction.CommitAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        });
     }
 
     private async Task InsertPortAsync(

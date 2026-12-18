@@ -3,6 +3,7 @@
 - Retry complete manual Dynamics enqueue and historical closure transactions with Npgsql execution strategy; verify ambiguous commits using stable job identity and reject changed binding projections.
 - Resolve Operations authority outside transactional retries and isolate expiry reminder scopes per quotation.
 - Exercise concurrent enqueue, rollback and serialization retry against PostgreSQL in CI; validate deployment credentials without logging values.
+- Audit additional EF transaction sites; serialize retryable seller visibility and cost selection replacement, and atomically resolve competing tariff comparison decisions with fresh scoped contexts.
 - Candidate: CI, staging, live Dynamics reconciliation and production validation pending.
 
 ## [4.3.11] - 2026-12-18
