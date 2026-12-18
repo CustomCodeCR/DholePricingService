@@ -1,3 +1,8 @@
+## [4.3.13] - 2026-12-18
+
+- Remove the legacy own LCL ETD rejection and report signed remaining commercial capacity without changing commitments.
+- Candidate: CI, authenticated staging and production checks pending.
+
 ## [4.3.12] - 2026-12-18
 
 - Retry complete manual Dynamics enqueue and historical closure transactions with Npgsql execution strategy; verify ambiguous commits using stable job identity and reject changed binding projections.
