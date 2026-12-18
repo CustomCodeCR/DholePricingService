@@ -196,31 +196,37 @@ public sealed class SellerVisibilityService(ServiceDbContext db)
             .Distinct()
             .ToArray();
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"""
-            DELETE FROM pricing."SellerVisibilityRules"
-            WHERE viewer_user_id = {viewerUserId};
-            """,
-            cancellationToken
-        );
-
-        foreach (var sellerUserId in normalizedSellerIds)
+        var createdAtUtc = DateTime.UtcNow;
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            var lockKey = "seller-visibility:" + viewerUserId.ToString("N");
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0));", cancellationToken);
+
             await db.Database.ExecuteSqlInterpolatedAsync(
                 $"""
-                INSERT INTO pricing."SellerVisibilityRules"
-                    (viewer_user_id, seller_user_id, created_at_utc, created_by_user_id)
-                VALUES
-                    ({viewerUserId}, {sellerUserId}, {DateTime.UtcNow}, {actorUserId})
-                ON CONFLICT (viewer_user_id, seller_user_id) DO NOTHING;
+                DELETE FROM pricing."SellerVisibilityRules"
+                WHERE viewer_user_id = {viewerUserId};
                 """,
                 cancellationToken
             );
-        }
 
-        await transaction.CommitAsync(cancellationToken);
+            foreach (var sellerUserId in normalizedSellerIds)
+            {
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"""
+                    INSERT INTO pricing."SellerVisibilityRules"
+                        (viewer_user_id, seller_user_id, created_at_utc, created_by_user_id)
+                    VALUES
+                        ({viewerUserId}, {sellerUserId}, {createdAtUtc}, {actorUserId})
+                    ON CONFLICT (viewer_user_id, seller_user_id) DO NOTHING;
+                    """,
+                    cancellationToken
+                );
+            }
+
+            await transaction.CommitAsync(cancellationToken);
+        });
     }
 
     private static IEnumerable<string> Split(string value)

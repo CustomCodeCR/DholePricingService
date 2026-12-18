@@ -105,3 +105,22 @@ assert seller[:start].count("ExpiredRateUpdateApprovalPolicy.IsApprovedAsync(") 
 general = Path("src/Dhole.Pricing.Api/Endpoints/RateRequestEndpoints.cs").read_text(encoding="utf-8")
 assert "if (RateModificationRequestPayload.IsModification(payloadJson))" in general
 print("PASS: existing seller edits cannot reauthorize or bypass new-request approval; ownership and revision checks remain.")
+
+
+# Manual Dynamics enqueue and historical closure: transactions must only run inside EF's retry strategy.
+dynamics = Path("src/Dhole.Pricing.Api/Endpoints/DynamicsQuoteDiagnosticsEndpoints.cs").read_text(encoding="utf-8")
+enqueue = dynamics[dynamics.index("internal static async Task<IResult> EnqueueAcceptedAsync("):]
+enqueue = enqueue[:enqueue.index("\n    private static ")]
+assert enqueue.index("resolver.ResolveAsync(") < enqueue.index("CreateExecutionStrategy().ExecuteAsync") < enqueue.index("BeginTransactionAsync(")
+assert enqueue.count("resolver.ResolveAsync(") == 1
+assert "verify_previous_commit" in enqueue and 'ON CONFLICT ("RateId","RevisionNumber") DO NOTHING' in enqueue
+assert "Equals(identity, projection)" in enqueue
+for path, method, context in [
+    ("src/Dhole.Pricing.Api/Services/SellerVisibilityService.cs", "ReplaceAssignedSellerIdsAsync", "db"),
+    ("src/Dhole.Pricing.Persistence/Repositories/CostRoutePortSelectionStore.cs", "ReplaceAsync", "dbContext"),
+]:
+    source = Path(path).read_text(encoding="utf-8")
+    body = source[source.index("public async Task " + method):]
+    assert body.index(context + ".Database.CreateExecutionStrategy()") < body.index("BeginTransactionAsync")
+    assert "pg_advisory_xact_lock" in body
+print("PASS: Dynamics enqueue and replacement transactions enter the retry strategy before the transaction.")
