@@ -8,6 +8,7 @@ using Dhole.Pricing.Application.Abstractions.Repositories;
 using Dhole.Pricing.Application.Abstractions.Messaging;
 using Dhole.Pricing.Application.Auditing;
 using Dhole.Pricing.Domain.Rates.Enums;
+using Dhole.Pricing.Domain.Rates;
 using Dhole.Pricing.Domain.Shared;
 using Microsoft.Extensions.Logging;
 
@@ -102,16 +103,33 @@ public sealed class SetRateStatusCommandHandler(
         var wasAcceptedByClient = rate.Status == RateStatus.AcceptedByClient;
         var before = PricingAuditSnapshots.From(rate);
 
+        // A confirmed Operations binding is authoritative over a legacy Pricing
+        // reference, but an explicit replacement/unlink must never be undone.
+        var assignedIdtra = rate.OperationalIdtraOverride
+            ? rate.OperationalIdtraNumber
+            : !string.IsNullOrWhiteSpace(rate.ConfirmedOperationsIdtras)
+                ? rate.ConfirmedOperationsIdtras : rate.IdtraNumber;
+
         try
         {
             if (command.Status == RateStatus.AcceptedByClient
                 && !string.IsNullOrWhiteSpace(command.IdtraNumber))
             {
                 // Acceptance cannot replace an existing operational relationship.
-                if (!string.IsNullOrWhiteSpace(rate.IdtraNumber) &&
-                    !string.Equals(rate.IdtraNumber.Trim(), command.IdtraNumber.Trim(), StringComparison.OrdinalIgnoreCase))
-                    return Result.Failure(PricingErrors.RateInvalidStatus);
-                rate.SetIdtraNumber(command.IdtraNumber, command.UpdatedBy);
+                if (!string.IsNullOrWhiteSpace(assignedIdtra))
+                {
+                    if (!IdtraNumberNormalizer.Equivalent(assignedIdtra, command.IdtraNumber))
+                        return Result.Failure(PricingErrors.RateInvalidStatus);
+                    // Equivalent formats may be supplied, but keep the stored
+                    // assignment and its confirmed binding unchanged.
+                }
+                else
+                {
+                    if (rate.OperationalIdtraOverride)
+                        return Result.Failure(PricingErrors.RateInvalidStatus);
+                    rate.SetIdtraNumber(command.IdtraNumber, command.UpdatedBy);
+                    assignedIdtra = rate.IdtraNumber;
+                }
             }
 
             if (command.Status == RateStatus.AcceptedByClient && command.OtherReferences is not null)
@@ -162,9 +180,9 @@ public sealed class SetRateStatusCommandHandler(
         if (command.Status == RateStatus.AcceptedByClient && !wasAcceptedByClient)
         {
             var countries = await AcceptedQuoteSnapshot.ResolveRoadCountriesAsync(rate, catalog, cancellationToken);
-            if (!string.IsNullOrWhiteSpace(rate.EffectiveOperationalIdtra))
+            if (!string.IsNullOrWhiteSpace(assignedIdtra))
             {
-                if (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(rate.EffectiveOperationalIdtra, out var idtras))
+                if (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(assignedIdtra, out var idtras))
                     logger.LogWarning("Accepted rate {RateId} has an unresolved historical IDTRA; automatic allocation suppressed.", rate.Id);
                 foreach (var idtra in idtras)
                     await integrationEvents.WriteAsync("pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
@@ -173,7 +191,7 @@ public sealed class SetRateStatusCommandHandler(
                         correlationId: $"quote-accepted:{rate.Id:D}:{rate.RevisionNumber}:{idtra}",
                         cancellationToken: cancellationToken);
             }
-            else
+            else if (!rate.OperationalIdtraOverride)
             {
                 await integrationEvents.WriteAsync(
                     "pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
