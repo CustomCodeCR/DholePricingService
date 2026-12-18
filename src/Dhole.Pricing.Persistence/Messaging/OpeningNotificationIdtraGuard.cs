@@ -10,7 +10,9 @@ public static class OpeningNotificationIdtraGuard
     public static async Task<bool> HasAssignedIdtraAsync(
         ServiceDbContext db, Guid rateId, CancellationToken cancellationToken)
         => await db.RateHeaders.AsNoTracking().AnyAsync(x => x.Id == rateId
-            && x.IdtraNumber != null && x.IdtraNumber.Trim() != "", cancellationToken)
+            && (x.OperationalIdtraOverride ||
+                (x.ConfirmedOperationsIdtras != null && x.ConfirmedOperationsIdtras.Trim() != "") ||
+                (x.IdtraNumber != null && x.IdtraNumber.Trim() != "")), cancellationToken)
         || await db.Set<RateRevision>().AsNoTracking().AnyAsync(x => x.RateHeaderId == rateId
             && x.IdtraNumber != null && x.IdtraNumber.Trim() != "", cancellationToken);
 
