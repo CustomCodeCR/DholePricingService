@@ -30,18 +30,20 @@ jobs:
           if base not in ('http://api-gateway:8080/api/dynamics-connector','https://dhole-api.customcodecr.com/api/dynamics-connector'):
               sys.exit('Unexpected connector base: refusing to send key')
           key = env('DynamicsQuoteSync__ApiKey')
-          if not key:
-              sys.exit('Effective staging Pricing key is empty')
-          if not re.fullmatch(r'dkw1_[A-Za-z0-9_-]{76}',key):
-              sys.exit('Effective staging Pricing key does not match supported format')
+          print('Runtime key configured: '+str(bool(key)))
+          print('Runtime key format valid: '+str(bool(re.fullmatch(r'dkw1_[A-Za-z0-9_-]{76}',key))))
           try:
               from pathlib import Path
               entries = [l.split('=',1)[1].strip().strip('"').strip("'") for l in Path('/opt/dhole/.env.staging').read_text().splitlines() if l.startswith('DynamicsQuoteSync__ApiKey=')]
+              print('Canonical entries: '+str(len(entries)))
+              print('Canonical key format valid: '+str(len(entries)==1 and bool(re.fullmatch(r'dkw1_[A-Za-z0-9_-]{76}',entries[0]))))
               print('Host/runtime key parity: '+('match' if entries == [key] else 'mismatch or duplicate'))
               if entries != [key]:
                   sys.exit('Host/runtime key parity check failed')
           except OSError:
               print('Host key parity unavailable; runtime key available')
+          if not re.fullmatch(r'dkw1_[A-Za-z0-9_-]{76}',key):
+              sys.exit('Runtime key format invalid; no request sent')
           if env('DynamicsQuoteSync__Enabled').lower() in ('false','0'):
               sys.exit('Dynamics synchronization disabled')
           config = 'header = "X-Dhole-Api-Key: ' + key + '"\nheader = "Accept: application/json"\n'
