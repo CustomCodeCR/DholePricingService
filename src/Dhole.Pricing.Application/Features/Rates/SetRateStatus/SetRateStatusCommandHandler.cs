@@ -179,6 +179,11 @@ public sealed class SetRateStatusCommandHandler(
         // Write to the SAME EF unit of work as Pricing's commercial state.
         if (command.Status == RateStatus.AcceptedByClient && !wasAcceptedByClient)
         {
+            // Persist notification intent with acceptance, never with a preliminary email.
+            await integrationEvents.WriteAsync("pricing.opening.notification.prepare.v1", "pricing.opening.notification.prepare.v1",
+                new { rateId = rate.Id, revision = rate.RevisionNumber, actorId = command.UpdatedBy,
+                    observations = command.AcceptanceObservations, existingIdtras = assignedIdtra },
+                correlationId: $"opening-prepare:{rate.Id:N}:r{rate.RevisionNumber}", cancellationToken: cancellationToken);
             var countries = await AcceptedQuoteSnapshot.ResolveRoadCountriesAsync(rate, catalog, cancellationToken);
             if (!string.IsNullOrWhiteSpace(assignedIdtra))
             {

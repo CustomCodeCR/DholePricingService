@@ -1,3 +1,7 @@
+## [4.3.14] - 2026-12-19
+
+- Persist notification intent with acceptance; wait for confirmed Operations binding and team, generate attached PDF and deduplicated mail; retry and alert independently of Dynamics delivery.
+
 ## [4.3.13] - 2026-12-18
 
 - Remove the legacy own LCL ETD rejection and report signed remaining commercial capacity without changing commitments.
