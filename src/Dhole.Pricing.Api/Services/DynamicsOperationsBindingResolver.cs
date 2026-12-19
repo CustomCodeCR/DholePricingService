@@ -7,7 +7,9 @@ namespace Dhole.Pricing.Api.Services;
 
 public sealed class DynamicsOperationsBindingResolver(IHttpClientFactory clients, IConfiguration config)
 {
-    public sealed record Link(Guid CaseId, string Idtra);
+    public sealed record Link(Guid CaseId, string Idtra, string? Team = null,
+        string[]? TeamEmails = null, DateTimeOffset? OpenedAtUtc = null,
+        string[]? Instructions = null, bool Linked = false);
     public sealed record Result(Guid RateId, Guid AccountId, string State, Link[] Links)
     {
         public string? Idtras => State == "Confirmed" && Links.Length > 0
@@ -24,7 +26,7 @@ public sealed class DynamicsOperationsBindingResolver(IHttpClientFactory clients
         };
     }
 
-    public async Task<Result> ResolveAsync(Guid rateId, Guid? accountId, string? projectedIdtras, long version, CancellationToken ct)
+    public async Task<Result> ResolveAsync(Guid rateId, Guid? accountId, string? projectedIdtras, long version, CancellationToken ct, bool includeOpeningDetails = false)
     {
         Result Failure(string state) => new(rateId, accountId ?? Guid.Empty, state, []);
         if (!accountId.HasValue || accountId == Guid.Empty) return Failure("AccountMissing");
@@ -34,7 +36,7 @@ public sealed class DynamicsOperationsBindingResolver(IHttpClientFactory clients
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, $"api/internal/operations/dynamics-binding/{rateId:D}")
             {
-                Content = JsonContent.Create(new { accountId, projectedIdtras, projectionVersion = version })
+                Content = JsonContent.Create(new { accountId, projectedIdtras, projectionVersion = version, includeOpeningDetails })
             };
             request.Headers.Add("X-Dhole-Pricing-Binding-Key", key);
             using var response = await clients.CreateClient("DholeOperationsModification").SendAsync(request, ct);

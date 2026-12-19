@@ -12,11 +12,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Dhole.Pricing.Api.Services;
 
-public enum RateAcceptanceActor { Seller, Pricing }
+public enum RateAcceptanceActor { Seller, Pricing, Client }
 
 public sealed record AcceptedOpeningQueueResult(bool Queued, string Code, string Message)
 {
-    public bool Suppressed => Code == "Pricing.OpeningNotificationIdtraAssigned";
+    public bool Suppressed => Code is "Pricing.OpeningNotificationIdtraAssigned" or "Pricing.OpeningNotificationDeferred";
     public bool Handled => Queued || Suppressed;
 
     public static AcceptedOpeningQueueResult IdtraAssigned() => new(false,
@@ -48,7 +48,7 @@ public sealed class AcceptedRateOpeningsNotificationService(
     ServiceDbContext db,
     SentRateEmailNotificationService sellerEmailNotifications,
     OpeningRateAttachmentReader attachmentReader,
-    ILogger<AcceptedRateOpeningsNotificationService> logger)
+    ILogger<AcceptedRateOpeningsNotificationService> logger, IConfiguration configuration, AuthSellerDirectoryService directory)
 {
     private const string OpeningRecipient = "aperturatramites@grupocastrofallas.com";
     private const string SellerAcceptanceCc = "pricingcf@castrofallas.com";
@@ -56,7 +56,7 @@ public sealed class AcceptedRateOpeningsNotificationService(
 
     public static string RecipientFor(RateAcceptanceActor actor) => actor switch
     {
-        RateAcceptanceActor.Seller or RateAcceptanceActor.Pricing => OpeningRecipient,
+        RateAcceptanceActor.Seller or RateAcceptanceActor.Pricing or RateAcceptanceActor.Client => SellerAcceptanceCc,
         _ => throw new ArgumentOutOfRangeException(nameof(actor), actor, null),
     };
 
@@ -67,7 +67,7 @@ public sealed class AcceptedRateOpeningsNotificationService(
         IEnumerable<string> recipients = actor switch
         {
             RateAcceptanceActor.Seller => new[] { SellerAcceptanceCc }.Concat(sellerEmails ?? []),
-            RateAcceptanceActor.Pricing => new[] { SellerAcceptanceCc }.Concat(sellerEmails ?? []),
+            RateAcceptanceActor.Pricing or RateAcceptanceActor.Client => new[] { SellerAcceptanceCc }.Concat(sellerEmails ?? []),
             _ => throw new ArgumentOutOfRangeException(nameof(actor), actor, null),
         };
 
@@ -125,8 +125,15 @@ public sealed class AcceptedRateOpeningsNotificationService(
         CancellationToken cancellationToken = default,
         string? acceptanceObservations = null,
         string? manualResendCorrelationId = null,
-        bool includePdf = true)
+        bool includePdf = true,
+        DynamicsOperationsBindingResolver.Link? confirmed = null,
+        Guid? acceptedActorId = null,
+        bool reusedExisting = false)
     {
+        // All public acceptance/resend paths wait for the durable job.
+        if (confirmed is null)
+            return new(false, "Pricing.OpeningNotificationDeferred",
+                "La notificación se enviará tras confirmar el expediente en Operations.");
         var stage = "load-rate";
         try
         {
@@ -145,21 +152,16 @@ public sealed class AcceptedRateOpeningsNotificationService(
                 return new(false, "Pricing.AcceptanceRateNotFound", "No se encontró la cotización.");
             }
 
-            // Opening mail is only applicable while no IDTRA has ever been assigned.
             if (rate.Status != RateStatus.AcceptedByClient)
-                return new(false, "Pricing.AcceptanceRequiresAcceptedQuote", "Solo se pueden reenviar avisos de una QUO aceptada.");
-            if (!HasPendingIdtra(rate.Status, rate.IdtraNumber)
-                || await OpeningNotificationIdtraGuard.HasAssignedIdtraAsync(db, rateId, cancellationToken))
-            {
-                logger.LogInformation("Opening notification suppressed for RateId={RateId}: IDTRA assigned.", rateId);
-                return AcceptedOpeningQueueResult.IdtraAssigned();
-            }
-
-            var idtraPending = string.IsNullOrWhiteSpace(rate.IdtraNumber);
-            var idtraLabel = idtraPending ? "PENDIENTE DE ASIGNAR" : rate.IdtraNumber!.Trim();
-
-            var recipientEmail = RecipientFor(actor);
-            var recipientName = "Apertura de Trámite";
+                return new(false, "Pricing.AcceptanceRequiresAcceptedQuote", "La QUO no está aceptada.");
+            var idtraLabel = confirmed.Idtra;
+            var linked = confirmed.Linked || reusedExisting;
+            if (confirmed.CaseId == Guid.Empty || string.IsNullOrWhiteSpace(idtraLabel)
+                || string.IsNullOrWhiteSpace(confirmed.Team) || confirmed.TeamEmails is not { Length: > 0 }
+                || confirmed.OpenedAtUtc is null)
+                return new(false, "Pricing.OpeningConfirmationIncomplete", "Operations aún no confirma equipo y expediente.");
+            var recipientEmail = confirmed.TeamEmails[0];
+            var recipientName = confirmed.Team;
 
             var requests = await db.RateRequests
                 .AsNoTracking()
@@ -196,8 +198,8 @@ public sealed class AcceptedRateOpeningsNotificationService(
             }
 
             // Tanto Pricing como Ventas reciben copia auditable de la aceptación.
-            var ccRecipients = CopyRecipientsFor(actor);
-            if (actor is RateAcceptanceActor.Seller or RateAcceptanceActor.Pricing)
+            var ccRecipients = CopyRecipientsFor(actor, confirmed.TeamEmails.Skip(1));
+            if (actor is RateAcceptanceActor.Seller or RateAcceptanceActor.Pricing or RateAcceptanceActor.Client)
             {
                 // El ejecutivo elegido en la tarifa es la fuente de verdad.
                 // Solo si falta, usar los datos del último requerimiento ligado a la tarifa.
@@ -216,7 +218,7 @@ public sealed class AcceptedRateOpeningsNotificationService(
                         var sellerEmails = await sellerEmailNotifications.ResolveRecipientsAsync(
                             executiveName, request?.SellerName, request?.SellerEmail,
                             cancellationToken);
-                        ccRecipients = CopyRecipientsFor(actor, sellerEmails);
+                        ccRecipients = CopyRecipientsFor(actor, sellerEmails.Concat(confirmed.TeamEmails.Skip(1)));
 
                         if (sellerEmails.Count == 0)
                             logger.LogWarning(
@@ -240,6 +242,10 @@ public sealed class AcceptedRateOpeningsNotificationService(
                 }
             }
 
+            ccRecipients = ccRecipients.Concat(configuration.GetSection("Pricing:OpeningNotifications:AdditionalRecipients").Get<string[]>() ?? [])
+                .Where(email => MailAddress.TryCreate(email, out _))
+                .Where(email => !string.Equals(email, recipientEmail, StringComparison.OrdinalIgnoreCase))
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             var payload = ReadRequestPayload(request?.PayloadJson);
             var sellerText = request?.SellerName
                 ?? request?.ExecutiveName
@@ -247,7 +253,17 @@ public sealed class AcceptedRateOpeningsNotificationService(
                 ?? "Ventas";
             var clientText = rate.ClientName ?? request?.ClientName ?? "Cliente";
             var quoteNumber = rate.QuoNumber ?? rate.RateCode;
-            var acceptanceOrigin = actor == RateAcceptanceActor.Seller ? "Vendedor" : "Pricing";
+            var acceptanceOrigin = acceptedActorId?.ToString("D") ?? actor.ToString();
+            if (acceptedActorId is Guid actorId)
+            {
+                var users = (await directory.GetPricingUsersAsync(cancellationToken))
+                    .Concat(await directory.GetSalesExecutivesAsync(cancellationToken));
+                var user = users.FirstOrDefault(u => u.UserId == actorId);
+                acceptanceOrigin = user?.DisplayName ?? user?.UserName ?? acceptanceOrigin;
+            }
+            var openingLabel = linked ? "Vinculación" : "Automática";
+            var caseUrl = $"https://sistema.logisticacastrofallas.com/operations/cases/{confirmed.CaseId:D}";
+            var instructions = string.Join("\n", confirmed.Instructions ?? []);
             var rateUrl = $"https://sistema.logisticacastrofallas.com/pricing/rates/{rate.Id:D}/wizard?mode=view";
             var polText = string.IsNullOrWhiteSpace(rate.PolName) ? "—" : rate.PolName;
             var poeText = string.IsNullOrWhiteSpace(rate.PoeName) ? "—" : rate.PoeName;
@@ -351,14 +367,10 @@ public sealed class AcceptedRateOpeningsNotificationService(
                 : $"<tr><td style=\"padding:5px 10px\"><strong>Observaciones del vendedor para apertura</strong></td><td style=\"padding:5px 10px\">{WebUtility.HtmlEncode(observations).Replace("\r\n", "\n").Replace("\n", "<br />")}</td></tr>";
 
             var emailBody = $"""
-                <p>{(!includePdf
-                    ? "AVISO DE ACEPTACIÓN SIN PDF. La cotización está aceptada pero no se adjunta el documento comercial."
-                    : idtraPending
-                        ? "Hay una nueva tarifa aceptada con <strong>IDTRA pendiente de asignación</strong>."
-                        : "Hay una nueva tarifa aceptada para <strong>apertura de trámite</strong>.")}
-                   {(includePdf
-                       ? "Se adjunta el PDF y los documentos disponibles de la cotización y sus solicitudes."
-                       : "Consulte la cotización en Dhole y obtenga el PDF antes de tramitar su apertura.")}</p>
+                <p><strong>{Html(idtraLabel)} — {Html(quoteNumber)}</strong></p>
+                <p>{Html(clientText)}</p>
+                <p>{(linked ? "La cotización ha sido vinculada al expediente existente." : "La cotización ha sido aceptada y el expediente operativo ha sido generado automáticamente en Dhole.")}</p>
+                <p>El trámite se encuentra disponible para su gestión por el equipo operativo correspondiente.</p>
                 <table style="border-collapse:collapse; width:100%; max-width:820px">
                   <tr><td style="padding:5px 10px"><strong>QUO</strong></td><td style="padding:5px 10px">{Html(quoteNumber)}</td></tr>
                   <tr><td style="padding:5px 10px"><strong>Código de tarifa</strong></td><td style="padding:5px 10px">{Html(rate.RateCode)}</td></tr>
@@ -378,40 +390,33 @@ public sealed class AcceptedRateOpeningsNotificationService(
                   <tr><td style="padding:5px 10px"><strong>Vigencia</strong></td><td style="padding:5px 10px">{rate.ValidFrom:dd/MM/yyyy} - {rate.ValidTo:dd/MM/yyyy}</td></tr>
                   <tr><td style="padding:5px 10px"><strong>Peso / volumen</strong></td><td style="padding:5px 10px">{rate.TotalWeightKg:0.###} kg / {rate.TotalVolumeCbm:0.###} m³</td></tr>
                   <tr><td style="padding:5px 10px"><strong>Estado</strong></td><td style="padding:5px 10px">Aceptada por el cliente</td></tr>
+                  <tr><td><strong>Equipo operativo</strong></td><td>{Html(confirmed.Team)}</td></tr>
+                  <tr><td><strong>Fecha de apertura (UTC)</strong></td><td>{confirmed.OpenedAtUtc:dd/MM/yyyy HH:mm:ss}</td></tr>
+                  <tr><td><strong>Tipo de apertura</strong></td><td>{Html(openingLabel)}</td></tr>
+                  <tr><td><strong>Estado de apertura</strong></td><td>Completada</td></tr>
+                  <tr><td><strong>Instrucciones especiales</strong></td><td>{Html(instructions)}</td></tr>
                   {observationsRow}
                   <tr><td style="padding:5px 10px"><strong>IDTRA</strong></td><td style="padding:5px 10px"><strong>{Html(idtraLabel)}</strong></td></tr>
                 </table>
-                <p><a href="{Html(rateUrl)}">Consultar tarifa en Dhole</a></p>
-                <p>{(idtraPending
-                    ? "Favor registrar el IDTRA en la tarifa y continuar con el proceso correspondiente."
-                    : "Favor continuar con la apertura de trámite utilizando el IDTRA indicado.")}</p>
+                <p><a href="{Html(caseUrl)}">Consultar expediente IDTRA</a></p>
                 <p><strong>Adjuntos:</strong> {(includePdf ? $"PDF comercial y {storedDocuments.Documents.Count} documento(s) del expediente." : "Aviso preliminar sin PDF ni respaldos adjuntos.")}</p>
                 {unavailableDocumentsHtml}
                 """;
 
-            // PDF and attachment preparation may take time; read the persisted IDTRA again.
-            if (await OpeningNotificationIdtraGuard.HasAssignedIdtraAsync(db, rateId, cancellationToken))
-                return AcceptedOpeningQueueResult.IdtraAssigned();
-
+            var correlation = $"opening-confirmed:{rate.Id:N}:r{rate.RevisionNumber}:{confirmed.CaseId:N}";
+            if (await db.OutboxMessages.AsNoTracking().AnyAsync(x => x.CorrelationId == correlation && x.EventName == NotificationEventName, cancellationToken))
+                return new(true, "Pricing.AcceptanceEmailQueued", "Notificación ya registrada.");
             stage = "write-outbox";
             await outbox.WriteAsync(
                 NotificationEventName,
                 NotificationEventName,
                 new
                 {
-                    notificationType = !includePdf
-                        ? "pricing.rate.accepted.notice"
-                        : idtraPending
-                            ? "pricing.rate.accepted.idtra-pending"
-                            : "pricing.rate.accepted.opening",
+                    notificationType = linked ? "pricing.rate.accepted.idtra-linked" : "pricing.rate.accepted.idtra-confirmed",
                     channel = "Email",
                     entityType = "RateHeader",
                     entityId = rate.Id.ToString(),
-                    subject = !includePdf
-                        ? $"Aviso de aceptación SIN PDF - {quoteNumber} - {clientText}"
-                        : idtraPending
-                            ? $"IDTRA pendiente de asignar - {quoteNumber} - {clientText}"
-                            : $"Apertura de trámite - {quoteNumber} - {clientText}",
+                    subject = $"{(linked ? "Cotización vinculada" : "Apertura automática")} - {idtraLabel} - {quoteNumber} - {clientText}",
                     body = emailBody,
                     payload = new
                     {
@@ -419,11 +424,15 @@ public sealed class AcceptedRateOpeningsNotificationService(
                         rateCode = rate.RateCode,
                         revisionNumber = rate.RevisionNumber,
                         acceptanceOrigin,
+                        acceptedActorId,
                         acceptanceObservations = observations,
-                        idtraPending,
+                        caseId = confirmed.CaseId,
+                        openingType = openingLabel,
+                        team = confirmed.Team,
                         pdfAttached = includePdf,
-                        idtraNumber = idtraPending ? null : idtraLabel,
+                        idtraNumber = idtraLabel,
                         rateUrl,
+                        caseUrl,
                         cc = ccRecipients,
                         quo = quoteNumber,
                         seller = sellerText,
@@ -455,9 +464,7 @@ public sealed class AcceptedRateOpeningsNotificationService(
                         },
                     },
                 },
-                manualResendCorrelationId ?? (idtraPending
-                    ? $"pricing-idtra-pending:{rate.Id:N}:rev:{rate.RevisionNumber}:actor:{actor}"
-                    : $"pricing-opening:{rate.Id:N}:rev:{rate.RevisionNumber}:actor:{actor}"),
+                $"opening-confirmed:{rate.Id:N}:r{rate.RevisionNumber}:{confirmed.CaseId:N}",
                 cancellationToken
             );
 
@@ -465,15 +472,15 @@ public sealed class AcceptedRateOpeningsNotificationService(
             await db.SaveChangesAsync(cancellationToken);
 
             logger.LogInformation(
-                "Se encoló correo de IDTRA pendiente para tarifa {RateId} / {QuoteNumber}, origen {AcceptanceOrigin}, destinatario {Recipient}.",
+                "Se encoló correo de IDTRA confirmado para tarifa {RateId} / {QuoteNumber}, origen {AcceptanceOrigin}, destinatario {Recipient}.",
                 rate.Id,
                 quoteNumber,
                 acceptanceOrigin,
                 recipientEmail
             );
             return new(true, "Pricing.AcceptanceEmailQueued",
-                includePdf ? "Correo con PDF encolado para Apertura." :
-                    "Aviso SIN PDF encolado. Complete los documentos antes de tramitar apertura.");
+                includePdf ? "Correo de expediente confirmado encolado." :
+                    "Aviso de expediente confirmado encolado.");
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

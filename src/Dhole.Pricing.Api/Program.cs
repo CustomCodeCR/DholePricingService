@@ -75,6 +75,7 @@ builder.Services.AddScoped<GroupCommercialQuotePdfService>();
 builder.Services.AddScoped<SentRateEmailNotificationService>();
 builder.Services.AddHostedService<SellerRateExpiryReminderWorker>();
 builder.Services.AddHostedService<SellerRateDeliveryRetryWorker>();
+builder.Services.AddHostedService<ConfirmedOpeningNotificationWorker>();
 builder.Services.AddHostedService<OperationsRevisionRecoveryWorker>();
 builder.Services.AddScoped<LowMarginApprovedNotificationService>();
 builder.Services.AddScoped<CompetitorTariffImportProcessor>();
