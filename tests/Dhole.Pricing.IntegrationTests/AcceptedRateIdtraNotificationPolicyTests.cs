@@ -10,10 +10,10 @@ namespace Dhole.Pricing.IntegrationTests;
 public sealed class AcceptedRateIdtraNotificationPolicyTests
 {
     [TestMethod]
-    public void SellerAcceptanceGoesToAperturaWithPricingInCopy()
+    public void SellerAcceptanceDoesNotRequireAperturas()
     {
         Assert.AreEqual(
-            "aperturatramites@grupocastrofallas.com",
+            "pricingcf@castrofallas.com",
             AcceptedRateOpeningsNotificationService.RecipientFor(RateAcceptanceActor.Seller));
         CollectionAssert.AreEqual(
             new[] { "pricingcf@castrofallas.com" },
@@ -47,10 +47,10 @@ public sealed class AcceptedRateIdtraNotificationPolicyTests
     }
 
     [TestMethod]
-    public void PricingAcceptanceGoesToAperturaTramiteWithPricingInCopy()
+    public void PricingAcceptanceDoesNotRequireAperturas()
     {
         Assert.AreEqual(
-            "aperturatramites@grupocastrofallas.com",
+            "pricingcf@castrofallas.com",
             AcceptedRateOpeningsNotificationService.RecipientFor(RateAcceptanceActor.Pricing));
         CollectionAssert.AreEqual(
             new[] { "pricingcf@castrofallas.com" },
@@ -75,6 +75,14 @@ public sealed class AcceptedRateIdtraNotificationPolicyTests
             RateStatus.AcceptedByClient, null, " "));
         Assert.IsFalse(AcceptedRateOpeningsNotificationService.HasPendingIdtra(
             RateStatus.Sent, null));
+    }
+
+    [TestMethod]
+    public void DeferredConfirmationDoesNotClaimEmailWasQueued()
+    {
+        var result = new AcceptedOpeningQueueResult(false, "Pricing.OpeningNotificationDeferred", "Waiting");
+        Assert.IsTrue(result.Handled);
+        Assert.IsFalse(result.Queued);
     }
 
     [TestMethod]
