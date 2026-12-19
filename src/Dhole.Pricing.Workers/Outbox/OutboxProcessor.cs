@@ -25,7 +25,7 @@ internal sealed class OutboxProcessor(
     )
     {
         var messages = await dbContext
-            .OutboxMessages.Where(x => x.Status == OutboxMessageStatus.Pending)
+            .OutboxMessages.Where(x => x.Status == OutboxMessageStatus.Pending && x.EventName != "pricing.opening.notification.prepare.v1")
             .OrderBy(x => x.CreatedAtUtc)
             .Take(batchSize)
             .ToListAsync(cancellationToken);
@@ -46,10 +46,9 @@ internal sealed class OutboxProcessor(
         {
             try
             {
-                if (OpeningNotificationIdtraGuard.TryGetOpeningRateId(message.EventName, message.PayloadJson, out var rateId)
-                    && await OpeningNotificationIdtraGuard.HasAssignedIdtraAsync(dbContext, rateId, cancellationToken))
+                if (OpeningNotificationIdtraGuard.TryGetOpeningRateId(message.EventName, message.PayloadJson, out var rateId))
                 {
-                    logger.LogInformation("Opening outbox event {EventId} suppressed: RateId={RateId} already has an IDTRA.",
+                    logger.LogInformation("Opening outbox event {EventId} suppressed: obsolete manual-opening notification for RateId={RateId}.",
                         message.EventId, rateId);
                     message.Status = OutboxMessageStatus.Processed;
                     message.ProcessedAtUtc = DateTime.UtcNow;
