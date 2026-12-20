@@ -17,4 +17,12 @@ public sealed class AcceptedQuoteRouteCountryTests
         Assert.IsNull(AcceptedQuoteSnapshot.ReadCountry(item with { MetadataJson = "{}" }, id, "pol"));
         Assert.IsNull(AcceptedQuoteSnapshot.ReadCountry(item with { MetadataJson = "{invalid" }, id, "pol"));
     }
+    [TestMethod]
+    public void AirWeightIsOnlyProjectedFromUnambiguousPersistedFreight()
+    {
+        Assert.AreEqual(400m,AcceptedQuoteSnapshot.ReadAirChargeableWeightKg([("PerKg",400m),("PerKg",400m)]));
+        Assert.IsNull(AcceptedQuoteSnapshot.ReadAirChargeableWeightKg([("PerKg",400m),("PerKg",200m)]));
+        Assert.IsNull(AcceptedQuoteSnapshot.ReadAirChargeableWeightKg([("PerShipment",1m)]));
+        Assert.IsNull(AcceptedQuoteSnapshot.ReadAirChargeableWeightKg([]));
+    }
 }
