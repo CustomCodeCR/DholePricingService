@@ -80,9 +80,35 @@ public static class AcceptedQuoteSnapshot
         catch (JsonException) { return null; }
     }
 
+    public static decimal? ReadAirChargeableWeightKg(IEnumerable<(string Basis, decimal Quantity)> freight)
+    {
+        var quantities = freight.Select(row => row.Quantity <= 0 ? (decimal?)null : row.Basis switch
+        {
+            "PerKg" => row.Quantity,
+            "PerLb" => row.Quantity * 0.45359237m,
+            "Per100Kg" => row.Quantity * 100m,
+            "PerTon" => row.Quantity * 1000m,
+            _ => null
+        }).ToArray();
+        if (quantities.Length == 0 || quantities.Any(q => !q.HasValue)) return null;
+        var normalized = quantities.Select(q => Math.Round(q!.Value,4,MidpointRounding.AwayFromZero)).Distinct().ToArray();
+        return normalized.Length == 1 ? normalized[0] : null;
+    }
+
     public static object Build(RateHeader rate, Guid quoteId, Guid? acceptedActor, Guid? historicalActor = null, string? historicalIdtra = null, IReadOnlyList<string>? historicalIdtras = null, Guid? manualCaseId = null, Guid? quoteLinkRequestId = null, IReadOnlyList<Guid>? recoveredDocumentStorageIds = null, string? originCountryCode = null, string? destinationCountryCode = null)
     {
         var commercial = RateCommercialQuoteSnapshot.Create(rate);
+        // Snapshot only persisted commercial evidence. No tariff or amount is recomputed here.
+        var applicableOverweight = rate.ShipmentMode == Dhole.Pricing.Domain.Rates.Enums.ShipmentMode.Fcl &&
+            RateContainerOverweightPolicy.IsEligiblePoe(rate.PoeName);
+        var weightsComplete = applicableOverweight && rate.RateContainers.Count > 0 &&
+            rate.RateContainers.All(item => item.UnitWeightsKg.Count == item.Quantity && item.UnitWeightsKg.All(w => w > 0));
+        int? overweightUnits = weightsComplete
+            ? rate.RateContainers.Sum(item => RateContainerOverweightPolicy.CountOverweight(rate.PoeName,item.UnitWeightsKg)) : null;
+        var air = rate.ShipmentMode is Dhole.Pricing.Domain.Rates.Enums.ShipmentMode.Air or Dhole.Pricing.Domain.Rates.Enums.ShipmentMode.AirConsol;
+        var airChargeableWeightKg = air ? ReadAirChargeableWeightKg(rate.RateDetails
+            .Where(item => item.CostDetailType.ToString() == "Freight")
+            .Select(item => (item.ChargeBasis.ToString(),item.Quantity))) : null;
         var consolidation = rate.ShipmentMode.ToString().Equals("Lcl", StringComparison.OrdinalIgnoreCase)
             ? OwnConsolidationReference.Read(rate.RateDetails.Select(detail => detail.Notes)) : ((Guid? Id, int? Number))(null, null);
         return new
@@ -138,7 +164,11 @@ public static class AcceptedQuoteSnapshot
                         chargeableQuantity = rate.ChargeableQuantity,
                         cargoValue = rate.CargoValue,
                         cargoLinesJson = rate.CargoLinesJson,
-                        overweight = rate.RateContainers.Any(item => RateContainerOverweightPolicy.CountOverweight(rate.PoeName, item.UnitWeightsKg) > 0) ? (bool?)true : null
+                        overweight = overweightUnits.HasValue ? overweightUnits.Value > 0 :
+                            rate.RateContainers.Any(item => RateContainerOverweightPolicy.CountOverweight(rate.PoeName, item.UnitWeightsKg) > 0) ? (bool?)true : null,
+                        overweightThresholdKg = applicableOverweight ? (decimal?)RateContainerOverweightPolicy.ThresholdKg : null,
+                        overweightUnits,
+                        airChargeableWeightKg
                     },
                     providers = new {
                         carrierId = rate.CarrierId, carrierName = rate.CarrierName,
