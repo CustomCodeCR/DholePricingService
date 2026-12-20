@@ -1,3 +1,7 @@
+## [4.4.0] - 2026-12-20
+
+- Evidencia comercial inmutable para carga aérea y límites de sobrepeso cotizados; sin alterar tarifas ni precios.
+
 ## [4.3.14] - 2026-12-19
 
 - Persist notification intent with acceptance; wait for confirmed Operations binding and team, generate attached PDF and deduplicated mail; retry and alert independently of Dynamics delivery.

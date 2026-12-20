@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "4.3.14",
-  "ecosystemVersion": "7.19.2",
-  "releaseId": "DH-20261219-CONFIRMED-IDTRA-NOTIFICATIONS-7192",
+  "version": "4.4.0",
+  "ecosystemVersion": "7.22.0",
+  "releaseId": "DH-20261220-CARGO-DETAIL-7220",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261219-CONFIRMED-IDTRA-NOTIFICATIONS-7192"
+  "businessReleaseId": "DH-20261220-CARGO-DETAIL-7220"
 }
