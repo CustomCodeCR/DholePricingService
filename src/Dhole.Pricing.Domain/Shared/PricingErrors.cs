@@ -61,6 +61,13 @@ public static class PricingErrors
         "El costo está inactivo."
     );
 
+    public static readonly Error CostNotApplicable = new(
+        "Pricing.CostNotApplicable", "El costo no aplica a la ruta, proveedor, modalidad, Incoterm o servicios seleccionados.");
+    public static readonly Error CostRuleNotMatched = new(
+        "Pricing.CostRuleNotMatched", "Ninguna regla de precio coincide con la carga o los equipos seleccionados.");
+    public static readonly Error CostDetailNotFound = new(
+        "Pricing.CostDetailNotFound", "El detalle no pertenece a la cotización.");
+
     public static readonly Error InvalidCost = new(
         "Pricing.InvalidCost",
         "El costo no cumple las reglas requeridas. Revise si es fijo, variable, manual y sus catálogos vinculados."

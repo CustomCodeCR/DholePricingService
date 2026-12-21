@@ -21,4 +21,8 @@ public sealed record GetWizardCostsQuery(
     Guid? ContainerTypeId = null,
     int? StorageDays = null,
     bool MetadataOnly = false
-) : IQuery<Result<CostWizardBundleDto>>;
+) : IQuery<Result<CostWizardBundleDto>>
+{
+    // Command-only: do not trust a potentially stale catalog cache on financial writes.
+    public bool ValidateFreshCatalog { get; init; }
+}

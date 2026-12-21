@@ -7,6 +7,7 @@ using Dhole.Pricing.Application.Abstractions.Repositories;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Application.Auditing;
 using Dhole.Pricing.Application.Services;
+using Dhole.Pricing.Application.Features.Costs.GetCostsForSelect;
 using Dhole.Pricing.Domain.Costs.Enums;
 using Dhole.Pricing.Domain.Rates;
 using Dhole.Pricing.Domain.Rates.Entities;
@@ -21,6 +22,7 @@ public sealed class UpdateRateCommandHandler(
     IImportFclRateRepository importedRates,
     IRateFixedCostSynchronizer fixedCostSynchronizer,
     IRateExtraDetailResolver extraDetailResolver,
+    RateCostValidationErrors costValidationErrors,
     IPricingConfigCatalogClient configCatalog,
     IPricingAuditService audit,
     IRateHeaderCacheService cache,
@@ -429,7 +431,8 @@ public sealed class UpdateRateCommandHandler(
             // catalog data; here we only need to ensure that the persisted detail exists.
             if (!existingDetails.ContainsKey(id))
             {
-                return Result.Failure(PricingErrors.RateCostDetailNotFound);
+                costValidationErrors.Add(PricingErrors.CostDetailNotFound, requestedDetail.CostId,
+                    id, requestedDetail.Name, Array.FindIndex(requestedDetails.ToArray(), row => row.Id == id), "id");
             }
         }
 
@@ -437,14 +440,47 @@ public sealed class UpdateRateCommandHandler(
         {
             if (!existingDetails.ContainsKey(id))
             {
-                return Result.Failure(PricingErrors.RateCostDetailNotFound);
+                costValidationErrors.Add(PricingErrors.CostDetailNotFound, null,
+                    id, "Detalle eliminado", Array.IndexOf(command.RemovedExtraDetailIds.ToArray(), id), "removedExtraDetailIds");
             }
         }
 
+        if (costValidationErrors.Issues.Count > 0)
+            return Result.Failure(PricingErrors.CostDetailNotFound);
+
+        // Reuse exactly the contextual wizard projection for every new catalog
+        // selection, evaluating each configured equipment type, not just the primary one.
+        var costServiceIds = command.Services.Select(service => service.Id).ToArray();
+        var costContainerTypes = command.Containers.Select(container => container.ContainerTypeId)
+            .Append(command.ContainerTypeId).Where(id => id != Guid.Empty)
+            .Select(id => (Guid?)id).Distinct().DefaultIfEmpty(null);
+        var costContexts = costContainerTypes.Select(containerTypeId => new GetWizardCostsQuery(
+            command.CarrierId, command.AgentId, command.PolId, command.PoeId,
+            command.PodId, command.IncotermId, command.ShipmentMode, costServiceIds,
+            command.SourceImportFclRateId ?? rate.SourceImportFclRateId,
+            command.TotalWeightKg > 0 ? command.TotalWeightKg : null,
+            command.TotalPackages > 0 ? command.TotalPackages : command.TotalPallets > 0 ? command.TotalPallets : null,
+            containerTypeId, command.StorageDays)).ToArray();
+
         var resolvedDetails = new List<ResolvedRateExtraDetail>();
+        Error? firstCostError = null;
+        var requestedRows = requestedDetails.ToArray();
+        var matchedIndices = new HashSet<int>();
 
         foreach (var detail in extraDetails)
         {
+            var payloadIndex = Array.FindIndex(requestedRows,
+                row => ReferenceEquals(row, detail));
+            if (payloadIndex < 0)
+                payloadIndex = Enumerable.Range(0, requestedRows.Length).FirstOrDefault(index =>
+                    !matchedIndices.Contains(index) && (requestedRows[index] with { Id = detail.Id }) == detail, -1);
+            matchedIndices.Add(payloadIndex);
+            var persistedDetail = detail.Id.HasValue
+                ? existingDetails.GetValueOrDefault(detail.Id.Value)
+                : null;
+            var historical = persistedDetail is not null && detail.CostId.HasValue
+                && detail.CostId == persistedDetail.CostId;
+
             var normalizedDetailType = NormalizeLclDetailType(
                 command.ShipmentMode,
                 detail.Name,
@@ -491,22 +527,28 @@ public sealed class UpdateRateCommandHandler(
                     detail.CostAmount,
                     detail.SaleAmount,
                     detail.Notes,
-                    normalizedQuantity,
-                    normalizedChargeBasis,
+                    historical ? detail.Quantity : normalizedQuantity,
+                    historical ? detail.ChargeBasis : normalizedChargeBasis,
                     detail.ApplyDestinationTax,
                     detail.DestinationTaxRate,
                     detail.BillToClient
-                ),
+                ) { PersistedDetail = persistedDetail, CatalogContexts = costContexts },
                 cancellationToken
             );
 
             if (!resolution.IsSuccess)
             {
-                return Result.Failure(resolution.Error!);
+                firstCostError ??= resolution.Error!;
+                costValidationErrors.Add(resolution.Error!, detail.CostId, detail.Id,
+                    detail.Name, payloadIndex, "costId");
+                continue;
             }
 
             resolvedDetails.Add(resolution.Detail!);
         }
+
+        if (firstCostError is not null)
+            return Result.Failure(firstCostError);
 
         var containerSpecs = (command.Containers ?? Array.Empty<UpdateRateContainerCommandItem>())
             .Select(x => new RateContainerAllocationSpec(

@@ -1,3 +1,7 @@
+## [4.4.1] - 2026-12-21
+
+- Validación de costos históricos contra el detalle persistido; validación de nuevas selecciones con catálogo actualizado y errores por cargo. Pruebas .NET pendientes por NuGet 401.
+
 ## [4.4.0] - 2026-12-20
 
 - Evidencia comercial inmutable para carga aérea y límites de sobrepeso cotizados; sin alterar tarifas ni precios.

@@ -56,7 +56,7 @@ public sealed class GetWizardCostsQueryHandler(
             }
         }
 
-        var cached = await cache.GetCostsSelectAsync(cancellationToken);
+        var cached = request.ValidateFreshCatalog ? null : await cache.GetCostsSelectAsync(cancellationToken);
         var active = cached ?? await costs.GetForSelectAsync(
             null, null, null, null, null, null, null, null, true, cancellationToken
         );
@@ -70,7 +70,7 @@ public sealed class GetWizardCostsQueryHandler(
         var catalog = await GetCostsForSelectQueryHandler.HydrateRelationListsAsync(
             active, selections, configCatalog, cancellationToken
         );
-        if (cached is null)
+        if (cached is null && !request.ValidateFreshCatalog)
         {
             await cache.SetCostsSelectAsync(catalog, cancellationToken: cancellationToken);
         }
@@ -122,7 +122,7 @@ public sealed class GetWizardCostsQueryHandler(
 
         // Catalog is the raw master snapshot; applicable charges carry effective
         // prices for the requested cargo. Never persist calculated values here.
-        var priced = request.MetadataOnly
+        var priced = request.ValidateFreshCatalog ? applicable : request.MetadataOnly
             ? applicable.Where(cost => CostPricingRules.MatchesOperationalContext(
                 cost.PricingRulesJson, request.WeightKg, request.Packages, request.ContainerTypeId)).ToArray()
             : CostWizardTierProjection.ResolveApplicable(

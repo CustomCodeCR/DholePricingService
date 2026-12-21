@@ -7,6 +7,7 @@ using Dhole.Pricing.Application.Abstractions.Repositories;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Application.Auditing;
 using Dhole.Pricing.Application.Services;
+using Dhole.Pricing.Application.Features.Costs.GetCostsForSelect;
 using Dhole.Pricing.Domain.Costs.Enums;
 using Dhole.Pricing.Domain.Imports.Entities;
 using Dhole.Pricing.Domain.Imports.Enums;
@@ -22,6 +23,7 @@ public sealed class CreateRateCommandHandler(
     IImportFclRateRepository importedRates,
     IRateCodeGenerator rateCodeGenerator,
     IRateExtraDetailResolver extraDetailResolver,
+    RateCostValidationErrors costValidationErrors,
     IPricingConfigCatalogClient configCatalog,
     IPricingExchangeRateProvider exchangeRateProvider,
     IPricingAuditService audit,
@@ -300,20 +302,35 @@ public sealed class CreateRateCommandHandler(
                 ? $"{officialExchangeRate.Source} (ajustado manualmente)"
                 : officialExchangeRate.Source;
 
+        // Reuse exactly the contextual wizard projection for every new catalog
+        // selection, evaluating each configured equipment type, not just the primary one.
+        var costServiceIds = command.Services.Select(service => service.Id).ToArray();
+        var costContainerTypes = command.Containers.Select(container => container.ContainerTypeId)
+            .Append(command.ContainerTypeId).Where(id => id != Guid.Empty)
+            .Select(id => (Guid?)id).Distinct().DefaultIfEmpty(null);
+        var costContexts = costContainerTypes.Select(containerTypeId => new GetWizardCostsQuery(
+            command.CarrierId, command.AgentId, command.PolId, command.PoeId,
+            command.PodId, command.IncotermId, command.ShipmentMode, costServiceIds,
+            command.SourceImportFclRateId,
+            command.TotalWeightKg > 0 ? command.TotalWeightKg : null,
+            command.TotalPackages > 0 ? command.TotalPackages : command.TotalPallets > 0 ? command.TotalPallets : null,
+            containerTypeId, command.StorageDays)).ToArray();
+
         var resolvedDetails = new List<ResolvedRateExtraDetail>();
+        Error? firstCostError = null;
+        var payloadIndex = -1;
         // A source import rate does not authorize an extra line by itself.
         // Only an explicitly included Pantalla 7 Freight detail may be priced.
         var importedFreightOverride = command.SourceImportFclRateId.HasValue
             ? command.Details.FirstOrDefault(x => x.CostDetailType == CostDetailType.Freight)
             : null;
 
-        foreach (
-            var detail in command.Details.Where(detail =>
-                !command.SourceImportFclRateId.HasValue
-                || detail.CostDetailType != CostDetailType.Freight
-            )
-        )
+        foreach (var detail in command.Details)
         {
+            payloadIndex++;
+            if (command.SourceImportFclRateId.HasValue && detail.CostDetailType == CostDetailType.Freight)
+                continue;
+
             var normalizedDetailType = NormalizeLclDetailType(
                 command.ShipmentMode,
                 detail.Name,
@@ -377,17 +394,23 @@ public sealed class CreateRateCommandHandler(
                     detail.ApplyDestinationTax,
                     detail.DestinationTaxRate,
                     detail.BillToClient
-                ),
+                ) { CatalogContexts = costContexts },
                 cancellationToken
             );
 
             if (!resolution.IsSuccess)
             {
-                return Result.Failure<Guid>(resolution.Error!);
+                firstCostError ??= resolution.Error!;
+                costValidationErrors.Add(resolution.Error!, detail.CostId, null,
+                    detail.Name, payloadIndex, "costId");
+                continue;
             }
 
             resolvedDetails.Add(resolution.Detail!);
         }
+
+        if (firstCostError is not null)
+            return Result.Failure<Guid>(firstCostError);
 
         ImportFclRates? importedRate = null;
         var automaticallyApprovedImport = false;
