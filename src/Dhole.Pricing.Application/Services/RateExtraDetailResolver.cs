@@ -2,6 +2,11 @@ using Dhole.Pricing.Application.Abstractions.Repositories;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Domain.Costs.Enums;
 using Dhole.Pricing.Domain.Shared;
+using CustomCodeFramework.Core.Results;
+using CustomCodeFramework.Cqrs.Queries;
+using Dhole.Pricing.Application.Features.Costs.GetCostsForSelect;
+using Dhole.Pricing.Contracts.Costs.Response;
+using Dhole.Pricing.Domain.Costs.Entities;
 using System.Globalization;
 using System.Text.RegularExpressions;
 
@@ -9,9 +14,12 @@ namespace Dhole.Pricing.Application.Services;
 
 public sealed class RateExtraDetailResolver(
     ICostRepository costs,
-    IPricingConfigCatalogClient configCatalog
+    IPricingConfigCatalogClient configCatalog,
+    IQueryHandler<GetWizardCostsQuery, Result<CostWizardBundleDto>> wizardCosts
 ) : IRateExtraDetailResolver
 {
+    private readonly Dictionary<GetWizardCostsQuery, CostWizardBundleDto> _freshCatalogs = [];
+
     public async Task<RateExtraDetailResolution> ResolveAsync(
         RateExtraDetailInput input,
         CancellationToken cancellationToken = default
@@ -41,6 +49,20 @@ public sealed class RateExtraDetailResolver(
             );
         }
 
+        // A history exception requires BOTH persistent row identity and the original
+        // catalog identity. A replacement, copied ID or new row is a new catalog choice.
+        var persisted = input.PersistedDetail;
+        var isHistorical = persisted is not null && input.CostId.HasValue
+            && input.Id == persisted.Id && input.CostId == persisted.CostId;
+
+        if (isHistorical && input.CurrencyId == persisted!.CurrencyId)
+        {
+            // Use the persisted currency and descriptors even when Config or Costs
+            // no longer expose them. User-entered commercial edits remain authoritative.
+            return RateExtraDetailResolution.Success(ResolveHistorical(
+                input, persisted, persisted.CurrencyName, persisted.CurrencyCode));
+        }
+
         PricingConfigCatalogItem? currency;
         try
         {
@@ -63,6 +85,12 @@ public sealed class RateExtraDetailResolver(
                     PricingConstants.CatalogSlugs.Currencies
                 )
             );
+        }
+
+        if (isHistorical)
+        {
+            return RateExtraDetailResolution.Success(ResolveHistorical(
+                input, persisted!, currency.SnapshotName(), currency.Code));
         }
 
         // CostId puede ser null por dos motivos válidos: un cargo manual o un cargo/recargo
@@ -100,6 +128,52 @@ public sealed class RateExtraDetailResolver(
             );
         }
 
+        var cost = await costs.GetByIdAsync(input.CostId.Value, cancellationToken);
+
+        if (cost is null)
+        {
+            return RateExtraDetailResolution.Failure(PricingErrors.CostNotFound);
+        }
+
+        if (cost.IsDeleted)
+            return RateExtraDetailResolution.Failure(PricingErrors.CostNotFound);
+        if (!cost.IsActive)
+            return RateExtraDetailResolution.Failure(PricingErrors.CostIsInactive);
+
+        if (input.CatalogContexts is { Count: > 0 } contexts)
+        {
+            var contextMatched = false;
+            var ruleMatched = false;
+            foreach (var context in contexts)
+            {
+                if (!_freshCatalogs.TryGetValue(context, out var bundle))
+                {
+                    var queried = await wizardCosts.HandleAsync(
+                        context with { ValidateFreshCatalog = true }, cancellationToken);
+                    if (queried.IsFailure)
+                        return RateExtraDetailResolution.Failure(queried.Error);
+                    bundle = queried.Value;
+                    _freshCatalogs.Add(context, bundle);
+                }
+
+                var candidate = bundle.Applicable.FirstOrDefault(item => item.Id == cost.Id);
+                if (candidate is null) continue;
+                contextMatched = true;
+                if (CostPricingRules.TryResolve(
+                    candidate.PricingRulesJson, context.WeightKg, context.Packages,
+                    context.ContainerTypeId, candidate.CostAmount, candidate.SaleAmount,
+                    out _, out _, context.StorageDays, context.VolumeCbm))
+                {
+                    ruleMatched = true;
+                    break;
+                }
+            }
+            if (!contextMatched)
+                return RateExtraDetailResolution.Failure(PricingErrors.CostNotApplicable);
+            if (!ruleMatched)
+                return RateExtraDetailResolution.Failure(PricingErrors.CostRuleNotMatched);
+        }
+
         // A matrix-generated LCL own charge is an explicitly priced snapshot, even
         // when a catalog CostId is attached for traceability. Do not overwrite
         // the matrix's amounts, name, or basis with catalog defaults (for example
@@ -129,22 +203,8 @@ public sealed class RateExtraDetailResolver(
             );
         }
 
-        var cost = await costs.GetByIdAsync(input.CostId.Value, cancellationToken);
-
-        if (cost is null)
-        {
-            return RateExtraDetailResolution.Failure(PricingErrors.CostNotFound);
-        }
-
         if (cost.CostType == CostType.Fixed)
         {
-            if (!input.Id.HasValue && (cost.IsDeleted || !cost.IsActive))
-            {
-                return RateExtraDetailResolution.Failure(
-                    cost.IsDeleted ? PricingErrors.CostNotFound : PricingErrors.CostIsInactive
-                );
-            }
-
             var selectedCurrencyDiffers = currency.Id != cost.CurrencyId;
             // An operator-priced EXW origin pickup has an explicit marker in
             // its quoted notes. Preserve its negotiated amount on INSERT too;
@@ -159,7 +219,7 @@ public sealed class RateExtraDetailResolver(
                 : ExwPickupPricePolicy.ResolveFixedCostAmount(
                     input.CostAmount,
                     cost.CostAmount,
-                    input.Id.HasValue,
+                    false, // new catalog choice, including explicit replacement
                     selectedCurrencyDiffers,
                     input.Notes);
             var chargeBasis = hasConditionalPricing
@@ -195,16 +255,6 @@ public sealed class RateExtraDetailResolver(
             );
         }
 
-        if (cost.IsDeleted)
-        {
-            return RateExtraDetailResolution.Failure(PricingErrors.CostNotFound);
-        }
-
-        if (!cost.IsActive)
-        {
-            return RateExtraDetailResolution.Failure(PricingErrors.CostIsInactive);
-        }
-
         return RateExtraDetailResolution.Success(
             new ResolvedRateExtraDetail(
                 input.Id,
@@ -226,6 +276,20 @@ public sealed class RateExtraDetailResolver(
                 Normalize(input.BillToClient)
             )
         );
+    }
+
+    private static ResolvedRateExtraDetail ResolveHistorical(
+        RateExtraDetailInput input,
+        Dhole.Pricing.Domain.Rates.Entities.RateDetail persisted,
+        string currencyName,
+        string currencyCode)
+    {
+        return new ResolvedRateExtraDetail(
+            persisted.Id, persisted.CostId, persisted.Name, persisted.CostDetailType,
+            persisted.CostType, input.CurrencyId, currencyName, currencyCode,
+            input.CostAmount, input.SaleAmount, Normalize(input.Notes), false,
+            input.Quantity ?? persisted.Quantity, input.ChargeBasis ?? persisted.ChargeBasis,
+            input.ApplyDestinationTax, input.DestinationTaxRate, Normalize(input.BillToClient));
     }
 
     private static (decimal CostAmount, decimal SaleAmount) ResolveGeneratedInsuranceAmounts(

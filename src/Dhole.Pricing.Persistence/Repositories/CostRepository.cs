@@ -16,6 +16,19 @@ public sealed class CostRepository(ServiceDbContext dbContext)
     : EfRepository<Cost, Guid>(dbContext),
         ICostRepository
 {
+    public async Task<IReadOnlyDictionary<Guid, string>> GetCatalogStatusesAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default)
+    {
+        if (ids.Count == 0) return new Dictionary<Guid, string>();
+        var rows = await dbContext.Costs.IgnoreQueryFilters().AsNoTracking()
+            .Where(cost => ids.Contains(cost.Id))
+            .Select(cost => new { cost.Id, cost.IsDeleted, cost.IsActive })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(cost => cost.Id,
+            cost => cost.IsDeleted ? "Deleted" : cost.IsActive ? "Active" : "Inactive");
+    }
+
     public Task<Cost?> GetByIdWithIncotermsAsync(
         Guid id,
         CancellationToken cancellationToken = default

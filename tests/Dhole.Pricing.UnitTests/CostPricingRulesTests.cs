@@ -9,6 +9,21 @@ namespace Dhole.Pricing.UnitTests;
 public sealed class CostPricingRulesTests
 {
     [TestMethod]
+    public void VolumeRulesMatchOnlyTheQuotedCbm()
+    {
+        var rules = CostPricingRules.Normalize(JsonSerializer.Serialize(new[]
+        {
+            new CostPricingRule("VolumeCbm", 1m, 4m, null, 50m, 75m)
+        }));
+        Assert.IsTrue(CostPricingRules.MatchesOperationalContext(rules, null, null, null, 4m));
+        Assert.IsFalse(CostPricingRules.MatchesOperationalContext(rules, null, null, null, 4.01m));
+        Assert.IsTrue(CostPricingRules.TryResolve(rules, null, null, null, 0m, 0m, out var cost, out var sale, volumeCbm: 2m));
+        Assert.AreEqual(50m, cost);
+        Assert.AreEqual(75m, sale);
+        Assert.IsFalse(CostPricingRules.TryResolve(rules, null, null, null, 0m, 0m, out _, out _));
+    }
+
+    [TestMethod]
     public void WeightBands_RespectInclusiveBoundaries_AndResolveIndependentAmount()
     {
         var rules = CostPricingRules.Normalize(JsonSerializer.Serialize(new[]
