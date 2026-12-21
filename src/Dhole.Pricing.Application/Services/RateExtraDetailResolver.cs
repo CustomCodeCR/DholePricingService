@@ -7,15 +7,14 @@ using CustomCodeFramework.Cqrs.Queries;
 using Dhole.Pricing.Application.Features.Costs.GetCostsForSelect;
 using Dhole.Pricing.Contracts.Costs.Response;
 using Dhole.Pricing.Domain.Costs.Entities;
-using System.Globalization;
-using System.Text.RegularExpressions;
 
 namespace Dhole.Pricing.Application.Services;
 
 public sealed class RateExtraDetailResolver(
     ICostRepository costs,
     IPricingConfigCatalogClient configCatalog,
-    IQueryHandler<GetWizardCostsQuery, Result<CostWizardBundleDto>> wizardCosts
+    IQueryHandler<GetWizardCostsQuery, Result<CostWizardBundleDto>> wizardCosts,
+    CargoInsuranceSettings? insuranceSettings = null
 ) : IRateExtraDetailResolver
 {
     private readonly Dictionary<GetWizardCostsQuery, CostWizardBundleDto> _freshCatalogs = [];
@@ -24,6 +23,40 @@ public sealed class RateExtraDetailResolver(
         RateExtraDetailInput input,
         CancellationToken cancellationToken = default
     )
+    {
+        var resolution = await ResolveCoreAsync(input, cancellationToken);
+        if (!resolution.IsSuccess) return resolution;
+        // Auto premiums always use the declared quote value and configured USD parameters.
+        // Catalog identity and permissions have already been validated.
+        if (input.CostDetailType == CostDetailType.Insurance
+            && CargoInsurancePricingRules.IsGenerated(input.Notes)
+            && input.CargoValue is > 0m && insuranceSettings is not null)
+        {
+            PricingConfigCatalogItem? usd;
+            try
+            {
+                usd = await configCatalog.GetActiveByCodeAsync(PricingConstants.CatalogSlugs.Currencies, "USD", cancellationToken);
+            }
+            catch (InvalidOperationException)
+            {
+                return RateExtraDetailResolution.Failure(PricingErrors.ConfigServiceUnavailable);
+            }
+            if (usd is null)
+                return RateExtraDetailResolution.Failure(PricingErrors.RateCostDetailCurrencyIsRequired);
+            var settings = CargoInsurancePricingRules.ResolveSettings(input.Notes, insuranceSettings);
+            var amount = CargoInsurancePricingRules.Calculate(input.CargoValue.Value, settings);
+            return RateExtraDetailResolution.Success(new ResolvedRateExtraDetail(
+                resolution.Detail!.Id, resolution.Detail.CostId, resolution.Detail.Name, input.CostDetailType, input.CostType,
+                usd.Id, usd.SnapshotName(), usd.Code, amount.CostAmount, amount.SaleAmount,
+                CargoInsurancePricingRules.ReplaceDescription(input.Notes, input.CargoValue.Value, settings),
+                false, 1m, ChargeBasis.PerShipment, input.ApplyDestinationTax,
+                input.DestinationTaxRate, Normalize(input.BillToClient)));
+        }
+
+        return resolution;
+    }
+
+    private async Task<RateExtraDetailResolution> ResolveCoreAsync(RateExtraDetailInput input, CancellationToken cancellationToken)
     {
         if (string.IsNullOrWhiteSpace(input.Name))
         {
@@ -99,11 +132,7 @@ public sealed class RateExtraDetailResolver(
         // tal como fueron calculados para que la tarifa guardada coincida con el PDF.
         if (!input.CostId.HasValue)
         {
-            // El wizard puede convertir el seguro de USD a CRC antes de persistirlo. Las notas
-            // conservan la base de cálculo en USD, por lo que volver a ejecutar la fórmula aquí
-            // sobreescribía los montos ya convertidos (por ejemplo CRC 73 404,50 -> 162,50).
-            // Solo recalculamos automáticamente cuando la moneda real del detalle sigue siendo USD.
-            var (costAmount, saleAmount) = ResolveGeneratedInsuranceAmounts(input, currency.Code);
+            var (costAmount, saleAmount) = (input.CostAmount, input.SaleAmount);
 
             return RateExtraDetailResolution.Success(
                 new ResolvedRateExtraDetail(
@@ -290,89 +319,6 @@ public sealed class RateExtraDetailResolver(
             input.CostAmount, input.SaleAmount, Normalize(input.Notes), false,
             input.Quantity ?? persisted.Quantity, input.ChargeBasis ?? persisted.ChargeBasis,
             input.ApplyDestinationTax, input.DestinationTaxRate, Normalize(input.BillToClient));
-    }
-
-    private static (decimal CostAmount, decimal SaleAmount) ResolveGeneratedInsuranceAmounts(
-        RateExtraDetailInput input,
-        string? resolvedCurrencyCode
-    )
-    {
-        if (!string.Equals(resolvedCurrencyCode?.Trim(), "USD", StringComparison.OrdinalIgnoreCase))
-        {
-            return (input.CostAmount, input.SaleAmount);
-        }
-
-        if (
-            input.CostDetailType != CostDetailType.Insurance
-            || string.IsNullOrWhiteSpace(input.Notes)
-            || !(
-                input.Notes.StartsWith(
-                    "Seguro de carga · valor FOB USD",
-                    StringComparison.OrdinalIgnoreCase
-                )
-                || input.Notes.StartsWith(
-                    "Seguro de carga · valor carga USD",
-                    StringComparison.OrdinalIgnoreCase
-                )
-            )
-        )
-        {
-            return (input.CostAmount, input.SaleAmount);
-        }
-
-        var cargoValue =
-            ReadDecimal(input.Notes, @"valor FOB USD\s+([0-9]+(?:[.,][0-9]+)?)")
-            ?? ReadDecimal(input.Notes, @"valor carga USD\s+([0-9]+(?:[.,][0-9]+)?)");
-        if (!cargoValue.HasValue || cargoValue.Value <= 0m)
-        {
-            return (input.CostAmount, input.SaleAmount);
-        }
-
-        var freightAmount =
-            ReadDecimal(input.Notes, @"flete USD\s+([0-9]+(?:[.,][0-9]+)?)") ?? 0m;
-        var salePercentage =
-            ReadDecimal(input.Notes, @"tasa\s+([0-9]+(?:[.,][0-9]+)?)%")
-            ?? ReadDecimal(input.Notes, @"·\s*([0-9]+(?:[.,][0-9]+)?)%")
-            ?? CargoInsurancePricingRules.DefaultSalePercentage;
-        var saleMinimum =
-            ReadDecimal(input.Notes, @"mínimo USD\s+([0-9]+(?:[.,][0-9]+)?)")
-            ?? CargoInsurancePricingRules.DefaultSaleMinimumAmount;
-        decimal? manualSaleAmount = input.Notes.Contains(
-            "tarifa manual",
-            StringComparison.OrdinalIgnoreCase
-        )
-            ? input.SaleAmount
-            : null;
-
-        var calculated = CargoInsurancePricingRules.Calculate(
-            cargoValue.Value,
-            freightAmount,
-            salePercentage,
-            saleMinimum,
-            manualSaleAmount
-        );
-
-        return (calculated.CostAmount, calculated.SaleAmount);
-    }
-
-    private static decimal? ReadDecimal(string source, string pattern)
-    {
-        var match = Regex.Match(
-            source,
-            pattern,
-            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant
-        );
-        if (!match.Success || match.Groups.Count < 2) return null;
-
-        var raw = match.Groups[1].Value.Replace(',', '.');
-        return decimal.TryParse(
-            raw,
-            NumberStyles.Number,
-            CultureInfo.InvariantCulture,
-            out var value
-        )
-            ? value
-            : null;
     }
 
     private static string? Normalize(string? value)

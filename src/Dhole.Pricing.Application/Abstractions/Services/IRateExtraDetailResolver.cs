@@ -25,6 +25,7 @@ public sealed record RateExtraDetailInput(
 )
 {
     // Set only by the update handler from the loaded aggregate, never from the HTTP payload.
+    public decimal? CargoValue { get; init; }
     public RateDetail? PersistedDetail { get; init; }
     public IReadOnlyCollection<GetWizardCostsQuery>? CatalogContexts { get; init; }
 }
