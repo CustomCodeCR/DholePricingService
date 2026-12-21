@@ -943,7 +943,9 @@ public static class RateEndpoints
                     ReadGuidOptions(httpContext, "containerTypeIds"),
                     ReadGuidOptions(httpContext, "currencyIds"),
                     httpContext.Request.Query["statuses"].Any(value =>
-                        string.Equals(value, "PendingReapproval", StringComparison.OrdinalIgnoreCase))
+                        string.Equals(value, "PendingReapproval", StringComparison.OrdinalIgnoreCase)),
+                    httpContext.Request.Query["sortBy"].ToString(),
+                    string.Equals(httpContext.Request.Query["sortDirection"], "desc", StringComparison.OrdinalIgnoreCase)
                 ),
                 groupQuotes == true
             ),

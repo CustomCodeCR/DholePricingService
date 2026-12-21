@@ -179,6 +179,9 @@ internal sealed class RateHeaderConfiguration : EntityTypeConfigurationBase<Rate
         builder.Property(x => x.Status).HasConversion<string>().HasMaxLength(50).IsRequired().IsConcurrencyToken();
         builder.Property(x => x.LinkedAcceptedRateId).HasColumnName("linked_accepted_rate_id").IsRequired(false);
         builder.Property(x => x.AcceptedAtUtc).IsRequired(false);
+        builder.Property(x => x.CommercialStatusChangedAtUtc).IsRequired(false);
+        builder.Property(x => x.SentAtUtc).IsRequired(false);
+        builder.Property(x => x.ReapprovalRequestedAtUtc).IsRequired(false);
         builder.Property(x => x.SellerReceivedAtUtc).IsRequired(false);
         builder.Property(x => x.SellerReceivedBy).IsRequired(false);
 
