@@ -56,7 +56,7 @@ public sealed class GetWizardCostsQueryHandler(
             }
         }
 
-        var cached = await cache.GetCostsSelectAsync(cancellationToken);
+        var cached = request.ValidateFreshCatalog ? null : await cache.GetCostsSelectAsync(cancellationToken);
         var active = cached ?? await costs.GetForSelectAsync(
             null, null, null, null, null, null, null, null, true, cancellationToken
         );
@@ -70,7 +70,7 @@ public sealed class GetWizardCostsQueryHandler(
         var catalog = await GetCostsForSelectQueryHandler.HydrateRelationListsAsync(
             active, selections, configCatalog, cancellationToken
         );
-        if (cached is null)
+        if (cached is null && !request.ValidateFreshCatalog)
         {
             await cache.SetCostsSelectAsync(catalog, cancellationToken: cancellationToken);
         }
@@ -93,6 +93,7 @@ public sealed class GetWizardCostsQueryHandler(
         var applicable = catalog
             .Where(cost =>
             {
+                if (!MatchesOperationalConditions(cost.OperationalConditions, request.OperationalConditions)) return false;
                 selections.TryGetValue(cost.Id, out var selection);
                 if (GetCostsForSelectQueryHandler.IsApplicableToContext(cost, context, selection))
                     return true;
@@ -122,13 +123,26 @@ public sealed class GetWizardCostsQueryHandler(
 
         // Catalog is the raw master snapshot; applicable charges carry effective
         // prices for the requested cargo. Never persist calculated values here.
-        var priced = request.MetadataOnly
+        var priced = request.ValidateFreshCatalog ? applicable : request.MetadataOnly
             ? applicable.Where(cost => CostPricingRules.MatchesOperationalContext(
-                cost.PricingRulesJson, request.WeightKg, request.Packages, request.ContainerTypeId)).ToArray()
+                cost.PricingRulesJson, request.WeightKg, request.Packages, request.ContainerTypeId, request.VolumeCbm)).ToArray()
             : CostWizardTierProjection.ResolveApplicable(
                 applicable, request.WeightKg, request.Packages,
-                request.ContainerTypeId, request.StorageDays);
+                request.ContainerTypeId, request.StorageDays, request.VolumeCbm);
         return Result.Success(new CostWizardBundleDto(orderedCatalog, priced));
+    }
+
+    public static bool MatchesOperationalConditions(IReadOnlyCollection<string>? required,
+        IReadOnlyCollection<string>? selected)
+    {
+        // Non-quotation metadata callers may omit operational context. Financial
+        // commands always pass an explicit set, even when no flags are selected.
+        if (required is not { Count: > 0 } || selected is null) return true;
+        var flags = selected.ToHashSet(StringComparer.OrdinalIgnoreCase);
+        static bool IsPickup(string condition) =>
+            condition is "FiscalCargo" or "NationalizedCargo";
+        return required.Where(condition => !IsPickup(condition)).All(flags.Contains)
+            && (!required.Any(IsPickup) || required.Where(IsPickup).Any(flags.Contains));
     }
 
     internal static bool IsRequiredPanamaLtlCharge(string name)
@@ -169,12 +183,12 @@ public static class CostWizardTierProjection
 {
     public static IReadOnlyCollection<CostSelectDto> ResolveApplicable(
         IEnumerable<CostSelectDto> source,
-        decimal? weightKg, int? packages, Guid? containerTypeId, int? storageDays)
+        decimal? weightKg, int? packages, Guid? containerTypeId, int? storageDays, decimal? volumeCbm = null)
     {
         // A contextual projection without cargo dimensions must not masquerade
         // as a zero-priced tier. The raw unpriced master stays in Catalog only.
         if (!weightKg.HasValue && !packages.HasValue
-            && !containerTypeId.HasValue && !storageDays.HasValue)
+            && !containerTypeId.HasValue && !storageDays.HasValue && !volumeCbm.HasValue)
             return source.Where(cost => string.IsNullOrWhiteSpace(cost.PricingRulesJson)
                 && (cost.CostAmount != 0m || cost.SaleAmount != 0m
                     || string.Equals(cost.CostType, "Variable", StringComparison.OrdinalIgnoreCase))).ToArray();
@@ -188,7 +202,7 @@ public static class CostWizardTierProjection
                 containerTypeId,
                 cost.CostAmount, cost.SaleAmount,
                 out var amountCost, out var amountSale,
-                storageDays is > 0 ? storageDays : null))
+                storageDays is > 0 ? storageDays : null, volumeCbm))
                 continue;
             // Zero-valued Variable templates (Recolecta/Entrega) are billable editable
             // choices, and a matched zero-valued tier (Gastos Panamá 1-500 kg)

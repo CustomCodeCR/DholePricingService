@@ -9,7 +9,8 @@ namespace Dhole.Pricing.Application.Features.Rates.GetRateById;
 
 public sealed class GetRateByIdQueryHandler(
     IRateHeaderRepository rateHeaders,
-    IRateHeaderCacheService cache
+    IRateHeaderCacheService cache,
+    ICostRepository costs
 ) : IQueryHandler<GetRateByIdQuery, Result<RateDto>>
 {
     public async Task<Result<RateDto>> HandleAsync(
@@ -32,6 +33,18 @@ public sealed class GetRateByIdQueryHandler(
         }
 
         var dto = rate.ToDto() with { StorageDays = rate.StorageDays };
+
+        var costIds = dto.RateDetails.Where(detail => detail.CostId.HasValue)
+            .Select(detail => detail.CostId!.Value).Distinct().ToArray();
+        var statuses = await costs.GetCatalogStatusesAsync(costIds, cancellationToken);
+        dto = dto with
+        {
+            RateDetails = dto.RateDetails.Select(detail => detail with
+            {
+                CatalogStatus = detail.CostId is { } costId
+                    ? statuses.GetValueOrDefault(costId, "Missing") : null
+            }).ToArray()
+        };
 
         await cache.SetRateHeaderByIdAsync(rate.Id, dto, cancellationToken: cancellationToken);
 

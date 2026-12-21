@@ -24,6 +24,7 @@ public static class ApplicationServiceCollectionExtensions
 
         services.AddScoped<IRateFixedCostSynchronizer, RateFixedCostSynchronizer>();
         services.AddScoped<IRateExtraDetailResolver, RateExtraDetailResolver>();
+        services.AddScoped<RateCostValidationErrors>();
 
         services.AddScoped<MarketCatalogNormalizer>();
         services.AddSingleton<MarketModeNormalizer>();
