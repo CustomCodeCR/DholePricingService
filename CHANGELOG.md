@@ -1,3 +1,7 @@
+## [4.4.2] - 2026-12-21
+
+- Seguro de carga: valor declarado, porcentajes y mínimos configurables; descripción automática idempotente y cálculo decimal del backend. CI y staging pendientes.
+
 ## [4.4.1] - 2026-12-21
 
 - Validación de costos históricos contra el detalle persistido; validación de nuevas selecciones con catálogo actualizado y errores por cargo. El detalle identifica directamente el estado del catálogo sin filtros globales y las reglas admiten volumen CBM.

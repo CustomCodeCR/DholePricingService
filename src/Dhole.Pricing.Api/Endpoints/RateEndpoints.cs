@@ -119,6 +119,8 @@ public static class RateEndpoints
             .MapGet("/exchange-rate/eur-usd", GetEurUsdExchangeRateAsync)
             .RequireScope("dhole.pricing.rates.view-eur-usd");
 
+        group.MapGet("/cargo-insurance-settings", (Dhole.Pricing.Application.Services.CargoInsuranceSettings settings) => Results.Ok(settings))
+            .RequireAnyScope("dhole.pricing.rates.create", "dhole.pricing.rates.edit", "dhole.pricing.rates.view-list", "dhole.pricing.rates.view-detail");
         group.MapPost("/", CreateRateAsync).RequireIdempotency().RequireScope("dhole.pricing.rates.create");
         group.MapPost("/groups", CreateRateGroupAsync).RequireIdempotency().RequireScope("dhole.pricing.rates.create-group");
         group.MapGet("/groups/{rateId:guid}", GetRateGroupAsync).RequireScope("dhole.pricing.rates.view-group");

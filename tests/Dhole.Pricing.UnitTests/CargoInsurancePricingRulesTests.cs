@@ -5,52 +5,34 @@ namespace Dhole.Pricing.UnitTests;
 [TestClass]
 public sealed class CargoInsurancePricingRulesTests
 {
-    [TestMethod]
-    public void Calculate_AppliesCommercialMinimum_WhenPercentageIsBelowMinimum()
-    {
-        var result = CargoInsurancePricingRules.Calculate(10_000m);
+    private static readonly CargoInsuranceSettings Configured = new(.20m, 35m, .65m, 95m);
 
-        Assert.AreEqual(35m, result.CostAmount);
-        Assert.AreEqual(125m, result.SaleAmount);
+    [TestMethod]
+    public void ReportedQuotationUsesDeclaredValueOnly()
+    {
+        var result = CargoInsurancePricingRules.Calculate(72258.27m, Configured);
+        Assert.AreEqual(144.52m, result.CostAmount);
+        Assert.AreEqual(469.68m, result.SaleAmount);
+        Assert.AreEqual(325.16m, result.SaleAmount - result.CostAmount);
     }
 
     [TestMethod]
-    public void Calculate_UsesFobPlusFreightAndOneHundredTenPercentInsuredValue()
+    public void MinimumAndPercentageAndChangedConfiguration()
     {
-        var result = CargoInsurancePricingRules.Calculate(
-            cargoValue: 20_000m,
-            freightAmount: 2_000m
-        );
-
-        // Base asegurada: (20,000 + 2,000) x 110% = 24,200.
-        Assert.AreEqual(48.40m, result.CostAmount);
-        Assert.AreEqual(205.70m, result.SaleAmount);
+        Assert.AreEqual(new CargoInsurancePricingResult(35m, 95m), CargoInsurancePricingRules.Calculate(1000m, Configured));
+        Assert.AreEqual(new CargoInsurancePricingResult(40m, 130m), CargoInsurancePricingRules.Calculate(20000m, Configured));
+        Assert.AreEqual(new CargoInsurancePricingResult(50m, 175m), CargoInsurancePricingRules.Calculate(20000m, new(.25m, 35m, .75m, 175m)));
     }
 
     [TestMethod]
-    public void Calculate_RespectsEditableSalePercentageAndMinimum()
+    public void RecalculationReplacesLegacyAndDuplicatedDescriptionsWithoutRemovingManualNotes()
     {
-        var result = CargoInsurancePricingRules.Calculate(
-            cargoValue: 20_000m,
-            salePercentage: 0.75m,
-            saleMinimumAmount: 175m
-        );
-
-        Assert.AreEqual(44m, result.CostAmount);
-        Assert.AreEqual(175m, result.SaleAmount);
-    }
-
-    [TestMethod]
-    public void Calculate_RespectsManualSaleAmountWithoutChangingInsuranceCost()
-    {
-        var result = CargoInsurancePricingRules.Calculate(
-            cargoValue: 20_000m,
-            salePercentage: 0.65m,
-            saleMinimumAmount: 125m,
-            manualSaleAmount: 160m
-        );
-
-        Assert.AreEqual(44m, result.CostAmount);
-        Assert.AreEqual(160m, result.SaleAmount);
+        const string old = "Seguro de carga · valor FOB USD 10000 · flete USD 500 · valor asegurado 110% USD 11550 · tasa 0.85% · mínimo USD 125";
+        var notes = CargoInsurancePricingRules.ReplaceDescription(old + " · Observación manual · " + old, 72258.27m, Configured);
+        Assert.AreEqual(notes, CargoInsurancePricingRules.ReplaceDescription(notes, 72258.27m, Configured));
+        Assert.IsTrue(notes.Contains("Observación manual"));
+        Assert.IsFalse(notes.Contains("110%"));
+        Assert.AreEqual(1, notes.Split("Seguro de carga").Length - 1);
+        Assert.AreEqual(Configured, CargoInsurancePricingRules.ResolveSettings(old, Configured));
     }
 }
