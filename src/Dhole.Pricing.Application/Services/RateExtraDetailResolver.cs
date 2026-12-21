@@ -24,36 +24,75 @@ public sealed class RateExtraDetailResolver(
         CancellationToken cancellationToken = default
     )
     {
-        var resolution = await ResolveCoreAsync(input, cancellationToken);
-        if (!resolution.IsSuccess) return resolution;
-        // Auto premiums always use the declared quote value and configured USD parameters.
-        // Catalog identity and permissions have already been validated.
-        if (input.CostDetailType == CostDetailType.Insurance
+        var generatedInsurance = input.CostDetailType == CostDetailType.Insurance
             && CargoInsurancePricingRules.IsGenerated(input.Notes)
-            && input.CargoValue is > 0m && insuranceSettings is not null)
+            && input.CargoValue is > 0m && insuranceSettings is not null;
+
+        // Generated premiums are denominated in USD. Config's administrative Code
+        // need not be USD; its catalog ID and canonical business Code are authoritative.
+        if (generatedInsurance && input.CurrencyId == Guid.Empty)
         {
-            PricingConfigCatalogItem? usd;
             try
             {
-                usd = await configCatalog.GetActiveByCodeAsync(PricingConstants.CatalogSlugs.Currencies, "USD", cancellationToken);
+                var usd = await FindActiveUsdAsync(cancellationToken);
+                if (usd is null)
+                    return RateExtraDetailResolution.Failure(PricingErrors.RateCostDetailCurrencyIsRequired);
+                input = input with { CurrencyId = usd.Id, CurrencyName = usd.SnapshotName(), CurrencyCode = usd.Code };
             }
             catch (InvalidOperationException)
             {
                 return RateExtraDetailResolution.Failure(PricingErrors.ConfigServiceUnavailable);
             }
-            if (usd is null)
-                return RateExtraDetailResolution.Failure(PricingErrors.RateCostDetailCurrencyIsRequired);
-            var settings = CargoInsurancePricingRules.ResolveSettings(input.Notes, insuranceSettings);
-            var amount = CargoInsurancePricingRules.Calculate(input.CargoValue.Value, settings);
-            return RateExtraDetailResolution.Success(new ResolvedRateExtraDetail(
-                resolution.Detail!.Id, resolution.Detail.CostId, resolution.Detail.Name, input.CostDetailType, input.CostType,
-                usd.Id, usd.SnapshotName(), usd.Code, amount.CostAmount, amount.SaleAmount,
-                CargoInsurancePricingRules.ReplaceDescription(input.Notes, input.CargoValue.Value, settings),
-                false, 1m, ChargeBasis.PerShipment, input.ApplyDestinationTax,
-                input.DestinationTaxRate, Normalize(input.BillToClient)));
+        }
+
+        var resolution = await ResolveCoreAsync(input, cancellationToken);
+        if (!resolution.IsSuccess) return resolution;
+        // Reuse the already validated currency identity. Do not look up the financial
+        // code through Config's administrative-code endpoint, which can return no item.
+        if (generatedInsurance)
+        {
+            var detail = resolution.Detail!;
+            if (!string.Equals(detail.CurrencyCode, "USD", StringComparison.OrdinalIgnoreCase))
+            {
+                try
+                {
+                    var usd = await FindActiveUsdAsync(cancellationToken);
+                    if (usd is null)
+                        return RateExtraDetailResolution.Failure(PricingErrors.RateCostDetailCurrencyIsRequired);
+                    detail = detail with { CurrencyId = usd.Id, CurrencyName = usd.SnapshotName(), CurrencyCode = usd.Code };
+                }
+                catch (InvalidOperationException)
+                {
+                    return RateExtraDetailResolution.Failure(PricingErrors.ConfigServiceUnavailable);
+                }
+            }
+            var settings = CargoInsurancePricingRules.ResolveSettings(input.Notes, insuranceSettings!);
+            var amount = CargoInsurancePricingRules.Calculate(input.CargoValue!.Value, settings);
+            return RateExtraDetailResolution.Success(detail with
+            {
+                CostDetailType = input.CostDetailType,
+                CostType = input.CostType,
+                CostAmount = amount.CostAmount,
+                SaleAmount = amount.SaleAmount,
+                Notes = CargoInsurancePricingRules.ReplaceDescription(input.Notes, input.CargoValue.Value, settings),
+                IsAccountant = false,
+                Quantity = 1m,
+                ChargeBasis = ChargeBasis.PerShipment,
+                ApplyDestinationTax = input.ApplyDestinationTax,
+                DestinationTaxRate = input.DestinationTaxRate,
+                BillToClient = Normalize(input.BillToClient)
+            });
         }
 
         return resolution;
+    }
+
+    private async Task<PricingConfigCatalogItem?> FindActiveUsdAsync(CancellationToken cancellationToken)
+    {
+        var currencies = await configCatalog.GetActiveByGroupAsync(PricingConstants.CatalogSlugs.Currencies, cancellationToken);
+        return currencies.FirstOrDefault(item => item.Id != Guid.Empty
+            && string.Equals(item.CatalogGroupSlug, PricingConstants.CatalogSlugs.Currencies, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(item.Code, "USD", StringComparison.OrdinalIgnoreCase));
     }
 
     private async Task<RateExtraDetailResolution> ResolveCoreAsync(RateExtraDetailInput input, CancellationToken cancellationToken)

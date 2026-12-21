@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "4.4.2",
-  "ecosystemVersion": "7.23.1",
-  "releaseId": "DH-20261221-CARGO-INSURANCE-7231",
+  "version": "4.4.3",
+  "ecosystemVersion": "7.23.2",
+  "releaseId": "DH-20261221-INSURANCE-CURRENCY-7232",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261221-CARGO-INSURANCE-7231"
+  "businessReleaseId": "DH-20261221-INSURANCE-CURRENCY-7232"
 }
