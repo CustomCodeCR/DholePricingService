@@ -184,6 +184,8 @@ public static class CostEndpoints
         string? serviceIds,
         Guid? importRateId,
         decimal? weightKg,
+        decimal? volumeCbm,
+        string? operationalConditions,
         int? packages,
         Guid? containerTypeId,
         int? storageDays,
@@ -205,7 +207,7 @@ public static class CostEndpoints
                 carrierId, agentId, polId, poeId, podId, incotermId,
                 shipmentMode, ParseGuidList(serviceIds), importRateId,
                 weightKg, packages, containerTypeId, storageDays
-            ),
+            ) { VolumeCbm = volumeCbm, OperationalConditions = operationalConditions?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) },
             cancellationToken
         );
         if (ownLclDestinationPreview == true && result.IsSuccess)

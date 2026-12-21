@@ -1448,6 +1448,7 @@ public static class RateEndpoints
                 OtherReferences = request.OtherReferences,
                 LclGroupAgentId = request.LclGroupAgentId,
                 PickupLocationsJson = SerializePickupLocations(request.PickupLocations),
+                OperationalConditions = request.OperationalConditions,
                 InlandServiceLocationsJson = SerializeInlandServiceLocations(
                     request.InlandPickupLocation, request.InlandDeliveryLocation,
                     request.InlandPickupLocations, request.InlandDeliveryLocations),
@@ -2076,6 +2077,7 @@ public static class RateEndpoints
                 ExpectedRevisionNumber = request.ExpectedRevisionNumber,
                 ModificationRequestId = request.ModificationRequestId,
                 PickupLocationsJson = SerializePickupLocations(request.PickupLocations),
+                OperationalConditions = request.OperationalConditions,
                 InlandServiceLocationsJson = SerializeInlandServiceLocations(
                     request.InlandPickupLocation, request.InlandDeliveryLocation,
                     request.InlandPickupLocations, request.InlandDeliveryLocations),

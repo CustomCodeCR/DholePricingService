@@ -32,5 +32,7 @@ public sealed record RateDetailDto(
     public decimal CommercialTaxAmount { get; init; }
     public decimal CommercialSaleTotal { get; init; }
     public decimal CommercialUtilitySubtotal { get; init; }
+    // Current catalog metadata; never part of the financial snapshot.
+    public string? CatalogStatus { get; init; }
     public bool ShowOnClientPdf { get; init; }
 }

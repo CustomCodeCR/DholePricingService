@@ -45,8 +45,8 @@ public static class CostPricingRules
                 throw new InvalidOperationException("Los días incluidos solo se aplican a un cargo por día adicional.");
             if (rule.CalculationMode == "PerKg" && rule.Dimension != "WeightKg")
                 throw new InvalidOperationException("El cálculo por kilogramo requiere condiciones de peso.");
-            if (rule.Dimension is not ("WeightKg" or "Packages" or "ContainerType"))
-                throw new InvalidOperationException("La condición de costo debe ser Peso, Bultos o Tipo de contenedor.");
+            if (rule.Dimension is not ("WeightKg" or "VolumeCbm" or "Packages" or "ContainerType"))
+                throw new InvalidOperationException("La condición de costo debe ser Peso, Volumen, Bultos o Tipo de contenedor.");
             if (dimension is not null && rule.Dimension != dimension)
                 throw new InvalidOperationException("Utilice una sola dimensión por rubro; combine los filtros de ruta y modalidad normalmente.");
             dimension = rule.Dimension;
@@ -60,7 +60,7 @@ public static class CostPricingRules
             else
             {
                 if (rule.ContainerTypeId.HasValue || (!rule.MinValue.HasValue && !rule.MaxValue.HasValue))
-                    throw new InvalidOperationException("El rango de peso o bultos necesita al menos un límite.");
+                    throw new InvalidOperationException("El rango de peso, volumen o bultos necesita al menos un límite.");
                 if (rule.MinValue is < 0 || rule.MaxValue is < 0
                     || (rule.MinValue.HasValue && rule.MaxValue.HasValue && rule.MinValue > rule.MaxValue))
                     throw new InvalidOperationException("Los límites del rango no son válidos.");
@@ -98,7 +98,7 @@ public static class CostPricingRules
     /// <summary>Matches the cargo dimensions without resolving a commercial amount.
     /// Storage-day adjustments and zero prices do not suppress operational catalog choices.</summary>
     public static bool MatchesOperationalContext(
-        string? json, decimal? weightKg, int? packages, Guid? containerTypeId)
+        string? json, decimal? weightKg, int? packages, Guid? containerTypeId, decimal? volumeCbm = null)
     {
         if (string.IsNullOrWhiteSpace(json)) return true;
         var rules = JsonSerializer.Deserialize<CostPricingRule[]>(json, JsonOptions) ?? [];
@@ -106,6 +106,8 @@ public static class CostPricingRules
         {
             "WeightKg" => weightKg is > 0 && weightKg >= (rule.MinValue ?? decimal.MinValue)
                 && weightKg <= (rule.MaxValue ?? decimal.MaxValue),
+            "VolumeCbm" => volumeCbm is > 0 && volumeCbm >= (rule.MinValue ?? decimal.MinValue)
+                && volumeCbm <= (rule.MaxValue ?? decimal.MaxValue),
             "Packages" => packages is > 0 && packages >= (rule.MinValue ?? decimal.MinValue)
                 && packages <= (rule.MaxValue ?? decimal.MaxValue),
             "ContainerType" => containerTypeId.HasValue && rule.ContainerTypeId == containerTypeId,
@@ -117,7 +119,7 @@ public static class CostPricingRules
     public static bool TryResolve(
         string? json, decimal? weightKg, int? packages, Guid? containerTypeId,
         decimal fallbackCost, decimal fallbackSale,
-        out decimal cost, out decimal sale, int? storageDays = null)
+        out decimal cost, out decimal sale, int? storageDays = null, decimal? volumeCbm = null)
     {
         cost = fallbackCost;
         sale = fallbackSale;
@@ -128,6 +130,8 @@ public static class CostPricingRules
         {
             "WeightKg" => weightKg.HasValue && weightKg >= (rule.MinValue ?? decimal.MinValue)
                 && weightKg <= (rule.MaxValue ?? decimal.MaxValue),
+            "VolumeCbm" => volumeCbm is > 0 && volumeCbm >= (rule.MinValue ?? decimal.MinValue)
+                && volumeCbm <= (rule.MaxValue ?? decimal.MaxValue),
             "Packages" => packages.HasValue && packages >= (rule.MinValue ?? decimal.MinValue)
                 && packages <= (rule.MaxValue ?? decimal.MaxValue),
             "ContainerType" => containerTypeId.HasValue && rule.ContainerTypeId == containerTypeId,

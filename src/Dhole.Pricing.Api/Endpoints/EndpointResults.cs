@@ -1,6 +1,7 @@
 using CustomCodeFramework.Api.Responses;
 using CustomCodeFramework.Core.Pagination;
 using CustomCodeFramework.Core.Results;
+using Dhole.Pricing.Application.Services;
 
 namespace Dhole.Pricing.Api.Endpoints;
 
@@ -10,26 +11,34 @@ internal static class EndpointResults
     {
         return result.IsSuccess
             ? Results.Ok(ApiResponse<T>.Ok(result.Value))
-            : Results.BadRequest(
-                ApiErrorResponse.Create(
-                    result.Error.Code,
-                    result.Error.Message,
-                    httpContext.TraceIdentifier
-                )
-            );
+            : FromError(result.Error, httpContext);
     }
 
     public static IResult FromResult(Result result, HttpContext httpContext)
     {
         return result.IsSuccess
             ? Results.NoContent()
-            : Results.BadRequest(
-                ApiErrorResponse.Create(
-                    result.Error.Code,
-                    result.Error.Message,
-                    httpContext.TraceIdentifier
-                )
-            );
+            : FromError(result.Error, httpContext);
+    }
+
+    private static IResult FromError(Error error, HttpContext httpContext)
+    {
+        var issues = httpContext.RequestServices.GetService<RateCostValidationErrors>()?.Issues;
+        if (issues is { Count: > 0 })
+            return Results.BadRequest(new
+            {
+                code = error.Code,
+                message = string.Join("\n", issues.Select(issue => $"{issue.Name}: {issue.Message}")),
+                traceId = httpContext.TraceIdentifier,
+                costErrors = issues.Select(issue => new
+                {
+                    issue.Code, issue.CostId, issue.ExtraDetailId, issue.Name,
+                    issue.Index, issue.Field, issue.Message,
+                    traceId = httpContext.TraceIdentifier
+                })
+            });
+
+        return Results.BadRequest(ApiErrorResponse.Create(error.Code, error.Message, httpContext.TraceIdentifier));
     }
 
     public static IResult FromPaged<T>(Result<PagedResult<T>> result, HttpContext httpContext)

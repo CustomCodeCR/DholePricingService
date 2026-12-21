@@ -9,6 +9,11 @@ namespace Dhole.Pricing.Application.Abstractions.Repositories;
 
 public interface ICostRepository : IRepository<Cost, Guid>
 {
+    Task<IReadOnlyDictionary<Guid, string>> GetCatalogStatusesAsync(
+        IReadOnlyCollection<Guid> ids,
+        CancellationToken cancellationToken = default
+    );
+
     Task<Cost?> GetByIdWithIncotermsAsync(
         Guid id,
         CancellationToken cancellationToken = default
