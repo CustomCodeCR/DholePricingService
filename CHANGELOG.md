@@ -1,3 +1,7 @@
+## [4.4.3] - 2026-12-21
+
+- Seguro automático: reutilizar el ID de USD validado y resolver por código financiero del catálogo, sin exigir que el código administrativo sea USD. Pruebas de regresión de persistencia y moneda requerida.
+
 ## [4.4.2] - 2026-12-21
 
 - Seguro de carga: valor declarado, porcentajes y mínimos configurables; descripción automática idempotente y cálculo decimal del backend. CI y staging pendientes.
