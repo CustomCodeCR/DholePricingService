@@ -2611,6 +2611,19 @@ namespace Dhole.Pricing.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("accepted_at_utc");
 
+                    b.Property<DateTime?>("CommercialStatusChangedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("commercial_status_changed_at_utc");
+
+                    b.Property<DateTime?>("SentAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("sent_at_utc");
+
+                    b.Property<DateTime?>("ReapprovalRequestedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reapproval_requested_at_utc");
+
+
                     b.Property<string>("AgentCode")
                         .IsRequired()
                         .HasMaxLength(80)

@@ -371,19 +371,7 @@ public sealed class RateHeaderRepository(ServiceDbContext dbContext)
 
         var total = await query.CountAsync(cancellationToken);
 
-        var items = await query
-            // Accepted quotes awaiting an IDTRA must appear before all other rates,
-            // before pagination is applied, regardless of the selected status filters.
-            .OrderByDescending(x =>
-                x.Status == RateStatus.AcceptedByClient
-                && (x.IdtraNumber == null || x.IdtraNumber.Trim() == string.Empty))
-            .ThenByDescending(x => x.CreatedAtUtc)
-            .ThenBy(x => x.AgentName)
-            .ThenBy(x => x.CarrierName)
-            .ThenBy(x => x.PolName)
-            .ThenBy(x => x.PoeName)
-            .ThenBy(x => x.PodName)
-            .ThenBy(x => x.ContainerTypeName)
+        var items = await RateCommercialOrdering.Apply(query, status, multiFilters)
             .Skip(page.Skip)
             .Take(page.PageSize)
             .Select(x => new RateDto(
@@ -520,6 +508,11 @@ public sealed class RateHeaderRepository(ServiceDbContext dbContext)
                 OperationalIdtraNumber = x.OperationalIdtraNumber,
                 ConfirmedOperationsIdtras = x.ConfirmedOperationsIdtras,
                 OperationsBindingVersion = x.OperationsBindingVersion,
+                CreatedAtUtc = x.CreatedAtUtc,
+                AcceptedAtUtc = x.AcceptedAtUtc,
+                CommercialStatusChangedAtUtc = x.CommercialStatusChangedAtUtc,
+                SentAtUtc = x.SentAtUtc,
+                ReapprovalRequestedAtUtc = x.ReapprovalRequestedAtUtc,
                 PendingReapproval = x.PendingReapproval,
                 ReapprovalReason = x.ReapprovalReason,
             })

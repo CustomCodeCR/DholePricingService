@@ -1,3 +1,7 @@
+## [4.4.4] - 2026-12-21
+
+- Orden comercial estable antes de paginar, independiente de IDTRA, con fechas persistidas por transición y respaldo histórico de creación.
+
 ## [4.4.3] - 2026-12-21
 
 - Seguro automático: reutilizar el ID de USD validado y resolver por código financiero del catálogo, sin exigir que el código administrativo sea USD. Pruebas de regresión de persistencia y moneda requerida.
