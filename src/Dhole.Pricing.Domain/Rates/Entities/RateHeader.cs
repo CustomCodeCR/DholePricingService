@@ -150,6 +150,7 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
         );
 
         Status = RateStatus.PendingApproval;
+        CommercialStatusChangedAtUtc = DateTime.UtcNow;
         RequiredApproval = true;
         MarkAsCreated(DateTime.UtcNow, createdBy?.ToString());
     }
@@ -416,6 +417,19 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
     // QUO comercial que el cliente sí aceptó en lugar de esta cotización.
     public Guid? LinkedAcceptedRateId { get; private set; }
     public DateTime? AcceptedAtUtc { get; private set; }
+    public DateTime? CommercialStatusChangedAtUtc { get; private set; }
+    public DateTime? SentAtUtc { get; private set; }
+    public DateTime? ReapprovalRequestedAtUtc { get; private set; }
+
+    private void ChangeCommercialStatus(RateStatus status)
+    {
+        if (Status != status)
+        {
+            CommercialStatusChangedAtUtc = DateTime.UtcNow;
+            if (status == RateStatus.Sent) SentAtUtc = CommercialStatusChangedAtUtc;
+        }
+        Status = status;
+    }
     public DateTime? SellerReceivedAtUtc { get; private set; }
     public Guid? SellerReceivedBy { get; private set; }
     public string? ClosedReason { get; private set; }
@@ -675,11 +689,12 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
 
         RevisionNumber = Math.Max(1, RevisionNumber) + 1;
         PendingReapproval = true;
+        ReapprovalRequestedAtUtc = DateTime.UtcNow;
         ReapprovalReason = modificationReason.Trim();
         SellerReceivedAtUtc = null;
         SellerReceivedBy = null;
         RequiredApproval = MarginPercentage < MinimumMarginPercentage;
-        Status = RequiredApproval ? RateStatus.PendingApproval : RateStatus.Open;
+        ChangeCommercialStatus(RequiredApproval ? RateStatus.PendingApproval : RateStatus.Open);
         ClosedReason = null;
         ClosedAtUtc = null;
         ClosedBy = null;
@@ -819,7 +834,7 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
 
     public void PrepareTariffApplication(Guid? updatedBy)
     {
-        Status = RateStatus.Open;
+        ChangeCommercialStatus(RateStatus.Open);
         RequiredApproval = false;
         IdtraNumber = null;
         ClosedReason = null;
@@ -1466,12 +1481,12 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
         else if (MarginPercentage >= MinimumMarginPercentage)
         {
             RequiredApproval = false;
-            Status = RateStatus.Open;
+            ChangeCommercialStatus(RateStatus.Open);
         }
         else
         {
             RequiredApproval = true;
-            Status = RateStatus.PendingApproval;
+            ChangeCommercialStatus(RateStatus.PendingApproval);
         }
 
         MarkAsUpdated(DateTime.UtcNow, updatedBy?.ToString());
@@ -1498,11 +1513,11 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
             throw new InvalidOperationException("La tarifa no está pendiente de aprobación.");
         }
 
-        Status = isApproved
+        ChangeCommercialStatus(isApproved
             ? openAfterAutomaticApproval
                 ? RateStatus.Open
                 : RateStatus.ApprovedByManagement
-            : RateStatus.RejectedByManagement;
+            : RateStatus.RejectedByManagement);
         RequiredApproval = false;
         MarkAsUpdated(DateTime.UtcNow, updatedBy?.ToString());
     }
@@ -1639,7 +1654,7 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
             );
         }
 
-        Status = status;
+        ChangeCommercialStatus(status);
         LinkedAcceptedRateId = status == RateStatus.QUOVinculada ? linkedAcceptedRateId : null;
         if (status == RateStatus.QUOVinculada)
         {
@@ -1683,7 +1698,7 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
             return false;
         }
 
-        Status = RateStatus.Expired;
+        ChangeCommercialStatus(RateStatus.Expired);
         RequiredApproval = false;
         MarkAsUpdated(DateTime.UtcNow, updatedBy?.ToString());
         AddDomainEvent(new RateHeaderUpdatedDomainEvent(Id, updatedBy));

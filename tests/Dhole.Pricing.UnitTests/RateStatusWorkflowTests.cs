@@ -9,6 +9,30 @@ namespace Dhole.Pricing.UnitTests;
 public sealed class RateStatusWorkflowTests
 {
     [TestMethod]
+    public void CommercialOrderingDates_AreNotChangedByIdtraBinding()
+    {
+        var rate = CreateRate();
+        AddFreight(rate, cost: 80m, sale: 100m);
+        rate.SetAmounts(updatedBy: null);
+        rate.SetCommercialStatus(RateStatus.Sent, null, null);
+        Assert.IsNotNull(rate.SentAtUtc);
+        rate.SetCommercialStatus(RateStatus.AcceptedByClient, null, null);
+        var accepted = rate.AcceptedAtUtc;
+        var sent = rate.SentAtUtc;
+        var changed = rate.CommercialStatusChangedAtUtc;
+        rate.SetIdtraNumber("IDTRA13099", null);
+        rate.SetIdtraNumber("IDTRA13100", null);
+        Assert.AreEqual(accepted, rate.AcceptedAtUtc);
+        Assert.AreEqual(sent, rate.SentAtUtc);
+        Assert.AreEqual(changed, rate.CommercialStatusChangedAtUtc);
+        rate.BeginRevision(null, "Nueva revisión");
+        Assert.IsNotNull(rate.ReapprovalRequestedAtUtc);
+        var requested = rate.ReapprovalRequestedAtUtc;
+        rate.SetIdtraNumber("IDTRA13101", null);
+        Assert.AreEqual(requested, rate.ReapprovalRequestedAtUtc);
+    }
+
+    [TestMethod]
     public void LinkedQuotation_IsIndependentDecision_AndCannotBecomeExpired()
     {
         var source = CreateRate(validTo: DateTime.UtcNow.Date.AddDays(-1));

@@ -12,5 +12,7 @@ public sealed record RateMultiSelectFilters(
     IReadOnlyCollection<Guid> PodIds,
     IReadOnlyCollection<Guid> ContainerTypeIds,
     IReadOnlyCollection<Guid> CurrencyIds,
-    bool IncludePendingReapproval = false
+    bool IncludePendingReapproval = false,
+    string? SortBy = null,
+    bool SortDescending = false
 );
