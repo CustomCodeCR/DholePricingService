@@ -83,6 +83,44 @@ public sealed class RateHistoricalCostResolverTests
         Assert.AreEqual("Pricing.CostIsInactive", result.Error!.Code);
     }
 
+    [TestMethod]
+    [DataRow(false)]
+    [DataRow(true)]
+    public async Task GeneratedInsuranceUsesCanonicalUsdIdentityWithoutAdministrativeCodeLookup(bool missingCurrencyId)
+    {
+        var currency = Guid.NewGuid();
+        var config = DispatchProxy.Create<IPricingConfigCatalogClient, ConfigProxy>();
+        ((ConfigProxy)(object)config).Currency = currency;
+        var settings = new CargoInsuranceSettings(0.20m, 35m, 0.65m, 95m);
+        var resolver = new RateExtraDetailResolver(null!, config, null!, settings);
+        var notes = CargoInsurancePricingRules.ReplaceDescription("Manual", 72258.27m, settings);
+        var input = new RateExtraDetailInput(null, null, "Seguro de carga", CostDetailType.Insurance,
+            CostType.Optional, missingCurrencyId ? Guid.Empty : currency, "Dólar", "USD",
+            158.97m, 675.61m, notes, 3m, ChargeBasis.PerContainer) { CargoValue = 72258.27m };
+
+        var result = await resolver.ResolveAsync(input);
+
+        Assert.IsTrue(result.IsSuccess);
+        Assert.AreEqual(currency, result.Detail!.CurrencyId);
+        Assert.AreEqual("USD", result.Detail.CurrencyCode);
+        Assert.AreEqual(144.52m, result.Detail.CostAmount);
+        Assert.AreEqual(469.68m, result.Detail.SaleAmount);
+        Assert.AreEqual(1m, result.Detail.Quantity);
+        Assert.AreEqual(ChargeBasis.PerShipment, result.Detail.ChargeBasis);
+        Assert.AreEqual(notes, result.Detail.Notes);
+    }
+
+    [TestMethod]
+    public async Task MissingCurrencyForManualChargeIsStillRejected()
+    {
+        var resolver = new RateExtraDetailResolver(null!, null!, null!, new(0.20m, 35m, 0.65m, 95m));
+        var input = new RateExtraDetailInput(null, null, "Cargo manual", CostDetailType.DestinationCharge,
+            CostType.Optional, Guid.Empty, "Dólar", "USD", 10m, 20m, null, 1m, ChargeBasis.PerShipment);
+        var result = await resolver.ResolveAsync(input);
+        Assert.IsFalse(result.IsSuccess);
+        Assert.AreEqual("Pricing.RateCostDetailCurrencyIsRequired", result.Error!.Code);
+    }
+
     public class CostRepoProxy : DispatchProxy
     {
         public Cost? Master { get; set; }
@@ -96,6 +134,11 @@ public sealed class RateHistoricalCostResolverTests
         protected override object? Invoke(MethodInfo? method, object?[]? args)
             => method?.Name == "GetActiveByIdAsync"
             ? Task.FromResult<PricingConfigCatalogItem?>(new(Currency, "currencies", "USD", "usd", "Dólar", "USD", null))
+            : method?.Name == "GetActiveByGroupAsync"
+            ? Task.FromResult<IReadOnlyCollection<PricingConfigCatalogItem>>(
+                [new(Currency, "currencies", "USD", "usd", "Dólar", "USD", null)])
+            : method?.Name == "GetActiveByCodeAsync"
+            ? Task.FromResult<PricingConfigCatalogItem?>(null)
             : throw new NotSupportedException(method?.Name);
     }
 
