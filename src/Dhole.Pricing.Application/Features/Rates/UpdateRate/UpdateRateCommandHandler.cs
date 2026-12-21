@@ -532,7 +532,7 @@ public sealed class UpdateRateCommandHandler(
                     detail.ApplyDestinationTax,
                     detail.DestinationTaxRate,
                     detail.BillToClient
-                ) { PersistedDetail = persistedDetail, CatalogContexts = costContexts },
+                ) { PersistedDetail = persistedDetail, CatalogContexts = costContexts, CargoValue = command.CargoValue ?? rate.CargoValue },
                 cancellationToken
             );
 
@@ -544,7 +544,24 @@ public sealed class UpdateRateCommandHandler(
                 continue;
             }
 
-            resolvedDetails.Add(resolution.Detail!);
+            var resolved = resolution.Detail!;
+            // Merge duplicate generated premiums, preserving their manual observations.
+            if (resolved.CostDetailType == CostDetailType.Insurance && CargoInsurancePricingRules.IsGenerated(resolved.Notes))
+            {
+                var duplicateIndex = resolvedDetails.FindIndex(row => row.CostDetailType == CostDetailType.Insurance
+                    && CargoInsurancePricingRules.IsGenerated(row.Notes));
+                if (duplicateIndex >= 0)
+                {
+                    var primary = resolvedDetails[duplicateIndex];
+                    resolvedDetails[duplicateIndex] = primary with
+                    {
+                        Notes = CargoInsurancePricingRules.MergeObservations(primary.Notes, resolved.Notes)
+                    };
+                    if (resolved.Id.HasValue && resolved.Id != primary.Id) removedIds.Add(resolved.Id.Value);
+                    continue;
+                }
+            }
+            resolvedDetails.Add(resolved);
         }
 
         if (firstCostError is not null)

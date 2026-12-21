@@ -33,6 +33,13 @@ var allowedOrigins = new[]
 builder.Services.AddCors(options => options.AddPolicy(CorsPolicyName, policy => policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod()));
 builder.Services.AddGrpc();
 builder.Services.AddApplication();
+var insuranceSettings = builder.Configuration.GetRequiredSection("CargoInsurance")
+    .Get<Dhole.Pricing.Application.Services.CargoInsuranceSettings>()
+    ?? throw new InvalidOperationException("CargoInsurance configuration is required.");
+if (insuranceSettings.CostPercentage < 0 || insuranceSettings.CostMinimumAmount < 0
+    || insuranceSettings.SalePercentage < 0 || insuranceSettings.SaleMinimumAmount < 0)
+    throw new InvalidOperationException("CargoInsurance configuration cannot be negative.");
+builder.Services.AddSingleton(insuranceSettings);
 builder.Services.AddPersistence(builder.Configuration);
 builder.Services.AddInfrastructure(builder.Configuration);
 builder.Services.AddScoped<SellerVisibilityService>();
