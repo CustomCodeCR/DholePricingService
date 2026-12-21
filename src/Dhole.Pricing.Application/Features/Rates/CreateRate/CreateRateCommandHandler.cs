@@ -314,7 +314,7 @@ public sealed class CreateRateCommandHandler(
             command.SourceImportFclRateId,
             command.TotalWeightKg > 0 ? command.TotalWeightKg : null,
             command.TotalPackages > 0 ? command.TotalPackages : command.TotalPallets > 0 ? command.TotalPallets : null,
-            containerTypeId, command.StorageDays)).ToArray();
+            containerTypeId, command.StorageDays) { VolumeCbm = command.TotalVolumeCbm > 0 ? command.TotalVolumeCbm : null, OperationalConditions = command.OperationalConditions ?? [] }).ToArray();
 
         var resolvedDetails = new List<ResolvedRateExtraDetail>();
         Error? firstCostError = null;

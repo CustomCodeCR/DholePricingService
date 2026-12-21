@@ -107,6 +107,7 @@ public sealed record CreateRateCommand(
     public string? OtherReferences { get; init; }
     public string? CarrierRoute { get; init; }
     public string? CarrierComments { get; init; }
+    public IReadOnlyCollection<string>? OperationalConditions { get; init; }
     public int? StorageDays { get; init; }
     public decimal? CargoValue { get; init; }
     public int? TransitDays { get; init; }

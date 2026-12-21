@@ -24,5 +24,7 @@ public sealed record GetWizardCostsQuery(
 ) : IQuery<Result<CostWizardBundleDto>>
 {
     // Command-only: do not trust a potentially stale catalog cache on financial writes.
+    public IReadOnlyCollection<string>? OperationalConditions { get; init; }
+    public decimal? VolumeCbm { get; init; }
     public bool ValidateFreshCatalog { get; init; }
 }

@@ -1,6 +1,6 @@
 ## [4.4.1] - 2026-12-21
 
-- Validación de costos históricos contra el detalle persistido; validación de nuevas selecciones con catálogo actualizado y errores por cargo. Pruebas .NET pendientes por NuGet 401.
+- Validación de costos históricos contra el detalle persistido; validación de nuevas selecciones con catálogo actualizado y errores por cargo. El detalle identifica directamente el estado del catálogo sin filtros globales y las reglas admiten volumen CBM.
 
 ## [4.4.0] - 2026-12-20
 

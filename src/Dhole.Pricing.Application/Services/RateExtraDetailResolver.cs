@@ -162,7 +162,7 @@ public sealed class RateExtraDetailResolver(
                 if (CostPricingRules.TryResolve(
                     candidate.PricingRulesJson, context.WeightKg, context.Packages,
                     context.ContainerTypeId, candidate.CostAmount, candidate.SaleAmount,
-                    out _, out _, context.StorageDays))
+                    out _, out _, context.StorageDays, context.VolumeCbm))
                 {
                     ruleMatched = true;
                     break;

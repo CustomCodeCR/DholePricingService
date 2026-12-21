@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Dhole.Pricing.Application.Features.Costs.GetCostsForSelect;
 using Dhole.Pricing.Domain.Costs.Entities;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Application.Services;
@@ -8,6 +9,15 @@ namespace Dhole.Pricing.UnitTests;
 [TestClass]
 public sealed class OperationalCostCatalogTests
 {
+    [TestMethod]
+    public void ExplicitOperationalContextMustMatchConfiguredConditions()
+    {
+        Assert.IsTrue(GetWizardCostsQueryHandler.MatchesOperationalConditions([], []));
+        Assert.IsFalse(GetWizardCostsQueryHandler.MatchesOperationalConditions(["Overweight"], []));
+        Assert.IsFalse(GetWizardCostsQueryHandler.MatchesOperationalConditions(["Overweight", "MerchantHaulage"], ["Overweight"]));
+        Assert.IsTrue(GetWizardCostsQueryHandler.MatchesOperationalConditions(["FiscalCargo", "NationalizedCargo"], ["FiscalCargo"]));
+    }
+
     [TestMethod]
     public void MetadataMatchesEquipmentWithoutRequiringCommercialPrice()
     {
