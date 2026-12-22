@@ -78,7 +78,9 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
             }
             else if (reason is null)
             {
-                var csv = string.Join(", ", new[] { rate!.IdtraNumber, request.Idtra }.Concat(request.ExistingIdtras).Where(x => !string.IsNullOrWhiteSpace(x)));
+                // An accepted link is an Operations-owned relationship. Do not append obsolete legacy references.
+                var previous = accepted ? rate!.ConfirmedOperationsIdtras : rate!.IdtraNumber;
+                var csv = string.Join(", ", new[] { previous, request.Idtra }.Concat(request.ExistingIdtras).Where(x => !string.IsNullOrWhiteSpace(x)));
                 if (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(csv, out ids) || ids.Length > 30)
                     reason = "QUOTE_IDTRA_LIST_CONFLICT";
             }

@@ -1,3 +1,7 @@
+## [4.4.8] - 2026-12-22 (candidato parcial, no promover)
+
+- Priorizar la identidad operativa vigente en el PDF y evitar reutilizar referencias históricas al vincular una QUO aceptada; añadir diagnóstico SQL de solo lectura.
+
 ## [4.4.7] - 2026-12-22 (candidato)
 
 - Hotfix P0 Inland: comparación contextual independiente Merchant/Naviera en FCL sin relajar validación financiera al guardar. CI y staging pendientes.
