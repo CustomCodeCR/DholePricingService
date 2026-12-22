@@ -93,7 +93,9 @@ public sealed class GetWizardCostsQueryHandler(
         var applicable = catalog
             .Where(cost =>
             {
-                if (!MatchesOperationalConditions(cost.OperationalConditions, request.OperationalConditions)) return false;
+                if (!MatchesWizardOperationalConditions(cost.OperationalConditions, request.OperationalConditions,
+                    request.CompareHaulageAlternatives && !request.ValidateFreshCatalog
+                        && !request.MetadataOnly && request.ShipmentMode?.ToString() == "Fcl")) return false;
                 selections.TryGetValue(cost.Id, out var selection);
                 if (GetCostsForSelectQueryHandler.IsApplicableToContext(cost, context, selection))
                     return true;
@@ -130,6 +132,23 @@ public sealed class GetWizardCostsQueryHandler(
                 applicable, request.WeightKg, request.Packages,
                 request.ContainerTypeId, request.StorageDays, request.VolumeCbm);
         return Result.Success(new CostWizardBundleDto(orderedCatalog, priced));
+    }
+
+    /// <summary>Evaluate the union of two independent read-only FCL scenarios.
+    /// All non-haulage constraints remain binding. Never require both modes at once.</summary>
+    public static bool MatchesWizardOperationalConditions(IReadOnlyCollection<string>? required,
+        IReadOnlyCollection<string>? selected, bool compareHaulageAlternatives)
+    {
+        if (!compareHaulageAlternatives)
+            return MatchesOperationalConditions(required, selected);
+
+        static bool IsHaulage(string flag) =>
+            flag.Equals("MerchantHaulage", StringComparison.OrdinalIgnoreCase)
+            || flag.Equals("CarrierHaulage", StringComparison.OrdinalIgnoreCase);
+
+        var common = (selected ?? Array.Empty<string>()).Where(flag => !IsHaulage(flag)).ToArray();
+        return MatchesOperationalConditions(required, [..common, "MerchantHaulage"])
+            || MatchesOperationalConditions(required, [..common, "CarrierHaulage"]);
     }
 
     public static bool MatchesOperationalConditions(IReadOnlyCollection<string>? required,

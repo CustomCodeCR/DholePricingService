@@ -1,3 +1,7 @@
+## [4.4.7] - 2026-12-22 (candidato)
+
+- Hotfix P0 Inland: comparación contextual independiente Merchant/Naviera en FCL sin relajar validación financiera al guardar. CI y staging pendientes.
+
 ## [4.4.6] - 2026-12-21 (candidato)
 
 - Validar la credencial exclusiva de itinerarios procedente del entorno canónico antes del despliegue, sin cambios de permisos de usuario ni contrato funcional.

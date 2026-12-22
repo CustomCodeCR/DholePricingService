@@ -1,0 +1,41 @@
+{
+  "releaseId": "DH-20261222-INLAND-COMPARISON-7251",
+  "date": "2026-12-22",
+  "ecosystem": "Dhole",
+  "ecosystemVersion": "7.25.1",
+  "releaseType": "PATCH",
+  "releaseStatus": "candidate-ci-staging-pending",
+  "components": [
+    {
+      "name": "DholePricingService",
+      "repository": "CustomCodeCR/DholePricingService",
+      "fromVersion": "4.4.6",
+      "toVersion": "4.4.7",
+      "branch": "fix/inland-comparison-7251"
+    },
+    {
+      "name": "DholeWeb",
+      "repository": "CustomCodeCR/DholeWeb",
+      "fromVersion": "7.25.0",
+      "toVersion": "7.25.1",
+      "branch": "fix/inland-comparison-7251"
+    },
+    {
+      "name": "DholeSystem",
+      "repository": "CustomCodeCR/DholeSystem",
+      "fromVersion": "7.25.0",
+      "toVersion": "7.25.1",
+      "branch": "fix/inland-comparison-7251"
+    }
+  ],
+  "changes": [
+    "Read-only contextual union of independently evaluated haulage modes; selected operational conditions unchanged on writes",
+    "MAERSK Caldera GAM/Cartago regression; no tariff or schema mutations"
+  ],
+  "validation": {
+    "ci": "pending",
+    "staging": "pending",
+    "production": "not-authorized"
+  },
+  "rollback": "Revert coordinated patch, deploy previous validated images; no DB migration."
+}

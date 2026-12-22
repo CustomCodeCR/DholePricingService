@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "4.4.6",
-  "ecosystemVersion": "7.24.4",
-  "releaseId": "DH-20261221-ITINERARY-EXISTING-ENV-7244",
+  "version": "4.4.7",
+  "ecosystemVersion": "7.25.1",
+  "releaseId": "DH-20261222-INLAND-COMPARISON-7251",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261221-ITINERARY-EXISTING-ENV-7244"
+  "businessReleaseId": "DH-20261222-INLAND-COMPARISON-7251"
 }
