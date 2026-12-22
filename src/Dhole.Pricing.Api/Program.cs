@@ -136,6 +136,12 @@ app.UseMiddleware<RateEditCreateParityMiddleware>();
 // Machine authorization must precede cached idempotent responses.
 app.Use(async (http, next) =>
 {
+    if (http.GetEndpoint()?.Metadata.GetMetadata<Dhole.Pricing.Api.Authorization.OperationsScheduleMachineCapability>() is not null &&
+        !Dhole.Pricing.Api.Authorization.OperationsScheduleMachineAuthorization.Allows(http, http.RequestServices.GetRequiredService<IConfiguration>()))
+    {
+        http.Response.StatusCode = StatusCodes.Status401Unauthorized;
+        return;
+    }
     var capability = http.GetEndpoint()?.Metadata.GetMetadata<Dhole.Pricing.Api.Authorization.ExtractionMachineCapability>();
     if (capability is not null &&
         !Dhole.Pricing.Api.Authorization.ExtractionMachineAuthorization.Allows(http,

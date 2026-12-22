@@ -147,6 +147,7 @@ jobs:
             exit 1
           fi
           mkdir -p "$RUNNER_TEMP/dhole-env"
+          python3 .dhole-system/deploy/provision-operations-pricing-schedule-key.py production
           bash .dhole-system/deploy/prepare-environments.sh /opt/dhole/.env "$RUNNER_TEMP/dhole-env"
           echo "DHOLE_ENV_FILE=$RUNNER_TEMP/dhole-env/.env.production" >> "$GITHUB_ENV"
       - name: Verify production server
