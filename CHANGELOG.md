@@ -1,3 +1,13 @@
+## [4.4.6] - 2026-12-21 (candidato)
+
+- Validar la credencial exclusiva de itinerarios procedente del entorno canónico antes del despliegue, sin cambios de permisos de usuario ni contrato funcional.
+- CI y staging pendientes.
+
+## [4.4.5] - 2026-12-21 (candidato)
+
+- Contrato interno exclusivo para fechas de calendario marítimo, autenticación técnica separada, preservando el endpoint comercial y Outbox transaccional.
+- CI y staging pendientes; sin validación autenticada de producción por autorización expresa.
+
 ## [4.4.4] - 2026-12-21
 
 - Orden comercial estable antes de paginar, independiente de IDTRA, con fechas persistidas por transición y respaldo histórico de creación.
