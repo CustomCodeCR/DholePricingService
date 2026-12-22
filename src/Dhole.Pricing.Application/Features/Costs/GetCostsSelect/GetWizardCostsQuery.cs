@@ -27,4 +27,6 @@ public sealed record GetWizardCostsQuery(
     public IReadOnlyCollection<string>? OperationalConditions { get; init; }
     public decimal? VolumeCbm { get; init; }
     public bool ValidateFreshCatalog { get; init; }
+    // Read-only wizard comparison. Never relax financial command validation.
+    public bool CompareHaulageAlternatives { get; init; }
 }

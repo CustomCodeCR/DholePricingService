@@ -19,6 +19,25 @@ public sealed class OperationalCostCatalogTests
     }
 
     [TestMethod]
+    public void InlandComparisonEvaluatesBothAlternativesWithoutRelaxingCargoOrFinancialRules()
+    {
+        string[] merchant = ["MerchantHaulage"];
+        string[] carrier = ["CarrierHaulage"];
+        string[] overweightCarrier = ["CarrierHaulage", "Overweight"];
+        Assert.IsTrue(GetWizardCostsQueryHandler.MatchesWizardOperationalConditions(merchant, ["None"], true));
+        Assert.IsTrue(GetWizardCostsQueryHandler.MatchesWizardOperationalConditions(carrier, ["None"], true));
+        Assert.IsTrue(GetWizardCostsQueryHandler.MatchesWizardOperationalConditions(merchant, carrier, true));
+        Assert.IsTrue(GetWizardCostsQueryHandler.MatchesWizardOperationalConditions(carrier, merchant, true));
+        Assert.IsFalse(GetWizardCostsQueryHandler.MatchesWizardOperationalConditions(overweightCarrier, merchant, true));
+        Assert.IsTrue(GetWizardCostsQueryHandler.MatchesWizardOperationalConditions(overweightCarrier, ["Overweight"], true));
+        Assert.IsFalse(GetWizardCostsQueryHandler.MatchesWizardOperationalConditions(["CarrierHaulage", "MerchantHaulage"], [], true));
+        Assert.IsFalse(GetWizardCostsQueryHandler.MatchesWizardOperationalConditions(["DangerousCargo"], [], true));
+        Assert.IsFalse(GetWizardCostsQueryHandler.MatchesWizardOperationalConditions(merchant, carrier, false));
+        Assert.IsFalse(GetWizardCostsQueryHandler.MatchesWizardOperationalConditions(carrier, ["None"], false));
+        Assert.IsTrue(GetWizardCostsQueryHandler.MatchesWizardOperationalConditions(carrier, carrier, false));
+    }
+
+    [TestMethod]
     public void MetadataMatchesEquipmentWithoutRequiringCommercialPrice()
     {
         var matching = Guid.NewGuid();
