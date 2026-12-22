@@ -1,3 +1,8 @@
+## [4.4.8] - 2026-12-22 (hotfix de alcance reducido)
+
+- Priorizar la identidad operativa en el PDF y no anexar referencias históricas al vincular una QUO aceptada; diagnóstico de solo lectura.
+- Pendiente la conciliación autenticada y confirmación integral de reservas preaceptación.
+
 ## [4.4.7] - 2026-12-22 (candidato)
 
 - Hotfix P0 Inland: comparación contextual independiente Merchant/Naviera en FCL sin relajar validación financiera al guardar. CI y staging pendientes.
