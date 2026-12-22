@@ -1,5 +1,6 @@
 using System.Data;
 using System.Data.Common;
+using System.Text.Json.Serialization;
 using Dhole.Pricing.Api.Authorization;
 using Dhole.Pricing.Persistence.DbContexts;
 using Microsoft.EntityFrameworkCore;
@@ -9,15 +10,23 @@ namespace Dhole.Pricing.Api.Endpoints;
 /// <summary>One authoritative calendar for own maritime consolidations. No commercial fields are exposed.</summary>
 public static class ConsolidationScheduleEndpoints
 {
-    private const string ReadScope = "operations.consolidation-itinerary.read";
-    private const string ManageScope = "operations.consolidation-itinerary.manage";
     private static readonly Guid MiamiTemplate = Guid.Parse("4d49414d-4900-4000-8000-000000000001");
     public sealed record ChangeDates(long ExpectedVersion, DateOnly? Cutoff, DateOnly? Etd);
+    [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+    public sealed record OperationalDates(long ExpectedVersion, DateOnly? Cutoff, DateOnly? Etd);
     public static IEndpointRouteBuilder MapConsolidationScheduleEndpoints(this IEndpointRouteBuilder app)
     {
         var group = app.MapGroup("/api/pricing/own-lcl-consolidations/schedules").RequireAuthorization();
         group.MapGet("/", BrowseAsync).RequireScope("dhole.pricing.own-lcl-schedules.view");
         group.MapPatch("/{id:guid}", UpdateAsync).RequireScope("dhole.pricing.own-lcl-schedules.edit");
+        // Internal network only: intentionally outside the Gateway's /api/pricing route.
+        app.MapPatch("/internal/pricing/consolidation-schedules/{id:guid}/dates",
+            async (Guid id, OperationalDates input, HttpContext http, IConfiguration config, ServiceDbContext db, CancellationToken ct) =>
+            {
+                if (!OperationsScheduleMachineAuthorization.Allows(http, config))
+                    return Results.Unauthorized();
+                return await UpdateAsync(id, new ChangeDates(input.ExpectedVersion, input.Cutoff, input.Etd), db, ct);
+            }).WithMetadata(new OperationsScheduleMachineCapability()).AllowAnonymous().ExcludeFromDescription();
         return app;
     }
 
