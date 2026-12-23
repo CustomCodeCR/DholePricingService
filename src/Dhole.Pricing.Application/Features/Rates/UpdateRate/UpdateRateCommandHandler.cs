@@ -112,6 +112,7 @@ public sealed class UpdateRateCommandHandler(
             command.ShipmentMode == ShipmentMode.Lcl
             && (command.CarrierId == Guid.Empty || isLclColoader);
         var landWithoutProvider = command.ShipmentMode is ShipmentMode.Ftl or ShipmentMode.Ltl;
+        var airWithoutCarrier = AirCarrierPolicy.Applies(command.ShipmentMode);
 
         // Rehidratamos todos los selectores desde Config. De esta manera cambiar naviera,
         // agente, ruta, contenedor, moneda o Incoterm nunca persiste Name/Code enviados por Web.
@@ -136,7 +137,7 @@ public sealed class UpdateRateCommandHandler(
             }
 
             PricingConfigCatalogItem? carrier = null;
-            if (!landWithoutProvider && !lclWithoutCarrier && command.CarrierId != Guid.Empty)
+            if (!airWithoutCarrier && !landWithoutProvider && !lclWithoutCarrier && command.CarrierId != Guid.Empty)
             {
                 carrier = await configCatalog.GetActiveInGroupAsync(
                     command.CarrierId, PricingConstants.CatalogSlugs.Carriers, cancellationToken);
@@ -144,7 +145,7 @@ public sealed class UpdateRateCommandHandler(
                     return Result.Failure(PricingErrors.InvalidConfigCatalogReference(
                         "La naviera", PricingConstants.CatalogSlugs.Carriers));
             }
-            else if (!landWithoutProvider && !lclWithoutCarrier)
+            else if (!airWithoutCarrier && !landWithoutProvider && !lclWithoutCarrier)
             {
                 return Result.Failure(PricingErrors.InvalidConfigCatalogReference(
                     "La naviera", PricingConstants.CatalogSlugs.Carriers));
@@ -288,15 +289,15 @@ public sealed class UpdateRateCommandHandler(
                 AgentCode = landWithoutProvider
                     ? LandInternalAgentCode
                     : agent?.Code ?? OwnLclInternalAgentCode,
-                CarrierId = landWithoutProvider
+                CarrierId = airWithoutCarrier ? AirCarrierPolicy.Id : landWithoutProvider
                     ? LandInternalCarrierId
                     : lclWithoutCarrier ? LclInternalCarrierId : carrier!.Id,
-                CarrierName = landWithoutProvider
+                CarrierName = airWithoutCarrier ? AirCarrierPolicy.Name : landWithoutProvider
                     ? command.ShipmentMode == ShipmentMode.Ftl
                         ? FtlInternalCarrierName
                         : LandInternalCarrierName
                     : lclWithoutCarrier ? LclInternalCarrierName : carrier!.SnapshotName(),
-                CarrierCode = landWithoutProvider
+                CarrierCode = airWithoutCarrier ? AirCarrierPolicy.Code : landWithoutProvider
                     ? command.ShipmentMode == ShipmentMode.Ftl
                         ? FtlInternalCarrierCode
                         : LandInternalCarrierCode
@@ -455,7 +456,7 @@ public sealed class UpdateRateCommandHandler(
             .Append(command.ContainerTypeId).Where(id => id != Guid.Empty)
             .Select(id => (Guid?)id).Distinct().DefaultIfEmpty(null);
         var costContexts = costContainerTypes.Select(containerTypeId => new GetWizardCostsQuery(
-            command.CarrierId, command.AgentId, command.PolId, command.PoeId,
+            airWithoutCarrier ? null : command.CarrierId, command.AgentId, command.PolId, command.PoeId,
             command.PodId, command.IncotermId, command.ShipmentMode, costServiceIds,
             command.SourceImportFclRateId ?? rate.SourceImportFclRateId,
             command.TotalWeightKg > 0 ? command.TotalWeightKg : null,
@@ -678,7 +679,7 @@ public sealed class UpdateRateCommandHandler(
         // no debe reconstruir ni podar RateDetails ya persistidos.
         var costSelectorsChanged =
             rate.AgentId != agentId
-            || rate.CarrierId != carrierId
+            || (!airWithoutCarrier && rate.CarrierId != carrierId)
             || rate.PolId != polId
             || rate.PoeId != poeId
             || rate.PodId != podId

@@ -365,13 +365,13 @@ public sealed class DuplicateRateCommandHandler(
             : agent?.SnapshotName() ?? source.AgentName;
         var agentCode = isLand || isOwnLclAgent ? "GCF"
             : agent?.Code ?? source.AgentCode;
-        var carrierId = isLand ? DuplicateRateCatalogPolicy.LandCarrierId
+        var carrierId = AirCarrierPolicy.Applies(source.ShipmentMode) ? AirCarrierPolicy.Id : isLand ? DuplicateRateCatalogPolicy.LandCarrierId
             : isLcl && carrier is null ? DuplicateRateCatalogPolicy.LclCarrierId
             : carrier?.Id ?? source.CarrierId;
-        var carrierName = isLand ? source.ShipmentMode == ShipmentMode.Ftl ? "TIGSA" : "No aplica (terrestre)"
+        var carrierName = AirCarrierPolicy.Applies(source.ShipmentMode) ? AirCarrierPolicy.Name : isLand ? source.ShipmentMode == ShipmentMode.Ftl ? "TIGSA" : "No aplica (terrestre)"
             : isLcl && carrier is null ? "No aplica (LCL)"
             : carrier?.SnapshotName() ?? source.CarrierName;
-        var carrierCode = isLand ? source.ShipmentMode == ShipmentMode.Ftl ? "TIGSA" : "LAND"
+        var carrierCode = AirCarrierPolicy.Applies(source.ShipmentMode) ? AirCarrierPolicy.Code : isLand ? source.ShipmentMode == ShipmentMode.Ftl ? "TIGSA" : "LAND"
             : isLcl && carrier is null ? "LCL"
             : carrier?.Code ?? source.CarrierCode;
 

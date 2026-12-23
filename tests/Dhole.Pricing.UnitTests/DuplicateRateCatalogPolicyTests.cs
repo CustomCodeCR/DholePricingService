@@ -50,6 +50,8 @@ public sealed class DuplicateRateCatalogPolicyTests
     {
         Assert.IsFalse(DuplicateRateCatalogPolicy.IsLand(mode));
         Assert.IsFalse(DuplicateRateCatalogPolicy.RequiresActiveCarrier(mode));
+        Assert.IsFalse(DuplicateRateCatalogPolicy.RequiresCarrierLookup(mode, Guid.NewGuid()));
+        Assert.IsFalse(DuplicateRateCatalogPolicy.RequiresCarrierLookup(mode, null));
         Assert.IsTrue(DuplicateRateCatalogPolicy.CanUseHistoricalEquipmentSnapshot(mode));
     }
 }
