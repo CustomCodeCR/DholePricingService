@@ -22,6 +22,7 @@ public static class DuplicateRateCatalogPolicy
 
     public static bool RequiresCarrierLookup(ShipmentMode mode, Guid? carrierId) =>
         !IsLand(mode)
+        && !AirCarrierPolicy.Applies(mode)
         && carrierId is { } id && id != Guid.Empty
         && !(mode == ShipmentMode.Lcl && id == LclCarrierId);
 
