@@ -95,6 +95,20 @@ public static class AcceptedQuoteSnapshot
         return normalized.Length == 1 ? normalized[0] : null;
     }
 
+    public static string AcceptedTransport(string mode, string? pol, string? poe,
+        bool ownMaritime, IEnumerable<(string Basis, decimal Quantity)> freight)
+    {
+        if (mode is "Air" or "AirConsol") return "AIR";
+        if (mode is "Ftl" or "Ltl") return "ROAD";
+        if (mode == "Fcl") return "MARITIME";
+        if (mode != "Lcl") throw new InvalidOperationException("Unsupported accepted shipment mode.");
+        var rows = freight.ToArray();
+        bool Airport(string? name) => System.Text.RegularExpressions.Regex.IsMatch(name ?? "", @"\([A-Z]{3}\)\s*$");
+        return !ownMaritime && Airport(pol) && Airport(poe) && rows.Length > 0 &&
+            rows.All(row => row.Basis is ("PerKg" or "PerLb" or "Per100Kg") && row.Quantity > 0)
+            ? "AIR" : "MARITIME";
+    }
+
     public static object Build(RateHeader rate, Guid quoteId, Guid? acceptedActor, Guid? historicalActor = null, string? historicalIdtra = null, IReadOnlyList<string>? historicalIdtras = null, Guid? manualCaseId = null, Guid? quoteLinkRequestId = null, IReadOnlyList<Guid>? recoveredDocumentStorageIds = null, string? originCountryCode = null, string? destinationCountryCode = null)
     {
         var commercial = RateCommercialQuoteSnapshot.Create(rate);
@@ -105,12 +119,15 @@ public static class AcceptedQuoteSnapshot
             rate.RateContainers.All(item => item.UnitWeightsKg.Count == item.Quantity && item.UnitWeightsKg.All(w => w > 0));
         int? overweightUnits = weightsComplete
             ? rate.RateContainers.Sum(item => RateContainerOverweightPolicy.CountOverweight(rate.PoeName,item.UnitWeightsKg)) : null;
-        var air = rate.ShipmentMode is Dhole.Pricing.Domain.Rates.Enums.ShipmentMode.Air or Dhole.Pricing.Domain.Rates.Enums.ShipmentMode.AirConsol;
-        var airChargeableWeightKg = air ? ReadAirChargeableWeightKg(rate.RateDetails
-            .Where(item => item.CostDetailType.ToString() == "Freight")
-            .Select(item => (item.ChargeBasis.ToString(),item.Quantity))) : null;
         var consolidation = rate.ShipmentMode.ToString().Equals("Lcl", StringComparison.OrdinalIgnoreCase)
             ? OwnConsolidationReference.Read(rate.RateDetails.Select(detail => detail.Notes)) : ((Guid? Id, int? Number))(null, null);
+        var freight = rate.RateDetails.Where(item => item.CostDetailType.ToString() == "Freight")
+            .Select(item => (item.ChargeBasis.ToString(), item.Quantity)).ToArray();
+        var ownMaritime = consolidation.Id.HasValue || consolidation.Number.HasValue ||
+            rate.RateDetails.Any(detail => System.Text.RegularExpressions.Regex.IsMatch(detail.Notes ?? "",
+                @"LCL\s*PROPIO|ConsolidadoId:|Fuente LCL:\s*Propio", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        var transport = AcceptedTransport(rate.ShipmentMode.ToString(), rate.PolName, rate.PoeName, ownMaritime, freight);
+        var airChargeableWeightKg = transport == "AIR" ? ReadAirChargeableWeightKg(freight) : null;
         return new
                 {
                     schemaVersion = 1,
@@ -131,6 +148,7 @@ public static class AcceptedQuoteSnapshot
                     clientName = rate.ClientName,
                     commercialExecutiveName = rate.ExecutiveName,
                     shipmentMode = rate.ShipmentMode.ToString(),
+                    transportType = transport,
                     operationType = rate.OperationType.ToString(),
                     incoterm = rate.IncotermCode,
                     incotermName = rate.IncotermName,
