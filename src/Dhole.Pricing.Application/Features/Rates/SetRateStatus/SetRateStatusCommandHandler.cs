@@ -110,6 +110,11 @@ public sealed class SetRateStatusCommandHandler(
             : !string.IsNullOrWhiteSpace(rate.ConfirmedOperationsIdtras)
                 ? rate.ConfirmedOperationsIdtras : rate.IdtraNumber;
 
+        if (command.Status == RateStatus.AcceptedByClient && command.ExpectedOperationalIdtraCaseId.HasValue &&
+            (!rate.OperationalIdtraOverride || rate.OperationalIdtraCaseId != command.ExpectedOperationalIdtraCaseId ||
+             string.IsNullOrWhiteSpace(rate.OperationalIdtraNumber)))
+            return Result.Failure(PricingErrors.RateInvalidStatus);
+
         try
         {
             if (command.Status == RateStatus.AcceptedByClient

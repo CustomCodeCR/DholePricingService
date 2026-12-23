@@ -1,3 +1,7 @@
+## [4.4.12] - 2026-12-23 (PATCH P0; candidato)
+
+- Corrige búsqueda y reserva QUO ↔ IDTRA AIR/AirConsol, conserva LCL marítimo, evita aceptación con búsqueda pendiente. CI y validación real pendientes; sin Dynamics, F10 ni migración relacional.
+
 ## [4.4.11] - 2026-12-23 (PATCH P0)
 
 - AIR/AirConsol excluyen validación marítima de carriers en creación y edición, con snapshot interno no aplicable compatible con PostgreSQL. Conserva agente, cargos, revisiones y reglas de otras modalidades. Pruebas de regresión y persistencia aislada; CI y staging pendientes.
