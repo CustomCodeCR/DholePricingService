@@ -993,7 +993,7 @@ public static class RateEndpoints
         var rows = await query.OrderByDescending(x => x.AcceptedAtUtc).ThenBy(x => x.Id)
             .Take(50).Select(x => new {
                 x.Id, x.RateCode, x.QuoNumber, x.ClientName, x.ClientAccountId, x.IdtraNumber,
-                x.PolName, x.PoeName, x.PodName, shipmentMode = x.ShipmentMode.ToString(),
+                x.PolName, x.PoeName, x.PodName, x.PolCode, x.PoeCode, shipmentMode = x.ShipmentMode.ToString(),
                 status = "AcceptedByClient"
             }).ToArrayAsync(cancellationToken);
         return Results.Ok(new { items = rows });

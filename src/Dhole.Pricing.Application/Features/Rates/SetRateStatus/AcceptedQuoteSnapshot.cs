@@ -96,12 +96,15 @@ public static class AcceptedQuoteSnapshot
     }
 
     public static string AcceptedTransport(string mode, string? pol, string? poe,
-        bool ownMaritime, IEnumerable<(string Basis, decimal Quantity)> freight)
+        bool ownMaritime, IEnumerable<(string Basis, decimal Quantity)> freight, string? polCode = null, string? poeCode = null)
     {
         if (mode is "Air" or "AirConsol") return "AIR";
         if (mode is "Ftl" or "Ltl") return "ROAD";
         if (mode == "Fcl") return "MARITIME";
         if (mode != "Lcl") throw new InvalidOperationException("Unsupported accepted shipment mode.");
+        // Persisted Config terminal codes are stronger evidence than a display label.
+        static bool AirportCode(string? code) => (code ?? "").Split('_').Contains("APT", StringComparer.OrdinalIgnoreCase);
+        if (!ownMaritime && AirportCode(polCode) && AirportCode(poeCode)) return "AIR";
         var rows = freight.ToArray();
         bool Airport(string? name) => System.Text.RegularExpressions.Regex.IsMatch(name ?? "", @"\([A-Z]{3}\)\s*$");
         return !ownMaritime && Airport(pol) && Airport(poe) && rows.Length > 0 &&
@@ -126,7 +129,7 @@ public static class AcceptedQuoteSnapshot
         var ownMaritime = consolidation.Id.HasValue || consolidation.Number.HasValue ||
             rate.RateDetails.Any(detail => System.Text.RegularExpressions.Regex.IsMatch(detail.Notes ?? "",
                 @"LCL\s*PROPIO|ConsolidadoId:|Fuente LCL:\s*Propio", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
-        var transport = AcceptedTransport(rate.ShipmentMode.ToString(), rate.PolName, rate.PoeName, ownMaritime, freight);
+        var transport = AcceptedTransport(rate.ShipmentMode.ToString(), rate.PolName, rate.PoeName, ownMaritime, freight, rate.PolCode, rate.PoeCode);
         var airChargeableWeightKg = transport == "AIR" ? ReadAirChargeableWeightKg(freight) : null;
         return new
                 {
