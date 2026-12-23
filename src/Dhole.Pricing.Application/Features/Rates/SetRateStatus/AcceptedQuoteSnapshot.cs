@@ -112,6 +112,21 @@ public static class AcceptedQuoteSnapshot
             ? "AIR" : "MARITIME";
     }
 
+    public static bool MatchesOperationalModality(RateHeader rate, string operationMode)
+    {
+        var mode = rate.ShipmentMode.ToString();
+        var consolidation = OwnConsolidationReference.Read(rate.RateDetails.Select(detail => detail.Notes));
+        var ownMaritime = consolidation.Id.HasValue || consolidation.Number.HasValue ||
+            rate.RateDetails.Any(detail => System.Text.RegularExpressions.Regex.IsMatch(detail.Notes ?? "",
+                @"LCL\s*PROPIO|ConsolidadoId:|Fuente LCL:\s*Propio", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
+        var freight = rate.RateDetails.Where(item => item.CostDetailType.ToString() == "Freight")
+            .Select(item => (item.ChargeBasis.ToString(), item.Quantity));
+        var transport = AcceptedTransport(mode, rate.PolName, rate.PoeName, ownMaritime, freight, rate.PolCode, rate.PoeCode);
+        var expected = transport == "AIR" ? "AIR" : mode.ToUpperInvariant();
+        var actual = operationMode.Trim().ToUpperInvariant();
+        return expected == (actual == "AIRCONSOL" ? "AIR" : actual);
+    }
+
     public static object Build(RateHeader rate, Guid quoteId, Guid? acceptedActor, Guid? historicalActor = null, string? historicalIdtra = null, IReadOnlyList<string>? historicalIdtras = null, Guid? manualCaseId = null, Guid? quoteLinkRequestId = null, IReadOnlyList<Guid>? recoveredDocumentStorageIds = null, string? originCountryCode = null, string? destinationCountryCode = null)
     {
         var commercial = RateCommercialQuoteSnapshot.Create(rate);
