@@ -25,11 +25,15 @@ public sealed class AirCarrierPersistenceTests
         await using var db = new ServiceDbContext(options);
         await db.Database.EnsureCreatedAsync();
         foreach (var mode in new[] { ShipmentMode.Air, ShipmentMode.AirConsol })
+        foreach (var legacyCarrier in new[] { false, true })
         {
             var now = DateTime.UtcNow.Date;
-            var rate = RateHeader.Create("QUO-" + Guid.NewGuid().ToString("N")[..12],
+            var code = Guid.NewGuid().ToString("N").ToUpperInvariant();
+            var initialCarrierId = legacyCarrier ? Guid.NewGuid() : AirCarrierPolicy.Id;
+            var rate = RateHeader.Create($"QUO-{code[..5]}-{code[5..11]}",
                 null, Guid.NewGuid(), "Agente", "AGT",
-                AirCarrierPolicy.Id, AirCarrierPolicy.Name, AirCarrierPolicy.Code,
+                initialCarrierId, legacyCarrier ? "Legacy carrier" : AirCarrierPolicy.Name,
+                legacyCarrier ? "OLD" : AirCarrierPolicy.Code,
                 Guid.NewGuid(), "Miami", "MIA", Guid.NewGuid(), "Tocumen", "PTY",
                 null, null, null, Guid.NewGuid(), "Aéreo", "AIR",
                 null, null, null, Guid.NewGuid(), "Dólar", "USD",
@@ -45,7 +49,7 @@ public sealed class AirCarrierPersistenceTests
             var id = rate.Id;
             db.ChangeTracker.Clear();
             var saved = await db.RateHeaders.Include(r => r.RateDetails).SingleAsync(r => r.Id == id);
-            Assert.AreEqual(AirCarrierPolicy.Id, saved.CarrierId);
+            Assert.AreEqual(initialCarrierId, saved.CarrierId);
             Assert.AreEqual(ShipmentMode.AirConsol, saved.ShipmentMode);
             Assert.AreEqual(0, saved.FreeDays);
             var freightId = saved.RateDetails.Single().Id;
