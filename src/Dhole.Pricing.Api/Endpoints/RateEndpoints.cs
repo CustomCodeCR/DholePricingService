@@ -14,6 +14,7 @@ using Dhole.Pricing.Api.Extensions;
 using Dhole.Pricing.Api.Services;
 using Dhole.Pricing.Application.Abstractions.Messaging;
 using Dhole.Pricing.Application.Abstractions.Services;
+using Dhole.Pricing.Application.Features.Rates;
 using Dhole.Pricing.Application.Features.Rates.ApproveRateMargin;
 using Dhole.Pricing.Application.Features.Rates.CreateRate;
 using Dhole.Pricing.Application.Features.Rates.DeleteRate;
@@ -1375,7 +1376,7 @@ public static class RateEndpoints
         );
         var freeDays = await ResolveConfiguredFreeDaysAsync(
             db,
-            request.CarrierId,
+            AirCarrierPolicy.Applies(shipmentMode) ? null : request.CarrierId,
             request.FreeDays,
             cancellationToken
         );
@@ -1998,7 +1999,7 @@ public static class RateEndpoints
         );
         var freeDays = await ResolveConfiguredFreeDaysAsync(
             db,
-            request.CarrierId,
+            AirCarrierPolicy.Applies(shipmentMode) ? null : request.CarrierId,
             request.FreeDays,
             cancellationToken
         );
