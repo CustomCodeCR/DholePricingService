@@ -69,6 +69,7 @@ public sealed class CreateRateCommandHandler(
             command.ShipmentMode == ShipmentMode.Lcl
             && (!command.CarrierId.HasValue || command.CarrierId.Value == Guid.Empty);
         var landWithoutProvider = command.ShipmentMode is ShipmentMode.Ftl or ShipmentMode.Ltl;
+        var airWithoutCarrier = AirCarrierPolicy.Applies(command.ShipmentMode);
 
         // Los Id de catálogo son la única entrada confiable. Todos los snapshots usados por
         // Pricing se reconstruyen desde Dhole.Config antes de crear la tarifa.
@@ -89,7 +90,7 @@ public sealed class CreateRateCommandHandler(
             }
 
             PricingConfigCatalogItem? carrier = null;
-            if (!landWithoutProvider && command.CarrierId.HasValue && command.CarrierId.Value != Guid.Empty)
+            if (!airWithoutCarrier && !landWithoutProvider && command.CarrierId.HasValue && command.CarrierId.Value != Guid.Empty)
             {
                 carrier = await configCatalog.GetActiveInGroupAsync(
                     command.CarrierId,
@@ -100,7 +101,7 @@ public sealed class CreateRateCommandHandler(
                     return Result.Failure<Guid>(PricingErrors.InvalidConfigCatalogReference(
                         "La naviera", PricingConstants.CatalogSlugs.Carriers));
             }
-            else if (!landWithoutProvider && !lclWithoutCarrier)
+            else if (!airWithoutCarrier && !landWithoutProvider && !lclWithoutCarrier)
             {
                 return Result.Failure<Guid>(PricingErrors.InvalidConfigCatalogReference(
                     "La naviera", PricingConstants.CatalogSlugs.Carriers));
@@ -234,15 +235,15 @@ public sealed class CreateRateCommandHandler(
                 AgentCode = landWithoutProvider
                     ? LandInternalAgentCode
                     : ownLclWithoutAgent ? OwnLclInternalAgentCode : agent?.Code,
-                CarrierId = landWithoutProvider
+                CarrierId = airWithoutCarrier ? AirCarrierPolicy.Id : landWithoutProvider
                     ? LandInternalCarrierId
                     : lclWithoutCarrier ? LclInternalCarrierId : carrier?.Id,
-                CarrierName = landWithoutProvider
+                CarrierName = airWithoutCarrier ? AirCarrierPolicy.Name : landWithoutProvider
                     ? command.ShipmentMode == ShipmentMode.Ftl
                         ? FtlInternalCarrierName
                         : LandInternalCarrierName
                     : lclWithoutCarrier ? LclInternalCarrierName : carrier?.SnapshotName(),
-                CarrierCode = landWithoutProvider
+                CarrierCode = airWithoutCarrier ? AirCarrierPolicy.Code : landWithoutProvider
                     ? command.ShipmentMode == ShipmentMode.Ftl
                         ? FtlInternalCarrierCode
                         : LandInternalCarrierCode
@@ -309,7 +310,7 @@ public sealed class CreateRateCommandHandler(
             .Append(command.ContainerTypeId).Where(id => id != Guid.Empty)
             .Select(id => (Guid?)id).Distinct().DefaultIfEmpty(null);
         var costContexts = costContainerTypes.Select(containerTypeId => new GetWizardCostsQuery(
-            command.CarrierId, command.AgentId, command.PolId, command.PoeId,
+            airWithoutCarrier ? null : command.CarrierId, command.AgentId, command.PolId, command.PoeId,
             command.PodId, command.IncotermId, command.ShipmentMode, costServiceIds,
             command.SourceImportFclRateId,
             command.TotalWeightKg > 0 ? command.TotalWeightKg : null,
