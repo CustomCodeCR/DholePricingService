@@ -48,6 +48,7 @@ jobs:
         run: dotnet build 'DholePricingService.slnx' --configuration Release --no-restore
       - name: Run release solution tests
         env:
+          DHOLE_PRICING_AIR_TEST_DB: Host=localhost;Port=5432;Database=pricing_air_carrier_test;Username=postgres;Password=ci-test-only
           DHOLE_DYNAMICS_ENQUEUE_TEST_DB: Host=localhost;Port=5432;Database=dynamics_enqueue_test;Username=postgres;Password=ci-test-only
         run: dotnet test 'DholePricingService.slnx' --configuration Release --no-build --verbosity normal
 

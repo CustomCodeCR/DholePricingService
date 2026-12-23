@@ -1,3 +1,8 @@
+## [4.4.11] - 2026-12-23 (PATCH P0)
+
+- AIR/AirConsol excluyen validación marítima de carriers en creación y edición, con snapshot interno no aplicable compatible con PostgreSQL. Conserva agente, cargos, revisiones y reglas de otras modalidades. Pruebas de regresión y persistencia aislada; CI y staging pendientes.
+
+
 ## [4.4.10] - 2026-12-23 (candidato P0)
 
 - Recuperación individual de Air-LCL automático, persistencia AIR, metadatos de ruta y reconciliación del checklist. Requiere CI, staging y verificación individual de IDTRA999.13066; excluye Dynamics, F10 y migración relacional.
