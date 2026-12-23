@@ -113,7 +113,7 @@ public sealed class SetRateStatusCommandHandler(
         if (command.Status == RateStatus.AcceptedByClient && command.ExpectedOperationalIdtraCaseId.HasValue &&
             (!rate.OperationalIdtraOverride || rate.OperationalIdtraCaseId != command.ExpectedOperationalIdtraCaseId ||
              string.IsNullOrWhiteSpace(rate.OperationalIdtraNumber)))
-            return Result.Failure(PricingErrors.RateInvalidStatus);
+            return Result.Failure(PricingErrors.RateOperationalIdtraNotConfirmed);
 
         try
         {
