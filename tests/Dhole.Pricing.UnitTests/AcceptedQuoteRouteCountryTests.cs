@@ -30,6 +30,13 @@ public sealed class AcceptedQuoteRouteCountryTests
         Assert.AreEqual("ROAD", AcceptedQuoteSnapshot.AcceptedTransport("Ltl", null, null, false, []));
     }
     [TestMethod]
+    public void AirportCatalogEvidenceDoesNotDependOnDisplayNames()
+    {
+        Assert.AreEqual("AIR", AcceptedQuoteSnapshot.AcceptedTransport("Lcl", "Miami", "Tocumen", false, [], "US_MIA_APT", "PA_PTY_APT"));
+        Assert.AreEqual("MARITIME", AcceptedQuoteSnapshot.AcceptedTransport("Lcl", "Miami", "Tocumen", true, [], "US_MIA_APT", "PA_PTY_APT"));
+        Assert.AreEqual("MARITIME", AcceptedQuoteSnapshot.AcceptedTransport("Lcl", "Miami", "Tocumen", false, [], "US_MIA_APT", "PA_PTY_PRT"));
+    }
+    [TestMethod]
     public void AirWeightIsOnlyProjectedFromUnambiguousPersistedFreight()
     {
         Assert.AreEqual(400m,AcceptedQuoteSnapshot.ReadAirChargeableWeightKg([("PerKg",400m),("PerKg",400m)]));

@@ -1,3 +1,7 @@
+## [4.4.10] - 2026-12-23 (candidato P0)
+
+- Recuperación individual de Air-LCL automático, persistencia AIR, metadatos de ruta y reconciliación del checklist. Requiere CI, staging y verificación individual de IDTRA999.13066; excluye Dynamics, F10 y migración relacional.
+
 ## [4.4.9] - 2026-12-23 (candidato P0, CI/staging pendientes)
 
 - Corrige la clasificación de cotizaciones Air-LCL: QUO-00000-001013 / IDTRA999.13066. Conserva el snapshot y exige evidencia independiente para LCL histórico; sin reparación masiva, Dynamics ni F10.
