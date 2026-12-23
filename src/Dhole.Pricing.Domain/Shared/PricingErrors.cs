@@ -213,6 +213,11 @@ public static class PricingErrors
         "El estado de la tarifa no es válido para esta operación."
     );
 
+    public static readonly Error RateOperationalIdtraNotConfirmed = new(
+        "Pricing.RateOperationalIdtraNotConfirmed",
+        "La reserva de IDTRA todavía no está confirmada en Pricing o cambió. No se creará otro trámite."
+    );
+
     public static readonly Error RateIdtraRequiredForAcceptance = new(
         "Pricing.RateIdtraRequiredForAcceptance",
         "Para marcar la tarifa como Aceptada debe registrar el IDTRA."

@@ -2610,6 +2610,9 @@ public static class RateEndpoints
             cancellationToken
         );
 
+        if (result.IsFailure && result.Error.Code == PricingErrors.RateOperationalIdtraNotConfirmed.Code)
+            return Results.Conflict(new { code = result.Error.Code, message = result.Error.Message, traceId = httpContext.TraceIdentifier });
+
         if (result.IsSuccess && status == RateStatus.AcceptedByClient)
         {
             var emailQueued = await openingsNotificationService.QueueAsync(
