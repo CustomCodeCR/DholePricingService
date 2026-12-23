@@ -18,6 +18,18 @@ public sealed class AcceptedQuoteRouteCountryTests
         Assert.IsNull(AcceptedQuoteSnapshot.ReadCountry(item with { MetadataJson = "{invalid" }, id, "pol"));
     }
     [TestMethod]
+    public void LegacyAirLclMiamiTocumenUsesIndependentFreightAndRouteEvidence()
+    {
+        Assert.AreEqual("AIR", AcceptedQuoteSnapshot.AcceptedTransport("Lcl", "Miami (MIA)", "Tocumen (PTY)", false, [("PerKg", 300m)]));
+        Assert.AreEqual("MARITIME", AcceptedQuoteSnapshot.AcceptedTransport("Lcl", "Miami (MIA)", "Tocumen (PTY)", true, [("PerKg", 300m)]));
+        Assert.AreEqual("MARITIME", AcceptedQuoteSnapshot.AcceptedTransport("Lcl", "Miami (MIA)", "Tocumen (PTY)", false, [("PerCbm", 1m)]));
+        Assert.AreEqual("MARITIME", AcceptedQuoteSnapshot.AcceptedTransport("Lcl", "Miami", "Moin", false, [("PerKg", 300m)]));
+        Assert.AreEqual("AIR", AcceptedQuoteSnapshot.AcceptedTransport("AirConsol", null, null, false, []));
+        Assert.AreEqual("MARITIME", AcceptedQuoteSnapshot.AcceptedTransport("Fcl", null, null, false, []));
+        Assert.AreEqual("ROAD", AcceptedQuoteSnapshot.AcceptedTransport("Ftl", null, null, false, []));
+        Assert.AreEqual("ROAD", AcceptedQuoteSnapshot.AcceptedTransport("Ltl", null, null, false, []));
+    }
+    [TestMethod]
     public void AirWeightIsOnlyProjectedFromUnambiguousPersistedFreight()
     {
         Assert.AreEqual(400m,AcceptedQuoteSnapshot.ReadAirChargeableWeightKg([("PerKg",400m),("PerKg",400m)]));
