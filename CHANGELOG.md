@@ -1,3 +1,7 @@
+## [4.4.9] - 2026-12-23 (candidato P0, CI/staging pendientes)
+
+- Corrige la clasificación de cotizaciones Air-LCL: QUO-00000-001013 / IDTRA999.13066. Conserva el snapshot y exige evidencia independiente para LCL histórico; sin reparación masiva, Dynamics ni F10.
+
 ## [4.4.8] - 2026-12-22 (hotfix de alcance reducido)
 
 - Priorizar la identidad operativa en el PDF y no anexar referencias históricas al vincular una QUO aceptada; diagnóstico de solo lectura.
