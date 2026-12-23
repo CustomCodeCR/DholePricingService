@@ -53,7 +53,7 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
                 string.IsNullOrWhiteSpace(rate.QuoNumber) ||
                 (rate.Status == RateStatus.AcceptedByClient && rate.AcceptedAtUtc is null) ? "QUOTE_NOT_ACCEPTED" :
                 rate.ClientAccountId != request.AccountId ? "QUOTE_CUSTOMER_MISMATCH" :
-                !string.Equals(rate.ShipmentMode.ToString(), request.ModalityCode, StringComparison.OrdinalIgnoreCase) ? "QUOTE_MODALITY_MISMATCH" :
+                !AcceptedQuoteSnapshot.MatchesOperationalModality(rate, request.ModalityCode) ? "QUOTE_MODALITY_MISMATCH" :
                 memberships.Length > 0 && selected.Length != 1 ? "QUOTE_OPTION_NOT_SELECTED" : null;
             string[] ids = [];
             if (reason is null && request.OperationalChange)

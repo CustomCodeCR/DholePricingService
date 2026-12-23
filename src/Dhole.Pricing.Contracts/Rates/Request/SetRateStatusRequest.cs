@@ -8,5 +8,6 @@ public sealed record SetRateStatusRequest(
     string? Observations = null,
     string? DeliveryTarget = null,
     Guid? ContactId = null,
-    Guid? LinkedAcceptedRateId = null
+    Guid? LinkedAcceptedRateId = null,
+    Guid? ExpectedOperationalIdtraCaseId = null
 );
