@@ -1,3 +1,7 @@
+## [4.5.0] - 2026-12-24 (MINOR; candidato Fase 1)
+
+- Proyecta el alcance comercial contratado y sus evidencias en el snapshot aceptado de Pricing; sin modificar cotizaciones, importes ni reglas de venta.
+
 ## [4.4.13] - 2026-12-23 (PATCH P0; candidato)
 
 - Confirma la reserva QUO ↔ IDTRA en ambos servicios, reintentos idempotentes y diagnóstico específico de conflictos. Caso real QUO-00000-001025 / IDTRA13107 pendiente de validación autenticada. Sin Dynamics, F10 ni migración relacional.
