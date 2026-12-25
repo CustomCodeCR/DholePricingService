@@ -1826,6 +1826,7 @@ public static class RateEndpoints
             var review = await db.OperationsReviewRequests
                 .SingleOrDefaultAsync(x => x.Id == reviewId, cancellationToken);
             if (review is null || review.AcceptedOptionId != rateId || review.ServiceCode != "QUOTE_DISCREPANCY" ||
+                review.PreparedRevisionNumber.HasValue || review.WorkStatus is "AwaitingOperations" or "CorrectionRequested" ||
                 !review.OwnsLease(httpContext.GetCurrentUserId() ?? Guid.Empty, leaseToken, DateTimeOffset.UtcNow))
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
             if (request.ExpectedRevisionNumber is null)
