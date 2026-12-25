@@ -1,3 +1,7 @@
+## [4.6.0] - 2026-12-25
+
+- Registra validaciones totales o parciales y solicitudes de corrección por campo. Vincula la modificación de QUO con su reaprobación y conciliación automática.
+
 ## [4.5.0] - 2026-12-24 (MINOR; candidato Fase 1)
 
 - Proyecta el alcance comercial contratado y sus evidencias en el snapshot aceptado de Pricing; sin modificar cotizaciones, importes ni reglas de venta.
