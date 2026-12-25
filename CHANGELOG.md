@@ -1,3 +1,7 @@
+## [4.10.0] - 2026-12-25
+
+- Procesa confirmaciones de conciliación aunque llegue antes una actualización operativa y protege la revisión preparada hasta la aceptación.
+
 ## [4.9.0] - 2026-12-25
 
 - Conserva el historial de decisiones y recibe las correcciones de Operations en la misma solicitud.
