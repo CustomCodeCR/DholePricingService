@@ -13,7 +13,7 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
     private sealed record Result(Guid PricingReviewId, Guid OperationsRequestId, Guid CaseId,
         Guid CompanyId, Guid QuoteId, Guid AcceptedOptionId, long Version, int? SavedRevision,
         bool Matched, string Reason, string? Outcome = null, string? EvidenceJson = null,
-        JsonElement[]? Resolutions = null);
+        JsonElement[]? Resolutions = null, long? AmendmentVersion = null);
     public async Task HandleAsync(RedisStreamEnvelope envelope, CancellationToken cancellationToken = default)
     {
         var result = PricingExtractionStreamPayloadReader.Read<Result>(envelope);
@@ -27,64 +27,62 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
             && x.CompanyId == result.CompanyId && x.QuoteId == result.QuoteId
             && x.AcceptedOptionId == result.AcceptedOptionId, cancellationToken);
         if (review is null) throw new InvalidOperationException("Operations reconciliation identity mismatch.");
-        if (review.Version != result.Version)
+        var acceptedRevision = result.SavedRevision.HasValue;
+        var applies = acceptedRevision
+            ? review.Status == "REVISION_REQUIRED" &&
+                (review.Version == result.Version || result.AmendmentVersion.HasValue &&
+                    review.Version > result.Version && review.PreparedRevisionNumber == result.SavedRevision)
+            : review.Version == result.Version && review.WorkStatus == "AwaitingOperations";
+        var newerEvidence = result.AmendmentVersion < review.EvidenceAmendmentVersion();
+        var incoming = applies && !newerEvidence ? result.EvidenceJson : null;
+        var next = incoming ?? review.EvidenceJson;
+        if (next is not null)
         {
-            if (review.Version > result.Version && result.Outcome == "CORRECTION_REQUESTED" &&
-                result.Resolutions is { Length: > 0 } && review.EvidenceJson is not null)
+            var projection = new Dhole.Pricing.Domain.Rates.Entities.PricingOperationsReviewRequest { EvidenceJson = next };
+            review.PreserveRecoveredLegacyIdentity(projection);
+            review.PreservePricingDecisions(projection);
+            var evidence = JsonNode.Parse(projection.EvidenceJson!)!.AsObject();
+            if (result.Resolutions is { Length: > 0 } && result.Version <= review.Version)
             {
-                var evidence = JsonNode.Parse(review.EvidenceJson)!.AsObject();
                 var previous = evidence["pricingDecisions"]?.AsArray();
                 var decisions = previous ?? new JsonArray();
-                if (decisions.Any(x => x?["pricingDecisionVersion"]?.GetValue<long>() == result.Version)) return;
-                foreach (var item in result.Resolutions)
+                if (!decisions.Any(x => x?["pricingDecisionVersion"]?.GetValue<long>() == result.Version))
                 {
-                    var resolution = JsonNode.Parse(item.GetRawText())!.AsObject();
-                    resolution["pricingDecisionVersion"] = result.Version;
-                    decisions.Add(resolution);
+                    foreach (var item in result.Resolutions)
+                    {
+                        var resolution = JsonNode.Parse(item.GetRawText())!.AsObject();
+                        resolution["pricingDecisionVersion"] = result.Version;
+                        decisions.Add(resolution);
+                    }
+                    if (previous is null) evidence["pricingDecisions"] = decisions;
                 }
-                if (previous is null) evidence["pricingDecisions"] = decisions;
-                review.EvidenceJson = evidence.ToJsonString();
-                await db.SaveChangesAsync(cancellationToken);
             }
+            next = evidence.ToJsonString();
+        }
+        if (!applies)
+        {
+            // An amendment may arrive before the acknowledgement. Keep its
+            // decisions without replacing the newer pending evidence or lease.
+            if (result.Resolutions is not { Length: > 0 } || next == review.EvidenceJson) return;
+            review.EvidenceJson = next;
+            review.WorkVersion++;
+            await db.SaveChangesAsync(cancellationToken);
             return;
         }
-        if (result.SavedRevision.HasValue ? review.Status != "REVISION_REQUIRED" : review.WorkStatus != "AwaitingOperations") return;
-
-        var next = result.EvidenceJson ?? review.EvidenceJson;
-        if (next is not null && result.Resolutions is { Length: > 0 })
-        {
-            var evidence = JsonNode.Parse(next)!.AsObject();
-            var previous = review.EvidenceJson is null ? null : JsonNode.Parse(review.EvidenceJson)?["pricingDecisions"];
-            var decisions = previous?.DeepClone().AsArray() ?? new JsonArray();
-            foreach (var item in result.Resolutions)
-            {
-                var resolution = JsonNode.Parse(item.GetRawText())!.AsObject();
-                resolution["pricingDecisionVersion"] = result.Version;
-                decisions.Add(resolution);
-            }
-            evidence["pricingDecisions"] = decisions;
-            next = evidence.ToJsonString();
-        }
-        else if (result.EvidenceJson is not null && review.EvidenceJson is not null &&
-                 JsonNode.Parse(review.EvidenceJson)?["pricingDecisions"] is JsonArray existingDecisions)
-        {
-            var evidence = JsonNode.Parse(result.EvidenceJson)!.AsObject();
-            evidence["pricingDecisions"] = existingDecisions.DeepClone();
-            next = evidence.ToJsonString();
-        }
         review.EvidenceJson = next;
-        review.Status = result.Matched
+        var matched = result.Matched && !newerEvidence;
+        review.Status = matched
             ? (result.SavedRevision.HasValue ? "RESOLVED_MODIFIED" : "NO_PRICE_CHANGE_REQUIRED")
-            : (result.SavedRevision.HasValue && result.EvidenceJson is null ? "REVISION_REQUIRED" : "PENDING_REVIEW");
-        if (result.Matched || review.Status == "PENDING_REVIEW")
+            : (acceptedRevision && result.EvidenceJson is null ? "REVISION_REQUIRED" : "PENDING_REVIEW");
+        if (matched || review.Status == "PENDING_REVIEW")
         {
             review.ClearLease();
-            review.WorkStatus = !result.Matched && result.Outcome == "CORRECTION_REQUESTED" &&
+            review.WorkStatus = !matched && result.Outcome == "CORRECTION_REQUESTED" &&
                 result.Resolutions is { Length: > 0 } ? "CorrectionRequested" : null;
             review.WorkVersion++;
             review.PreparedRevisionNumber = null;
         }
-        review.DecisionReason = result.Reason;
+        review.DecisionReason = newerEvidence ? "El trámite cambió después de la conciliación. Revise las diferencias vigentes." : result.Reason;
         review.DecidedAtUtc = DateTimeOffset.UtcNow;
         review.Version++;
         await db.SaveChangesAsync(cancellationToken);

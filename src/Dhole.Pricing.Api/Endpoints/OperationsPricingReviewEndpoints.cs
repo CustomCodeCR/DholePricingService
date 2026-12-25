@@ -230,7 +230,7 @@ public static class OperationsPricingReviewEndpoints
             if (isDiscrepancy)
             {
                 if (decision is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED") ||
-                    review.WorkStatus == "AwaitingOperations" || review.PreparedRevisionNumber.HasValue ||
+                    review.WorkStatus is "AwaitingOperations" or "CorrectionRequested" || review.PreparedRevisionNumber.HasValue ||
                     !CanUpdateRate(http.User) || !review.OwnsLease(userId, input.LeaseToken ?? Guid.Empty, DateTimeOffset.UtcNow))
                     return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
                 if (input.Fields is not { Length: > 0 and <= 500 } ||
@@ -241,7 +241,8 @@ public static class OperationsPricingReviewEndpoints
                 using var evidence = JsonDocument.Parse(review.EvidenceJson);
                 if (!evidence.RootElement.TryGetProperty("rows", out var rows) ||
                     (decision == "PARTIAL_VALIDATION" && input.Fields.Length >= rows.GetArrayLength()) ||
-                    input.Fields.Any(field => !rows.EnumerateArray().Any(row => row.GetProperty("Field").GetString() == field)))
+                    input.Fields.Any(field => !rows.EnumerateArray().Any(row => row.GetProperty("Field").GetString() == field &&
+                        row.GetProperty("Status").GetString() == "CHANGED")))
                     return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
                 review.ClearLease();
                 review.WorkStatus = "AwaitingOperations";
@@ -383,8 +384,10 @@ public static class OperationsPricingReviewEndpoints
         }).ToArray();
         // Send the persisted operational snapshot as well as exact cost totals.
         // The Operations reference must never contain sales data from a newer QUO.
+        var countries = await AcceptedQuoteSnapshot.ResolveRoadCountriesAsync(rate, catalog, ct);
         var costReferences = await AcceptedQuoteSnapshot.LoadCostReferencesAsync(rate, new CostRepository(db), ct);
         var snapshot = JsonSerializer.SerializeToNode(AcceptedQuoteSnapshot.Build(rate, review.QuoteId!.Value, null,
+            originCountryCode: countries.Origin, destinationCountryCode: countries.Destination,
             costReferences: costReferences))!.AsObject();
         if (snapshot["costLines"] is JsonArray lines)
             foreach (var line in lines.OfType<JsonObject>())
