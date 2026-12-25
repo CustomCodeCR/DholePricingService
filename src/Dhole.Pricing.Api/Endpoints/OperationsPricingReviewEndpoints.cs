@@ -110,7 +110,7 @@ public static class OperationsPricingReviewEndpoints
             var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
             if (review is null) return Results.NotFound();
             var now = DateTimeOffset.UtcNow;
-            if (!review.IsOpen || review.WorkStatus == "AwaitingOperations")
+            if (!review.IsOpen || review.WorkStatus is "AwaitingOperations" or "CorrectionRequested")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED",
                     message = "La solicitud ya no está abierta para modificación." });
             // Only explicit recovery by the authenticated owner may rotate a lost token.

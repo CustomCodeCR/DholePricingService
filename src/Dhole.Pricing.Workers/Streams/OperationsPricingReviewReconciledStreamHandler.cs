@@ -27,7 +27,27 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
             && x.CompanyId == result.CompanyId && x.QuoteId == result.QuoteId
             && x.AcceptedOptionId == result.AcceptedOptionId, cancellationToken);
         if (review is null) throw new InvalidOperationException("Operations reconciliation identity mismatch.");
-        if (review.Version != result.Version) return;
+        if (review.Version != result.Version)
+        {
+            if (review.Version > result.Version && result.Outcome == "CORRECTION_REQUESTED" &&
+                result.Resolutions is { Length: > 0 } && review.EvidenceJson is not null)
+            {
+                var evidence = JsonNode.Parse(review.EvidenceJson)!.AsObject();
+                var previous = evidence["pricingDecisions"]?.AsArray();
+                var decisions = previous ?? new JsonArray();
+                if (decisions.Any(x => x?["pricingDecisionVersion"]?.GetValue<long>() == result.Version)) return;
+                foreach (var item in result.Resolutions)
+                {
+                    var resolution = JsonNode.Parse(item.GetRawText())!.AsObject();
+                    resolution["pricingDecisionVersion"] = result.Version;
+                    decisions.Add(resolution);
+                }
+                if (previous is null) evidence["pricingDecisions"] = decisions;
+                review.EvidenceJson = evidence.ToJsonString();
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            return;
+        }
         if (result.SavedRevision.HasValue ? review.Status != "REVISION_REQUIRED" : review.WorkStatus != "AwaitingOperations") return;
 
         var next = result.EvidenceJson ?? review.EvidenceJson;
@@ -36,7 +56,12 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
             var evidence = JsonNode.Parse(next)!.AsObject();
             var previous = review.EvidenceJson is null ? null : JsonNode.Parse(review.EvidenceJson)?["pricingDecisions"];
             var decisions = previous?.DeepClone().AsArray() ?? new JsonArray();
-            foreach (var item in result.Resolutions) decisions.Add(JsonNode.Parse(item.GetRawText()));
+            foreach (var item in result.Resolutions)
+            {
+                var resolution = JsonNode.Parse(item.GetRawText())!.AsObject();
+                resolution["pricingDecisionVersion"] = result.Version;
+                decisions.Add(resolution);
+            }
             evidence["pricingDecisions"] = decisions;
             next = evidence.ToJsonString();
         }
@@ -54,7 +79,8 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
         if (result.Matched || review.Status == "PENDING_REVIEW")
         {
             review.ClearLease();
-            review.WorkStatus = null;
+            review.WorkStatus = !result.Matched && result.Outcome == "CORRECTION_REQUESTED" &&
+                result.Resolutions is { Length: > 0 } ? "CorrectionRequested" : null;
             review.WorkVersion++;
             review.PreparedRevisionNumber = null;
         }
