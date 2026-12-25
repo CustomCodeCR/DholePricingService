@@ -1,3 +1,4 @@
+using Dhole.Pricing.Persistence.Repositories;
 using System.Security.Claims;
 using Dhole.Pricing.Api.Authorization;
 using System.Text.Json;
@@ -135,6 +136,14 @@ public static class OperationsPricingReviewEndpoints
                         review.ServiceId, review.ServiceCode, review.QuoteId, review.AcceptedOptionId,
                         review.RequestedBy, review.RequestedAtUtc, expectedVersion = review.Version, requestedByPricing = actor },
                     correlationId: $"pricing-review-recovery:{review.OperationsRequestId:D}:{review.Version}:{review.WorkVersion}",
+                    cancellationToken: ct);
+            if (review.ServiceCode == "QUOTE_DISCREPANCY" && !recoveryPending)
+                await integrationEvents.WriteAsync("pricing.operations-review.started.v1",
+                    "pricing.operations-review.started.v1",
+                    new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId, review.CompanyId,
+                        review.ServiceId, review.QuoteId, review.AcceptedOptionId, status = "REVIEW_STARTED",
+                        decidedBy = actor, decidedAtUtc = now, review.Version, amendmentVersion = review.EvidenceAmendmentVersion() },
+                    correlationId: $"pricing-review-started:{review.OperationsRequestId:D}:{review.WorkVersion}",
                     cancellationToken: ct);
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE", message = "La solicitud cambió durante la operación. Actualice y reintente." }); }
@@ -374,7 +383,9 @@ public static class OperationsPricingReviewEndpoints
         }).ToArray();
         // Send the persisted operational snapshot as well as exact cost totals.
         // The Operations reference must never contain sales data from a newer QUO.
-        var snapshot = JsonSerializer.SerializeToNode(AcceptedQuoteSnapshot.Build(rate, review.QuoteId!.Value, null))!.AsObject();
+        var costReferences = await AcceptedQuoteSnapshot.LoadCostReferencesAsync(rate, new CostRepository(db), ct);
+        var snapshot = JsonSerializer.SerializeToNode(AcceptedQuoteSnapshot.Build(rate, review.QuoteId!.Value, null,
+            costReferences: costReferences))!.AsObject();
         if (snapshot["costLines"] is JsonArray lines)
             foreach (var line in lines.OfType<JsonObject>())
                 foreach (var key in new[] { "unitSale", "commercialUnitSale", "commercialSaleSubtotal",
