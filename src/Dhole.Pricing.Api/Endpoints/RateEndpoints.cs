@@ -1452,6 +1452,10 @@ public static class RateEndpoints
                 ClientLeadId = request.ClientLeadId,
                 OtherReferences = request.OtherReferences,
                 LclGroupAgentId = request.LclGroupAgentId,
+                CargoTeamId = Guid.TryParse(httpContext.User.FindFirst("team_id")?.Value, out var cargoTeamId) ? cargoTeamId : null,
+                CargoMeasurements = request.CargoMeasurements is { } measures
+                    ? new(measures.PhysicalVolumeCbm, measures.ChargeableVolumeCbm, measures.PhysicalWeightKg,
+                        measures.ChargeableWeightKg, measures.AirFactor) : null,
                 PickupLocationsJson = SerializePickupLocations(request.PickupLocations),
                 OperationalConditions = request.OperationalConditions,
                 InlandServiceLocationsJson = SerializeInlandServiceLocations(
@@ -2091,6 +2095,10 @@ public static class RateEndpoints
                 ReplaceExtraDetails = request.ReplaceExtraDetails,
                 ExpectedRevisionNumber = request.ExpectedRevisionNumber,
                 ModificationRequestId = request.ModificationRequestId,
+                CargoTeamId = Guid.TryParse(httpContext.User.FindFirst("team_id")?.Value, out var cargoTeamId) ? cargoTeamId : null,
+                CargoMeasurements = request.CargoMeasurements is { } measures
+                    ? new(measures.PhysicalVolumeCbm, measures.ChargeableVolumeCbm, measures.PhysicalWeightKg,
+                        measures.ChargeableWeightKg, measures.AirFactor) : null,
                 PickupLocationsJson = SerializePickupLocations(request.PickupLocations),
                 OperationalConditions = request.OperationalConditions,
                 InlandServiceLocationsJson = SerializeInlandServiceLocations(

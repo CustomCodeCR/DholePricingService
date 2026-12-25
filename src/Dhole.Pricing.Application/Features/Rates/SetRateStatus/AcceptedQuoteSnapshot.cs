@@ -145,7 +145,8 @@ public static class AcceptedQuoteSnapshot
             rate.RateDetails.Any(detail => System.Text.RegularExpressions.Regex.IsMatch(detail.Notes ?? "",
                 @"LCL\s*PROPIO|ConsolidadoId:|Fuente LCL:\s*Propio", System.Text.RegularExpressions.RegexOptions.IgnoreCase));
         var transport = AcceptedTransport(rate.ShipmentMode.ToString(), rate.PolName, rate.PoeName, ownMaritime, freight, rate.PolCode, rate.PoeCode);
-        var airChargeableWeightKg = transport == "AIR" ? ReadAirChargeableWeightKg(freight) : null;
+        var measurements = rate.GetCargoMeasurements();
+        var airChargeableWeightKg = transport == "AIR" ? measurements?.ChargeableWeightKg ?? ReadAirChargeableWeightKg(freight) : null;
         return new
                 {
                     schemaVersion = 1,
@@ -196,13 +197,17 @@ public static class AcceptedQuoteSnapshot
                         originCountryCode, destinationCountryCode
                     },
                     cargo = new {
-                        weightKg = rate.TotalWeightKg,
-                        volumeCbm = rate.TotalVolumeCbm,
+                        weightKg = measurements?.PhysicalWeightKg ?? rate.TotalWeightKg,
+                        volumeCbm = measurements?.PhysicalVolumeCbm ?? rate.TotalVolumeCbm,
                         packages = rate.TotalPackages,
                         pallets = rate.TotalPallets,
                         chargeableQuantity = rate.ChargeableQuantity,
                         cargoValue = rate.CargoValue,
-                        cargoLinesJson = rate.CargoLinesJson,
+                        cargoLinesJson = rate.GetCargoLinesJson(),
+                        kgPerCbm = rate.KgPerCbm,
+                        chargeableVolumeCbm = measurements?.ChargeableVolumeCbm,
+                        chargeableWeightKg = measurements?.ChargeableWeightKg ?? airChargeableWeightKg,
+                        measurementOverrides = measurements?.Overrides,
                         overweight = overweightUnits.HasValue ? overweightUnits.Value > 0 :
                             rate.RateContainers.Any(item => RateContainerOverweightPolicy.CountOverweight(rate.PoeName, item.UnitWeightsKg) > 0) ? (bool?)true : null,
                         overweightThresholdKg = applicableOverweight ? (decimal?)RateContainerOverweightPolicy.ThresholdKg : null,

@@ -57,7 +57,7 @@ public sealed class RateReportDataFactory(IConfiguration configuration) : IRateR
         var route = !string.IsNullOrWhiteSpace(rate.PodName)
             ? $"{rate.PolName} → {rate.PodName} vía {rate.PoeName}"
             : $"{rate.PolName} → {rate.PoeName}";
-        var cargoDetails = CreateCargoDetails(rate.CargoLinesJson);
+        var cargoDetails = CreateCargoDetails(rate.GetCargoLinesJson());
         var pickupLocations = CreatePickupLocations(
             rate.PickupLocationsJson, rate.PickupAddress, rate.IncotermCode, rate.IncotermName);
 
@@ -644,7 +644,7 @@ public sealed class RateReportDataFactory(IConfiguration configuration) : IRateR
         (rate.RateDetails.Any(detail =>
             detail.CostDetailType == CostDetailType.Freight &&
             detail.ChargeBasis is ChargeBasis.PerKg or ChargeBasis.PerLb or ChargeBasis.Per100Kg)
-         || Regex.IsMatch(rate.CargoLinesJson ?? string.Empty,
+         || Regex.IsMatch(rate.GetCargoLinesJson() ?? string.Empty,
              @"a[eé]re[ao]|aviaci[oó]n|aeropuerto|airport|vuelos?",
              RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
          || (Regex.IsMatch(rate.PolName ?? string.Empty, @"\([A-Z]{3}\)")

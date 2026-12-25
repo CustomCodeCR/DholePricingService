@@ -231,6 +231,8 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
     public decimal KgPerCbm { get; private set; } = 500m;
     public decimal ChargeableQuantity { get; private set; } = 1m;
     public string? CargoLinesJson { get; private set; }
+    public string? GetCargoLinesJson() => RateCargoMeasurements.Read(CargoLinesJson).Lines;
+    public RateCargoMeasurements? GetCargoMeasurements() => RateCargoMeasurements.Read(CargoLinesJson).Measurements;
     public Guid[] FinalBackupStorageIds { get; private set; } = [];
 
     public Guid? ClientAccountId { get; private set; }
@@ -1020,10 +1022,8 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
         var effectiveChargeableVolumeCbm = chargeableVolumeCbm.HasValue
             ? Math.Max(chargeableVolumeCbm.Value, 0m)
             : TotalVolumeCbm;
-        var cargoChargeableQuantity = Math.Max(
-            effectiveChargeableVolumeCbm,
-            TotalWeightKg / KgPerCbm
-        );
+        var cargoChargeableQuantity = GetCargoMeasurements()?.ChargeableVolumeCbm ?? Math.Max(
+            effectiveChargeableVolumeCbm, TotalWeightKg / KgPerCbm);
         // The own maritime Miami matrix charges freight in CFT with a MONETARY
         // minimum. Converting an artificial 1-CBM floor into 35.315 CFT produces
         // an incorrect freight line in the client PDF. Keep actual chargeable
@@ -1070,9 +1070,11 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
     )
     {
         var explicitQuantity = requestedQuantity > 0m ? requestedQuantity : 1m;
-        var chargeableCbm = kgPerCbmOverride is > 0m
+        var measurements = GetCargoMeasurements();
+        var billingKg = measurements?.ChargeableWeightKg ?? TotalWeightKg;
+        var chargeableCbm = measurements?.ChargeableVolumeCbm ?? (kgPerCbmOverride is > 0m
             ? Math.Max(TotalVolumeCbm, TotalWeightKg / kgPerCbmOverride.Value)
-            : ChargeableQuantity;
+            : ChargeableQuantity);
 
         return chargeBasis switch
         {
@@ -1097,6 +1099,8 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
             // explicitly selected billable quantity. Their minimum is monetary,
             // not an artificial 1-CBM volume floor (35.315 CFT).
             // This also preserves volume-only quantities for Miami LITTLE.
+            ChargeBasis.PerChargeableCft when measurements?.Overrides.ChargeableVolumeCbm is decimal manualCbm
+                => Math.Max(manualCbm * 35.31466672148859m, 0.001m),
             ChargeBasis.PerChargeableCft => requestedQuantity > 0m
                 ? requestedQuantity
                 : (ShipmentMode == ShipmentMode.Lcl
@@ -1108,12 +1112,12 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
                     : ShipmentMode == ShipmentMode.Ltl
                         ? Math.Max(chargeableCbm, 1m)
                         : Math.Max(chargeableCbm, 0.001m)) * 35.31466672148859m,
-            ChargeBasis.PerKg => Math.Max(TotalWeightKg, 0.001m),
+            ChargeBasis.PerKg => Math.Max(billingKg, 0.001m),
             // Rates priced per pound must bill the physical weight in pounds,
             // not the default quantity of one. Keep the same conversion as the web wizard.
-            ChargeBasis.PerLb => Math.Max(TotalWeightKg * 2.20462262m, 0.001m),
-            ChargeBasis.Per100Kg => Math.Max(TotalWeightKg / 100m, 0.001m),
-            ChargeBasis.PerTon => Math.Max(TotalWeightKg / 1000m, 0.001m),
+            ChargeBasis.PerLb => Math.Max(billingKg * 2.20462262m, 0.001m),
+            ChargeBasis.Per100Kg => Math.Max(billingKg / 100m, 0.001m),
+            ChargeBasis.PerTon => Math.Max(billingKg / 1000m, 0.001m),
             ChargeBasis.PerPallet => Math.Max(TotalPallets, 1),
             ChargeBasis.PerPackage => Math.Max(TotalPackages, 1),
             ChargeBasis.PerDocument => explicitQuantity,
@@ -2019,9 +2023,12 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
                 ChargeBasis.PerPallet or
                 ChargeBasis.PerPackage;
 
-            if (isMetricBased)
+            if (isMetricBased || (GetCargoMeasurements() is not null &&
+                detail.ChargeBasis is ChargeBasis.PerCft or ChargeBasis.PerChargeableCft))
             {
-                detail.SetQuantity(ResolveChargeQuantity(detail.ChargeBasis));
+                detail.SetQuantity(GetCargoMeasurements() is null
+                    ? ResolveChargeQuantity(detail.ChargeBasis)
+                    : ResolvePickupChargeQuantity(detail.Name, detail.ChargeBasis, detail.Quantity));
                 continue;
             }
 

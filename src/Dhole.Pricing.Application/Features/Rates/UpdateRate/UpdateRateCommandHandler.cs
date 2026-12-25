@@ -839,7 +839,7 @@ public sealed class UpdateRateCommandHandler(
                 effectiveDeclaredWeightKg,
                 command.TotalVolumeCbm,
                 command.ContainerTypeCode
-            );
+            ).WithMeasurements(command.ShipmentMode, command.CargoMeasurements ?? rate.GetCargoMeasurements()?.Overrides);
             rate.ConfigureCargoValue(command.CargoValue ?? rate.CargoValue);
             rate.ConfigureStorageDays(command.StorageDays);
             rate.ConfigureShipment(
@@ -993,6 +993,7 @@ public sealed class UpdateRateCommandHandler(
                 After: PricingAuditSnapshots.From(rate),
                 Payload: new
                 {
+                    command.CargoTeamId,
                     SelectorsChanged = selectorsChanged,
                     CostSelectorsChanged = costSelectorsChanged,
                     AddedDetailIds = addedDetails.Select(x => x.Id).ToArray(),

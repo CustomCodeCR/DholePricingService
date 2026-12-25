@@ -129,4 +129,6 @@ public sealed record UpdateRateCommand(
     // No la sustituimos por la fecha actual porque al duplicar/renovar una tarifa
     // el usuario puede necesitar una ventana futura definida por la nueva oferta.
     public DateTime ValidFrom { get; } = RequestedValidFrom.Date;
+    public Dhole.Pricing.Domain.Rates.RateCargoOverrides? CargoMeasurements { get; init; }
+    public Guid? CargoTeamId { get; init; }
 }
