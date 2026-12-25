@@ -320,7 +320,8 @@ public static class SellerRateRequestEndpoints
 
     internal sealed record OperationsModification(Guid CaseId, long ExpectedVersion,
         string Fingerprint, string? Comment, Guid? ReviewId = null, bool CostOnly = false,
-        Guid? LegacyPricingReviewId = null, Guid? LegacyLeaseToken = null);
+        Guid? LegacyPricingReviewId = null, Guid? LegacyLeaseToken = null,
+        long? ExpectedAmendmentVersion = null, bool RespondToCorrection = false);
 
     internal sealed record CreateSellerRateModificationRequest(string Priority, JsonElement Payload,
         OperationsModification? Operations = null);
@@ -373,7 +374,7 @@ public static class SellerRateRequestEndpoints
         message.Content = JsonContent.Create(new
         {
             input.ExpectedVersion, input.Fingerprint, input.Comment, input.ReviewId,
-            input.CostOnly, expectedRateId = rateId,
+            input.CostOnly, input.ExpectedAmendmentVersion, input.RespondToCorrection, expectedRateId = rateId,
             legacyRecoveryPricingVersion
         });
         try

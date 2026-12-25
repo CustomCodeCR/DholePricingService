@@ -25,6 +25,17 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
         Guid? LegacyServiceId = null, string? LegacyServiceCode = null, long? RecoveryPricingVersion = null,
         int? PreferredPricingStep = null);
 
+    internal static bool ResolvedInOperations(string? evidence)
+    {
+        if (evidence is null) return false;
+        using var doc = JsonDocument.Parse(evidence);
+        var root = doc.RootElement;
+        return root.ValueKind == JsonValueKind.Object &&
+            root.TryGetProperty("resolvedInOperations", out var resolved) && resolved.ValueKind == JsonValueKind.True &&
+            root.TryGetProperty("amendmentVersion", out var version) && version.TryGetInt64(out var amendment) && amendment > 0 &&
+            root.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Array && rows.GetArrayLength() == 0;
+    }
+
     private static void ValidateEvidence(string? evidence)
     {
         if (evidence is null) return; // old producers remain compatible
@@ -116,7 +127,15 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 previous.Reason = review.Reason;
                 previous.PreservePricingDecisions(review);
                 previous.EvidenceJson = review.EvidenceJson;
-                if (previous.PreparedRevisionNumber is null)
+                if (ResolvedInOperations(review.EvidenceJson))
+                {
+                    previous.Status = "NO_PRICE_CHANGE_REQUIRED";
+                    previous.PreparedRevisionNumber = null;
+                    previous.DecisionReason = review.Reason;
+                    previous.DecidedAtUtc = review.EvidenceAmendedAtUtc();
+                    previous.DecidedBy = null;
+                }
+                else if (previous.PreparedRevisionNumber is null)
                 {
                     previous.Status = "PENDING_REVIEW";
                     previous.DecidedBy = null;
