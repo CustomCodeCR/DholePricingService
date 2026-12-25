@@ -175,7 +175,7 @@ public static class PricingAuditSnapshots
             rateHeader.TotalVolumeCbm,
             rateHeader.KgPerCbm,
             rateHeader.ChargeableQuantity,
-            rateHeader.CargoLinesJson,
+            CargoLinesJson = rateHeader.GetCargoLinesJson(), CargoMeasurements = rateHeader.GetCargoMeasurements(),
             rateHeader.FinalBackupStorageIds,
 
             rateHeader.IncotermId,

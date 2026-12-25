@@ -13,7 +13,17 @@ internal sealed record RateCargoProfile(
     decimal ChargeableVolumeCbm,
     decimal KgPerCbm,
     string? CargoLinesJson
-);
+)
+{
+    public RateCargoProfile WithMeasurements(ShipmentMode mode, RateCargoOverrides? overrides)
+    {
+        if (overrides is null || !RateCargoMeasurements.Applies(mode)) return this;
+        var measures = RateCargoMeasurements.Calculate(mode, overrides,
+            TotalVolumeCbm, ChargeableVolumeCbm, TotalWeightKg, KgPerCbm);
+        return this with { TotalVolumeCbm = measures.PhysicalVolumeCbm, TotalWeightKg = measures.PhysicalWeightKg,
+            ChargeableVolumeCbm = measures.ChargeableVolumeCbm, CargoLinesJson = measures.Store(CargoLinesJson) };
+    }
+}
 
 internal static class RateCargoProfileFactory
 {
@@ -188,7 +198,7 @@ internal static class RateCargoProfileFactory
 
         try
         {
-            var lines = JsonSerializer.Deserialize<List<RateCargoLineDto>>(json);
+            var lines = JsonSerializer.Deserialize<List<RateCargoLineDto>>(RateCargoMeasurements.Read(json).Lines ?? "[]");
             return lines is null ? Array.Empty<RateCargoLineDto>() : lines;
         }
         catch (JsonException)

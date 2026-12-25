@@ -1,3 +1,4 @@
+using Dhole.Pricing.Domain.Rates;
 using Dhole.Pricing.Application.Features.Rates;
 using Dhole.Pricing.Domain.Rates.Enums;
 
@@ -6,6 +7,24 @@ namespace Dhole.Pricing.UnitTests;
 [TestClass]
 public sealed class RateCargoProfileFactoryTests
 {
+    [TestMethod]
+    [DataRow(ShipmentMode.Lcl)]
+    [DataRow(ShipmentMode.Ltl)]
+    [DataRow(ShipmentMode.Air)]
+    [DataRow(ShipmentMode.AirConsol)]
+    public void CommercialMeasurementOverridesPersistSeparatelyFromCargoLines(ShipmentMode mode)
+    {
+        var input = new RateCargoOverrides(2m, 3m, 100m, 650m);
+        var target = RateCargoMeasurements.Calculate(mode, input, 1m, 1.5m, 200m, 500m);
+        var persisted = RateCargoMeasurements.Read(target.Store("[]"));
+        Assert.AreEqual("[]", persisted.Lines);
+        Assert.AreEqual(target, persisted.Measurements);
+        Assert.AreEqual(2m, target.PhysicalVolumeCbm);
+        Assert.AreEqual(3m, target.ChargeableVolumeCbm);
+        Assert.AreEqual(100m, target.PhysicalWeightKg);
+        Assert.AreEqual(650m, target.ChargeableWeightKg);
+    }
+
     [TestMethod]
     public void FclDescriptiveCargoLine_DoesNotClearContainerWeight()
     {
