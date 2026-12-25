@@ -137,6 +137,14 @@ public static class OperationsPricingReviewEndpoints
                         review.RequestedBy, review.RequestedAtUtc, expectedVersion = review.Version, requestedByPricing = actor },
                     correlationId: $"pricing-review-recovery:{review.OperationsRequestId:D}:{review.Version}:{review.WorkVersion}",
                     cancellationToken: ct);
+            if (review.ServiceCode == "QUOTE_DISCREPANCY" && !recoveryPending)
+                await integrationEvents.WriteAsync("pricing.operations-review.started.v1",
+                    "pricing.operations-review.started.v1",
+                    new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId, review.CompanyId,
+                        review.ServiceId, review.QuoteId, review.AcceptedOptionId, status = "REVIEW_STARTED",
+                        decidedBy = actor, decidedAtUtc = now, review.Version, amendmentVersion = review.EvidenceAmendmentVersion() },
+                    correlationId: $"pricing-review-started:{review.OperationsRequestId:D}:{review.WorkVersion}",
+                    cancellationToken: ct);
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE", message = "La solicitud cambió durante la operación. Actualice y reintente." }); }
             return Results.Ok(new { token = review.LockToken, ownerName = review.LockedByName,

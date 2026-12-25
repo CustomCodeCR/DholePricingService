@@ -182,7 +182,8 @@ internal sealed class OutboxProcessor(
     {
         // Isolate F6 invalidations from Pricing's existing commerce/cache streams.
         // The owner REST endpoint remains authoritative on every delivery.
-        if (eventName is "pricing.operations-review.resolved.v1" or "pricing.operations-review.revision-saved.v1")
+        if (eventName is "pricing.operations-review.resolved.v1" or "pricing.operations-review.revision-saved.v1" or
+            "pricing.operations-review.started.v1")
             return configuration["Redis:Streams:OperationsStreamName"]
                 ?? "dhole.operations.events";
         if (eventName is "pricing.consolidation-schedule.changed.v1" or "pricing.quote.accepted.v1" or
