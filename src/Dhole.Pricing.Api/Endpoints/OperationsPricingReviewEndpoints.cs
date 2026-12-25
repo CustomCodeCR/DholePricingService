@@ -18,7 +18,7 @@ namespace Dhole.Pricing.Api.Endpoints;
 /// Reviewing a request never rewrites an accepted quotation or grants low-margin approval.</summary>
 public static class OperationsPricingReviewEndpoints
 {
-    public sealed record DecisionRequest(string Outcome, string Reason, long ExpectedVersion);
+    public sealed record DecisionRequest(string Outcome, string Reason, long ExpectedVersion, string[]? Fields = null, Guid? LeaseToken = null);
     public sealed record SavedRevisionRequest(Guid RateId, int RevisionNumber);
     public sealed record WorkLeaseRequest(Guid? Token, bool RecoverOwnLease = false);
     public sealed record WorkStatusRequest(Guid Token, string WorkStatus);
@@ -86,7 +86,7 @@ public static class OperationsPricingReviewEndpoints
                     quotedContext = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId)
                         .Select(r => new { r.ClientName, r.ExecutiveName, r.PolName, r.PoeName, r.PodName,
                             r.IncotermName, r.IncotermCode, r.ContainerTypeName, r.ContainerQuantity, r.ShipmentMode }).FirstOrDefault(),
-                    x.Reason, x.EvidenceJson, x.RequestedBy, x.Status, x.RequestedAtUtc, x.DecidedAtUtc,
+                    x.Reason, x.EvidenceJson, x.RequestedBy, x.Status, x.RequestedAtUtc, x.DecidedAtUtc, x.DecidedBy,
                     preferredPricingStep = PricingOperationsReviewRequest.PreferredPricingStepFor(x.ServiceCode, x.EvidenceJson),
                     x.DecisionReason, x.Version, x.PreparedRevisionNumber,
                     rateStatus = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId).Select(r => r.Status.ToString()).FirstOrDefault(),
@@ -109,7 +109,7 @@ public static class OperationsPricingReviewEndpoints
             var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == reviewId, ct);
             if (review is null) return Results.NotFound();
             var now = DateTimeOffset.UtcNow;
-            if (!review.IsOpen)
+            if (!review.IsOpen || review.WorkStatus == "AwaitingOperations")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED",
                     message = "La solicitud ya no está abierta para modificación." });
             // Only explicit recovery by the authenticated owner may rotate a lost token.
@@ -198,7 +198,7 @@ public static class OperationsPricingReviewEndpoints
             var userId = UserId(http.User);
             if (userId == Guid.Empty) return Results.Forbid();
             var decision = input.Outcome?.Trim().ToUpperInvariant() ?? "";
-            if (decision is not ("NO_PRICE_CHANGE_REQUIRED" or "REVISION_REQUIRED" or "REJECTED") ||
+            if (decision is not ("NO_PRICE_CHANGE_REQUIRED" or "REVISION_REQUIRED" or "REJECTED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED") ||
                 string.IsNullOrWhiteSpace(input.Reason) ||
                 input.Reason.Trim().Length is < 10 or > 2000 ||
                 input.ExpectedVersion < 1)
@@ -217,10 +217,34 @@ public static class OperationsPricingReviewEndpoints
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED" });
             if (review.CanRecoverLegacyExw && decision != "REJECTED")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_EXW_RECOVERY_REQUIRED" });
-            if (review.ServiceCode == "QUOTE_DISCREPANCY" && decision == "NO_PRICE_CHANGE_REQUIRED")
-                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
-            review.Status = decision;
-            if (!review.IsOpen) { review.ClearLease(); review.WorkStatus = null; review.WorkVersion++; }
+            var isDiscrepancy = review.ServiceCode == "QUOTE_DISCREPANCY";
+            if (isDiscrepancy)
+            {
+                if (decision is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED") ||
+                    review.WorkStatus == "AwaitingOperations" || review.PreparedRevisionNumber.HasValue ||
+                    !CanUpdateRate(http.User) || !review.OwnsLease(userId, input.LeaseToken ?? Guid.Empty, DateTimeOffset.UtcNow))
+                    return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
+                if (input.Fields is not { Length: > 0 and <= 500 } ||
+                    input.Fields.Any(string.IsNullOrWhiteSpace) ||
+                    input.Fields.Distinct(StringComparer.Ordinal).Count() != input.Fields.Length ||
+                    review.EvidenceJson is null)
+                    return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
+                using var evidence = JsonDocument.Parse(review.EvidenceJson);
+                if (!evidence.RootElement.TryGetProperty("rows", out var rows) ||
+                    (decision == "PARTIAL_VALIDATION" && input.Fields.Length >= rows.GetArrayLength()) ||
+                    input.Fields.Any(field => !rows.EnumerateArray().Any(row => row.GetProperty("Field").GetString() == field)))
+                    return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
+                review.ClearLease();
+                review.WorkStatus = "AwaitingOperations";
+                review.WorkVersion++;
+            }
+            else
+            {
+                if (decision is "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED")
+                    return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID" });
+                review.Status = decision;
+                if (!review.IsOpen) { review.ClearLease(); review.WorkStatus = null; review.WorkVersion++; }
+            }
             review.DecisionReason = input.Reason.Trim();
             review.DecidedAtUtc = DateTimeOffset.UtcNow;
             review.DecidedBy = userId;
@@ -233,7 +257,7 @@ public static class OperationsPricingReviewEndpoints
                     pricingReviewId = review.Id,
                     review.OperationsRequestId, review.CaseId, review.CompanyId,
                     review.ServiceId, review.QuoteId, review.AcceptedOptionId,
-                    review.Status, review.DecidedBy, review.DecidedAtUtc,
+                    status = decision, review.DecidedBy, review.DecidedAtUtc, fields = input.Fields,
                     review.DecisionReason, review.Version, amendmentVersion = review.EvidenceAmendmentVersion()
                 },
                 correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
@@ -288,7 +312,7 @@ public static class OperationsPricingReviewEndpoints
         IIntegrationEventOutboxWriter integrationEvents, IPricingConfigCatalogClient catalog, CancellationToken ct,
         bool legacyRecovery = false)
     {
-        if (!review.IsOpen || review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
+        if (!review.IsOpen || review.WorkStatus == "AwaitingOperations" || review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
             review.QuoteId is null || actor == Guid.Empty)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
         var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateDetails)
@@ -298,7 +322,8 @@ public static class OperationsPricingReviewEndpoints
             x.RateHeaderId == input.RateId && x.RevisionNumber == input.RevisionNumber - 1, ct);
         if (rate is null || rate.RevisionNumber != input.RevisionNumber ||
             previous is null || (previous.CreatedBy != actor && previous.CreatedBy != review.DecidedBy) ||
-            previous.CreatedAtUtc < (review.EvidenceAmendedAtUtc() ?? review.RequestedAtUtc).UtcDateTime)
+            previous.CreatedAtUtc < (review.PreparedRevisionNumber == input.RevisionNumber
+                ? review.RequestedAtUtc : review.EvidenceAmendedAtUtc() ?? review.RequestedAtUtc).UtcDateTime)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_SAVED_REVISION_NOT_VERIFIED" });
 
         // Save prepares the exact draft, but cannot approve it or reconcile Operations.

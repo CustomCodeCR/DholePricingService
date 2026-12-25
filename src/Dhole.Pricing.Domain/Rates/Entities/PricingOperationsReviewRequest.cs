@@ -52,6 +52,23 @@ public sealed class PricingOperationsReviewRequest
         AcceptedOptionId.HasValue && Status == "PENDING_REVIEW" && DecidedAtUtc is null &&
         PreparedRevisionNumber is null && string.IsNullOrWhiteSpace(EvidenceJson);
 
+    public string? IncomingEvidence()
+    {
+        if (EvidenceJson is null) return null;
+        var node = JsonNode.Parse(EvidenceJson)!.AsObject();
+        return node.Remove("pricingDecisions") ? node.ToJsonString() : EvidenceJson;
+    }
+
+    public void PreservePricingDecisions(PricingOperationsReviewRequest incoming)
+    {
+        if (EvidenceJson is null || incoming.EvidenceJson is null) return;
+        var decisions = JsonNode.Parse(EvidenceJson)?["pricingDecisions"];
+        if (decisions is null) return;
+        var node = JsonNode.Parse(incoming.EvidenceJson)!.AsObject();
+        node["pricingDecisions"] = decisions.DeepClone();
+        incoming.EvidenceJson = node.ToJsonString();
+    }
+
     public bool IsOpen => Status is "PENDING_REVIEW" or "REVISION_REQUIRED";
 
     // Pure read projection. Historical evidence remains immutable and old
