@@ -42,7 +42,7 @@ public sealed class OperationsRevisionRecoveryWorker(
                         (review.DecisionReason.EndsWith("pendiente de envío y reaprobación.") || review.DecisionReason.EndsWith("reaprobada; conciliación operativa pendiente."))) ||
                     (review.PreparedRevisionNumber == null && rate.PendingReapproval && rate.ReapprovalReason == "Solicitado por operativo" &&
                         review.DecisionReason.EndsWith("guardada; conciliación operativa pendiente.")))) &&
-                (review.LockExpiresAtUtc == null || review.LockExpiresAtUtc <= now) &&
+                (review.PreparedRevisionNumber.HasValue || review.LockExpiresAtUtc == null || review.LockExpiresAtUtc <= now) &&
                 !rate.IsDeleted && rate.RevisionNumber >= 2
             orderby review.RequestedAtUtc
             select new { review.Id, RateId = rate.Id, Revision = rate.RevisionNumber, Actor = review.DecidedBy!.Value })
@@ -57,7 +57,8 @@ public sealed class OperationsRevisionRecoveryWorker(
                 var context = services.GetRequiredService<ServiceDbContext>();
                 var review = await context.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == candidate.Id, ct);
                 if (review is null || review.Status != "REVISION_REQUIRED" ||
-                    review.DecidedBy != candidate.Actor || review.LockExpiresAtUtc > DateTimeOffset.UtcNow) continue;
+                    review.DecidedBy != candidate.Actor ||
+                    (!review.PreparedRevisionNumber.HasValue && review.LockExpiresAtUtc > DateTimeOffset.UtcNow)) continue;
                 await OperationsPricingReviewEndpoints.EnqueueSavedRevisionAsync(review,
                     new OperationsPricingReviewEndpoints.SavedRevisionRequest(candidate.RateId, candidate.Revision),
                     candidate.Actor, context, services.GetRequiredService<IIntegrationEventOutboxWriter>(),

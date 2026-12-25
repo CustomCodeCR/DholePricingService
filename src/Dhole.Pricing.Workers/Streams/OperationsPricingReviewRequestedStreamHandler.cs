@@ -114,12 +114,20 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             if (amendmentVersion > persistedVersion)
             {
                 previous.Reason = review.Reason;
+                previous.PreservePricingDecisions(review);
                 previous.EvidenceJson = review.EvidenceJson;
-                previous.Status = "PENDING_REVIEW";
-                previous.DecidedBy = null;
-                previous.DecidedAtUtc = null;
-                previous.DecisionReason = null;
-                previous.PreparedRevisionNumber = null;
+                if (previous.PreparedRevisionNumber is null)
+                {
+                    previous.Status = "PENDING_REVIEW";
+                    previous.DecidedBy = null;
+                    previous.DecidedAtUtc = null;
+                    previous.DecisionReason = null;
+                }
+                else
+                {
+                    previous.Status = "REVISION_REQUIRED";
+                    previous.DecisionReason = PricingOperationsReviewRequest.PreparedMarker(previous.PreparedRevisionNumber.Value);
+                }
                 previous.ClearLease();
                 previous.WorkStatus = null;
                 previous.WorkVersion++;
@@ -132,12 +140,12 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 throw new InvalidOperationException("Conflicting evidence for the same amendment version.");
             if (review.EvidenceJson is not null)
             {
-                if (!string.IsNullOrWhiteSpace(previous.EvidenceJson) && previous.EvidenceJson != review.EvidenceJson)
+                if (!string.IsNullOrWhiteSpace(previous.EvidenceJson) && previous.IncomingEvidence() != review.IncomingEvidence())
                     throw new InvalidOperationException("Conflicting immutable Operations review evidence.");
                 if (string.IsNullOrWhiteSpace(previous.EvidenceJson))
                 {
                     var persisted = await db.OperationsReviewRequests.SingleAsync(x => x.Id == previous.Id, cancellationToken);
-                    if (!string.IsNullOrWhiteSpace(persisted.EvidenceJson) && persisted.EvidenceJson != review.EvidenceJson)
+                    if (!string.IsNullOrWhiteSpace(persisted.EvidenceJson) && persisted.IncomingEvidence() != review.IncomingEvidence())
                         throw new InvalidOperationException("Conflicting immutable Operations review evidence.");
                     if (string.IsNullOrWhiteSpace(persisted.EvidenceJson))
                     {
@@ -169,7 +177,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 .SingleOrDefaultAsync(x => x.OperationsRequestId == message.ReviewRequestId, cancellationToken);
             if (concurrent is not null && concurrent.MatchesRequest(review, includeReason: false) &&
                 (concurrent.EvidenceAmendmentVersion() > amendmentVersion ||
-                (concurrent.MatchesRequest(review) && (review.EvidenceJson is null || concurrent.EvidenceJson == review.EvidenceJson))))
+                (concurrent.MatchesRequest(review) && (review.EvidenceJson is null || concurrent.IncomingEvidence() == review.IncomingEvidence()))))
                 return;
             throw;
         }
