@@ -1,3 +1,4 @@
+using Dhole.Pricing.Persistence.Repositories;
 using Dhole.Pricing.Application.Abstractions.Services;
 using System.Data;
 using System.Text.Json;
@@ -145,7 +146,8 @@ internal sealed class PricingHistoricalIdtraWorker(
                             await outbox.WriteAsync("pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
                                 AcceptedQuoteSnapshot.Build(rate, parent, null, actor, idtra, idtras,
                                      recoveredDocumentStorageIds: recoveredDocuments,
-                                     originCountryCode: countries.Origin, destinationCountryCode: countries.Destination), eventKey, ct);
+                                     originCountryCode: countries.Origin, destinationCountryCode: countries.Destination,
+                            costReferences: await AcceptedQuoteSnapshot.LoadCostReferencesAsync(rate, new CostRepository(db), ct)), eventKey, ct);
                             inserted++;
                         }
                         await db.SaveChangesAsync(ct);
@@ -320,7 +322,8 @@ internal sealed class PricingHistoricalIdtraWorker(
         var countries = await AcceptedQuoteSnapshot.ResolveRoadCountriesAsync(rate, catalog, ct);
         await outbox.WriteAsync("pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
             AcceptedQuoteSnapshot.Build(rate, quoteId, actors[0],
-                originCountryCode: countries.Origin, destinationCountryCode: countries.Destination),
+                originCountryCode: countries.Origin, destinationCountryCode: countries.Destination,
+                            costReferences: await AcceptedQuoteSnapshot.LoadCostReferencesAsync(rate, new CostRepository(db), ct)),
             correlation, ct);
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Reconstructed missing acceptance from committed audit for QUO {QuoteNumber}", rate.QuoNumber);
