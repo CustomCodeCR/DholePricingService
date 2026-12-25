@@ -167,6 +167,9 @@ public static class AcceptedQuoteSnapshot
                     commercialExecutiveName = rate.ExecutiveName,
                     shipmentMode = rate.ShipmentMode.ToString(),
                     transportType = transport,
+                    commercialRoutingScope = JsonSerializer.SerializeToElement(
+                        RateCommercialRoutingScope.Create(rate, transport, originCountryCode, destinationCountryCode),
+                        new JsonSerializerOptions(JsonSerializerDefaults.Web)),
                     operationType = rate.OperationType.ToString(),
                     incoterm = rate.IncotermCode,
                     incotermName = rate.IncotermName,
