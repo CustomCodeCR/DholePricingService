@@ -145,7 +145,8 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 else
                 {
                     previous.Status = "REVISION_REQUIRED";
-                    previous.DecisionReason = PricingOperationsReviewRequest.PreparedMarker(previous.PreparedRevisionNumber.Value);
+                    if (previous.DecisionReason != PricingOperationsReviewRequest.ApprovedMarker(previous.PreparedRevisionNumber.Value))
+                        previous.DecisionReason = PricingOperationsReviewRequest.PreparedMarker(previous.PreparedRevisionNumber.Value);
                 }
                 previous.ClearLease();
                 previous.WorkStatus = null;
