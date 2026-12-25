@@ -566,7 +566,7 @@ public sealed class CreateRateCommandHandler(
                 effectiveDeclaredWeightKg,
                 command.TotalVolumeCbm,
                 command.ContainerTypeCode
-            );
+            ).WithMeasurements(command.ShipmentMode, command.CargoMeasurements);
             rate.ConfigureCargoValue(command.CargoValue ?? 0m);
             rate.ConfigureStorageDays(command.StorageDays);
             rate.ConfigureShipment(
@@ -707,6 +707,7 @@ public sealed class CreateRateCommandHandler(
                 After: PricingAuditSnapshots.From(rate),
                 Payload: new
                 {
+                    command.CargoTeamId,
                     rate.Id,
                     rate.SourceImportFclRateId,
                     rate.TotalCostAmount,

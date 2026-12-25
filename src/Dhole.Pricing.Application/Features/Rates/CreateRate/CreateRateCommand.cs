@@ -114,4 +114,6 @@ public sealed record CreateRateCommand(
     public Guid? LclGroupAgentId { get; init; }
     public string? LclGroupAgentName { get; init; }
     public string? LclGroupAgentCode { get; init; }
+    public Dhole.Pricing.Domain.Rates.RateCargoOverrides? CargoMeasurements { get; init; }
+    public Guid? CargoTeamId { get; init; }
 }

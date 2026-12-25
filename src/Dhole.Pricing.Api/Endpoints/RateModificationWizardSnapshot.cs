@@ -47,10 +47,10 @@ internal static class RateModificationWizardSnapshot
 
     private static JsonElement? FirstCargo(RateHeader rate)
     {
-        if (string.IsNullOrWhiteSpace(rate.CargoLinesJson)) return null;
+        if (string.IsNullOrWhiteSpace(rate.GetCargoLinesJson())) return null;
         try
         {
-            using var document = JsonDocument.Parse(rate.CargoLinesJson);
+            using var document = JsonDocument.Parse(rate.GetCargoLinesJson()!);
             return document.RootElement.ValueKind == JsonValueKind.Array && document.RootElement.GetArrayLength() > 0
                 ? document.RootElement[0].Clone() : null;
         }
@@ -200,10 +200,10 @@ internal static class RateModificationWizardSnapshot
     public static JsonElement? SellerCargoContext(RateHeader rate, JsonElement? requestContext)
     {
         if (HasCargoLines(requestContext)) return requestContext!.Value.Clone();
-        if (string.IsNullOrWhiteSpace(rate.CargoLinesJson)) return requestContext;
+        if (string.IsNullOrWhiteSpace(rate.GetCargoLinesJson())) return requestContext;
         try
         {
-            using var document = JsonDocument.Parse(rate.CargoLinesJson);
+            using var document = JsonDocument.Parse(rate.GetCargoLinesJson()!);
             if (document.RootElement.ValueKind != JsonValueKind.Array) return requestContext;
 
             var rows = document.RootElement.EnumerateArray()

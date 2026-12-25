@@ -29,7 +29,7 @@ internal static class RateRevisionSnapshotFactory
             rate.CurrencyId, rate.CurrencyName, rate.CurrencyCode, rate.ExchangeRatePurchase, rate.ExchangeRateSale,
             rate.ExchangeRateApplied, rate.ExchangeRateDate, rate.ExchangeRateSource, rate.FreeDays, rate.ValidFrom, rate.ValidTo,
             rate.ContainerQuantity, rate.ShipmentMode, rate.OperationType, rate.CargoValue, rate.StorageDays, rate.TotalPackages, rate.TotalPallets,
-            rate.TotalWeightKg, rate.TotalVolumeCbm, rate.KgPerCbm, rate.ChargeableQuantity, rate.CargoLinesJson,
+            rate.TotalWeightKg, rate.TotalVolumeCbm, rate.KgPerCbm, rate.ChargeableQuantity, CargoLinesJson = rate.GetCargoLinesJson(), CargoMeasurements = rate.GetCargoMeasurements(),
             rate.FinalBackupStorageIds,
             rate.Includes, rate.SubjectTo, rate.Excludes, rate.TransitTime, rate.RateType, UseAllInPresentation = rate.IsAllInPresentationEffective(), rate.ManualAllInPresentation,
             rate.PendingReapproval, rate.ReapprovalReason, rate.SellerReceivedAtUtc, rate.SellerReceivedBy,

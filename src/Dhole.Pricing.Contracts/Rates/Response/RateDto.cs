@@ -115,6 +115,7 @@ public sealed record RateDto(
     public DateTime? SellerReceivedAtUtc { get; init; }
     public Guid? SellerReceivedBy { get; init; }
     public int? StorageDays { get; init; }
+    public Dhole.Pricing.Contracts.Rates.RateCargoMeasurementDto? CargoMeasurements { get; init; }
     public decimal CargoValue { get; init; }
     public Guid? LclGroupAgentId { get; init; }
     public string? LclGroupAgentName { get; init; }

@@ -187,6 +187,11 @@ internal static class RateMappings
             ReapprovalReason = rate.ReapprovalReason,
             SellerReceivedAtUtc = rate.SellerReceivedAtUtc,
             SellerReceivedBy = rate.SellerReceivedBy,
+            CargoMeasurements = rate.GetCargoMeasurements() is { } cargo
+                ? new(new(cargo.Overrides.PhysicalVolumeCbm, cargo.Overrides.ChargeableVolumeCbm,
+                    cargo.Overrides.PhysicalWeightKg, cargo.Overrides.ChargeableWeightKg, cargo.Overrides.AirFactor),
+                    cargo.PhysicalVolumeCbm, cargo.ChargeableVolumeCbm, cargo.PhysicalWeightKg, cargo.ChargeableWeightKg)
+                : null,
             CargoValue = rate.CargoValue,
             LclGroupAgentId = rate.LclGroupAgentId,
             LclGroupAgentName = rate.LclGroupAgentName,
