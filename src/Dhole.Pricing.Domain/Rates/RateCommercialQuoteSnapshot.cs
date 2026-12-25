@@ -187,11 +187,11 @@ public sealed class RateCommercialQuoteSnapshot
             {
                 quantity = 1m;
             }
-            else if (isAirLcl && detail.ChargeBasis == ChargeBasis.PerLb && rate.TotalWeightKg > 0m)
+            else if (cargo is null && isAirLcl && detail.ChargeBasis == ChargeBasis.PerLb && rate.TotalWeightKg > 0m)
             {
                 // Present the price per KG and billable KG together; the
                 // persisted source tariff remains priced per pound.
-                quantity = cargo?.ChargeableWeightKg ?? rate.TotalWeightKg;
+                quantity = rate.TotalWeightKg;
                 unitSale *= PoundsPerKg;
                 unitCost *= PoundsPerKg;
             }

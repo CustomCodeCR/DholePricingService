@@ -197,8 +197,8 @@ public static class AcceptedQuoteSnapshot
                         originCountryCode, destinationCountryCode
                     },
                     cargo = new {
-                        weightKg = rate.TotalWeightKg,
-                        volumeCbm = rate.TotalVolumeCbm,
+                        weightKg = measurements?.PhysicalWeightKg ?? rate.TotalWeightKg,
+                        volumeCbm = measurements?.PhysicalVolumeCbm ?? rate.TotalVolumeCbm,
                         packages = rate.TotalPackages,
                         pallets = rate.TotalPallets,
                         chargeableQuantity = rate.ChargeableQuantity,
