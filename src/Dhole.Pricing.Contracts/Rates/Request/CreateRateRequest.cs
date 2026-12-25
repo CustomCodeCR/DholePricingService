@@ -79,4 +79,5 @@ public sealed record CreateRateRequest(
     public decimal? CargoValue { get; init; }
     public int? TransitDays { get; init; }
     public Guid? LclGroupAgentId { get; init; }
+    public Dhole.Pricing.Contracts.Rates.RateCargoOverrideDto? CargoMeasurements { get; init; }
 }

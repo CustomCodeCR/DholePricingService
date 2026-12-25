@@ -1,3 +1,7 @@
+## [4.7.0] - 2026-12-25
+
+- Persiste las medidas físicas y cobrables de carga, recalcula cantidades de servicio y conserva la evidencia en snapshots y revisiones.
+
 ## [4.6.0] - 2026-12-25
 
 - Registra validaciones totales o parciales y solicitudes de corrección por campo. Vincula la modificación de QUO con su reaprobación y conciliación automática.

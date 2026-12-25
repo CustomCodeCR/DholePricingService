@@ -163,7 +163,8 @@ public sealed class RateCommercialQuoteSnapshot
     public static RateCommercialQuoteSnapshot Create(RateHeader rate)
     {
         var isAirLcl = DetectAirLcl(rate);
-        var miamiCft = CalculateLegacyMiamiBillableCft(rate);
+        var cargo = rate.GetCargoMeasurements();
+        var miamiCft = CalculateLegacyMiamiBillableCft(rate, cargo?.Overrides.ChargeableVolumeCbm);
         var projections = new Dictionary<Guid, RateCommercialLineSnapshot>();
 
         foreach (var detail in rate.RateDetails)
@@ -186,7 +187,7 @@ public sealed class RateCommercialQuoteSnapshot
             {
                 quantity = 1m;
             }
-            else if (isAirLcl && detail.ChargeBasis == ChargeBasis.PerLb && rate.TotalWeightKg > 0m)
+            else if (cargo is null && isAirLcl && detail.ChargeBasis == ChargeBasis.PerLb && rate.TotalWeightKg > 0m)
             {
                 // Present the price per KG and billable KG together; the
                 // persisted source tariff remains priced per pound.
@@ -379,13 +380,13 @@ public sealed class RateCommercialQuoteSnapshot
         rate.ShipmentMode == ShipmentMode.Lcl
         && (rate.RateDetails.Any(detail => detail.CostDetailType == CostDetailType.Freight
                 && detail.ChargeBasis is ChargeBasis.PerKg or ChargeBasis.PerLb or ChargeBasis.Per100Kg)
-            || Regex.IsMatch(rate.CargoLinesJson ?? string.Empty,
+            || Regex.IsMatch(rate.GetCargoLinesJson() ?? string.Empty,
                 @"a[eé]re[ao]|aviaci[oó]n|aeropuerto|airport|vuelos?",
                 RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)
             || (Regex.IsMatch(rate.PolName ?? string.Empty, @"\([A-Z]{3}\)")
                 && Regex.IsMatch(rate.PoeName ?? string.Empty, @"\([A-Z]{3}\)")));
 
-    private static decimal? CalculateLegacyMiamiBillableCft(RateHeader rate)
+    private static decimal? CalculateLegacyMiamiBillableCft(RateHeader rate, decimal? manualVolume = null)
     {
         if (rate.ShipmentMode != ShipmentMode.Lcl) return null;
         var pol = (rate.PolCode ?? string.Empty).Trim().ToUpperInvariant();
@@ -398,12 +399,13 @@ public sealed class RateCommercialQuoteSnapshot
                 || detail.Notes?.Contains("Plan Miami:", StringComparison.OrdinalIgnoreCase) == true));
         if (!hasMatrixFreight) return null;
 
+        if (manualVolume.HasValue) return manualVolume.Value * CftPerCbm;
         var volume = Math.Max(rate.TotalVolumeCbm, 0m);
-        if (!string.IsNullOrWhiteSpace(rate.CargoLinesJson))
+        if (!string.IsNullOrWhiteSpace(rate.GetCargoLinesJson()))
         {
             try
             {
-                using var doc = JsonDocument.Parse(rate.CargoLinesJson);
+                using var doc = JsonDocument.Parse(rate.GetCargoLinesJson()!);
                 if (doc.RootElement.ValueKind == JsonValueKind.Array)
                 {
                     decimal total = 0m;
@@ -424,7 +426,7 @@ public sealed class RateCommercialQuoteSnapshot
         var little = rate.RateDetails.Any(detail =>
             detail.Notes?.Contains("Plan Miami: LITTLE", StringComparison.OrdinalIgnoreCase) == true);
         var billableCft = little ? volumeCft
-            : Math.Max(volumeCft, Math.Max(rate.TotalWeightKg, 0m) / MiamiKgPerCft);
+            : Math.Max(volumeCft, Math.Max(rate.GetCargoMeasurements()?.ChargeableWeightKg ?? rate.TotalWeightKg, 0m) / MiamiKgPerCft);
         return billableCft > 0m ? billableCft : null;
     }
 
