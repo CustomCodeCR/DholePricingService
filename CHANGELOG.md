@@ -1,3 +1,7 @@
+## [4.9.0] - 2026-12-25
+
+- Conserva el historial de decisiones y recibe las correcciones de Operations en la misma solicitud.
+
 ## [4.8.0] - 2026-12-25
 
 - Publica el servicio y los anclajes de cada rubro de costo en las instantáneas de QUO para Operations.
