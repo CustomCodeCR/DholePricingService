@@ -1,3 +1,5 @@
+using Dhole.Pricing.Application.Abstractions.Repositories;
+using Dhole.Pricing.Domain.Costs.Entities;
 using System.Text.Json;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Domain.Rates;
@@ -127,7 +129,12 @@ public static class AcceptedQuoteSnapshot
         return expected == (actual == "AIRCONSOL" ? "AIR" : actual);
     }
 
-    public static object Build(RateHeader rate, Guid quoteId, Guid? acceptedActor, Guid? historicalActor = null, string? historicalIdtra = null, IReadOnlyList<string>? historicalIdtras = null, Guid? manualCaseId = null, Guid? quoteLinkRequestId = null, IReadOnlyList<Guid>? recoveredDocumentStorageIds = null, string? originCountryCode = null, string? destinationCountryCode = null)
+    public static async Task<IReadOnlyDictionary<Guid, Cost>?> LoadCostReferencesAsync(
+        RateHeader rate, ICostRepository? costs, CancellationToken ct) =>
+        costs is null ? null : await costs.GetOperationalReferencesAsync(
+            rate.RateDetails.Select(x => x.CostId).OfType<Guid>().Distinct().ToArray(), ct);
+
+    public static object Build(RateHeader rate, Guid quoteId, Guid? acceptedActor, Guid? historicalActor = null, string? historicalIdtra = null, IReadOnlyList<string>? historicalIdtras = null, Guid? manualCaseId = null, Guid? quoteLinkRequestId = null, IReadOnlyList<Guid>? recoveredDocumentStorageIds = null, string? originCountryCode = null, string? destinationCountryCode = null, IReadOnlyDictionary<Guid, Cost>? costReferences = null)
     {
         var commercial = RateCommercialQuoteSnapshot.Create(rate);
         // Snapshot only persisted commercial evidence. No tariff or amount is recomputed here.
@@ -235,9 +242,20 @@ public static class AcceptedQuoteSnapshot
                     }).ToArray(),
                     costLines = rate.RateDetails.Select(item => {
                         var line = commercial.For(item);
+                        var source = item.CostId is Guid costId ? costReferences?.GetValueOrDefault(costId) : null;
+                        var services = source?.Services.Where(x => rate.RateServices.Any(y => y.ServiceId == x.ServiceId))
+                            .Select(x => new { x.ServiceId, x.ServiceCode, x.ServiceName }).ToArray();
+                        var service = services is [var match] ? match : null;
                         return new {
                         rateDetailId = item.Id,
                         sourceCostId = item.CostId,
+                        serviceId = service?.ServiceId,
+                        serviceCode = service?.ServiceCode,
+                        serviceName = service?.ServiceName,
+                        portRole = source?.PortRole?.ToString(),
+                        locationId = source?.PortId,
+                        fromLocationId = source?.PolId,
+                        toLocationId = source?.PodId ?? source?.PoeId,
                         description = item.Name,
                         costType = item.CostType.ToString(),
                         costDetailType = item.CostDetailType.ToString(),

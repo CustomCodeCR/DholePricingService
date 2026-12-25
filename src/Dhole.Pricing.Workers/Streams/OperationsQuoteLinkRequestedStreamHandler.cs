@@ -1,3 +1,4 @@
+using Dhole.Pricing.Persistence.Repositories;
 using Dhole.Pricing.Application.Abstractions.Services;
 using System.Data;
 using CustomCodeFramework.Redis.Streams.Abstractions;
@@ -110,7 +111,8 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
                     var countries = await AcceptedQuoteSnapshot.ResolveRoadCountriesAsync(rate, catalog, cancellationToken);
                     await outbox.WriteAsync("pricing.quote.linked.v1", "pricing.quote.linked.v1",
                         AcceptedQuoteSnapshot.Build(rate, parent, null, request.RequestedBy, request.Idtra, ids, request.CaseId, request.RequestId,
-                            originCountryCode: countries.Origin, destinationCountryCode: countries.Destination),
+                            originCountryCode: countries.Origin, destinationCountryCode: countries.Destination,
+                            costReferences: await AcceptedQuoteSnapshot.LoadCostReferencesAsync(rate, new CostRepository(db), cancellationToken)),
                         correlation, cancellationToken);
                 }
                 else

@@ -1,3 +1,7 @@
+## [4.8.0] - 2026-12-25
+
+- Publica el servicio y los anclajes de cada rubro de costo en las instantáneas de QUO para Operations.
+
 ## [4.7.0] - 2026-12-25
 
 - Persiste las medidas físicas y cobrables de carga, recalcula cantidades de servicio y conserva la evidencia en snapshots y revisiones.
