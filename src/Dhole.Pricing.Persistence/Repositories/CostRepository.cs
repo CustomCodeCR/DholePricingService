@@ -29,6 +29,12 @@ public sealed class CostRepository(ServiceDbContext dbContext)
             cost => cost.IsDeleted ? "Deleted" : cost.IsActive ? "Active" : "Inactive");
     }
 
+    public async Task<IReadOnlyDictionary<Guid, Cost>> GetOperationalReferencesAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken) =>
+        ids.Count == 0 ? new Dictionary<Guid, Cost>() :
+        await dbContext.Costs.IgnoreQueryFilters().AsNoTracking().Include(x => x.Services)
+            .Where(x => ids.Contains(x.Id)).ToDictionaryAsync(x => x.Id, cancellationToken);
+
     public Task<Cost?> GetByIdWithIncotermsAsync(
         Guid id,
         CancellationToken cancellationToken = default

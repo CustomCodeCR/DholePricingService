@@ -14,6 +14,9 @@ public interface ICostRepository : IRepository<Cost, Guid>
         CancellationToken cancellationToken = default
     );
 
+    Task<IReadOnlyDictionary<Guid, Cost>> GetOperationalReferencesAsync(
+        IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
+
     Task<Cost?> GetByIdWithIncotermsAsync(
         Guid id,
         CancellationToken cancellationToken = default
