@@ -1,3 +1,7 @@
+## [4.5.0] - 2026-12-24 (MINOR; candidato Fase 1)
+
+- Proyecta el alcance comercial contratado y sus evidencias en el snapshot aceptado de Pricing; sin modificar cotizaciones, importes ni reglas de venta.
+
 ## [4.4.13] - 2026-12-23 (PATCH P0)
 
 - Promoción selectiva del hotfix de reserva y aceptación QUO ↔ IDTRA; confirmación durable en ambos servicios, reintentos idempotentes y motivo de rechazo. CI y staging aprobados; prueba autenticada del caso FERHER pendiente. Excluye cambios independientes de dimensiones, Dynamics, F10 y migración relacional.
