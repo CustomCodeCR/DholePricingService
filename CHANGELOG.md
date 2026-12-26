@@ -1,3 +1,7 @@
+## [4.10.8] - 2026-12-26
+
+- Reintenta de forma idempotente la conciliación de la revisión aceptada de RENAPA y conserva la solicitud activa hasta la confirmación de Operations.
+
 ## [4.10.7] - 2026-12-26
 
 - Compara valores comerciales normalizados y protege decisiones vigentes frente a confirmaciones tardías.

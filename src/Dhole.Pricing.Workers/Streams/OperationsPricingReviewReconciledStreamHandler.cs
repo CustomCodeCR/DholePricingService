@@ -30,8 +30,8 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
         var acceptedRevision = result.SavedRevision.HasValue;
         var applies = acceptedRevision
             ? review.Status == "REVISION_REQUIRED" &&
-                (review.Version == result.Version || result.AmendmentVersion.HasValue &&
-                    review.Version > result.Version && review.PreparedRevisionNumber == result.SavedRevision)
+                review.PreparedRevisionNumber == result.SavedRevision &&
+                (review.Version == result.Version || result.AmendmentVersion.HasValue && review.Version > result.Version)
             : (review.WorkStatus == "AwaitingOperations" &&
                 (review.Version == result.Version || (result.DirectFieldDecision && review.AwaitsFieldDecision(result.Version)))) ||
                 (result.DirectFieldDecision && review.IsOpen && !review.PreparedRevisionNumber.HasValue &&
