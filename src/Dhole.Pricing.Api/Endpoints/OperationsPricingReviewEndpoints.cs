@@ -260,6 +260,9 @@ public static class OperationsPricingReviewEndpoints
                     {
                         fieldEvidence = rows.EnumerateArray().Where(x => input.Fields.Contains(x.GetProperty("Field").GetString()))
                             .Select(x => x.Clone()).ToArray();
+                        if (fieldEvidence.Sum(x => x.GetRawText().Length) > 240000)
+                            return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_SELECTION_TOO_LARGE",
+                                message = "La selección contiene demasiada evidencia. Valide las diferencias en grupos más pequeños." });
                         review.SetPendingFieldDecision(input.Fields);
                     }
                     else review.ClearLease();
