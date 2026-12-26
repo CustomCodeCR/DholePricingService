@@ -155,6 +155,54 @@ public sealed class CostPricingRulesTests
         Incoterms: Array.Empty<CostIncotermDto>(), PricingRulesJson: json);
 
     [TestMethod]
+    public void WizardBundle_UsesConfiguredNorRuleAndDoesNotReuseDryVanTier()
+    {
+        var dv = Guid.Parse("c1300000-0000-4000-8000-000000000002");
+        var nor = Guid.Parse("c1300000-0000-4000-8000-000000000015");
+        var dryVan = new CostPricingRule("ContainerType", null, null, dv, 350m, 350m);
+        var master = WizardMaster(CostPricingRules.Normalize(JsonSerializer.Serialize(new[] { dryVan })));
+        Assert.AreEqual(0, CostWizardTierProjection.ResolveApplicable([master], 36000, 2506, nor, null).Count);
+        var priced = CostWizardTierProjection.ResolveApplicable(
+            [master with { PricingRulesJson = CostPricingRules.Normalize(JsonSerializer.Serialize(new[] {
+                dryVan, new CostPricingRule("ContainerType", null, null, nor, 41m, 53m)
+            })) }], 36000, 2506, nor, null).Single();
+        Assert.AreEqual(master.Id, priced.Id);
+        Assert.AreEqual(41m, priced.CostAmount);
+        Assert.AreEqual(53m, priced.SaleAmount);
+        Assert.IsTrue(priced.TierUnitResolved);
+    }
+
+    [TestMethod]
+    [DataRow(500, 40000)]
+    [DataRow(501, 60000)]
+    public void WizardBundle_CrcAgencyUsesWeightBoundaryAndShipmentBasis(int kg, int expected)
+    {
+        var master = WizardMaster(CostPricingRules.Normalize(JsonSerializer.Serialize(new[] {
+            new CostPricingRule("WeightKg", 1, 500, null, 40000, 40000),
+            new CostPricingRule("WeightKg", 501, null, null, 60000, 60000)
+        }))) with { CurrencyCode = "CRC", ChargeBasis = "PerShipment", ShipmentModes = ["Lcl", "Ltl", "AirConsol"] };
+        var priced = CostWizardTierProjection.ResolveApplicable([master], kg, null, null, null).Single();
+        Assert.AreEqual((decimal)expected, priced.CostAmount);
+        Assert.AreEqual((decimal)expected, priced.SaleAmount);
+        Assert.AreEqual("PerShipment", priced.ChargeBasis);
+        Assert.AreEqual("CRC", priced.CurrencyCode);
+    }
+
+    [TestMethod]
+    public void WizardBundle_PerUnitPricingDoesNotApplyWeightOrStorageTwice()
+    {
+        var weight = WizardMaster(CostPricingRules.Normalize(JsonSerializer.Serialize(new[] {
+            new CostPricingRule("WeightKg", 1m, null, null, 4m, 5m, "PerKg")
+        }))) with { ChargeBasis = "PerKg" };
+        var storage = WizardMaster(CostPricingRules.Normalize(JsonSerializer.Serialize(new[] {
+            new CostPricingRule("Packages", 1m, null, null, 8m, 12m, "PerExtraDay", 3)
+        }))) with { ChargeBasis = "PerDay" };
+        var priced = CostWizardTierProjection.ResolveApplicable([weight, storage], 15m, 3, null, 7).ToArray();
+        Assert.AreEqual(60m, priced[0].CostAmount * 15);
+        Assert.AreEqual(32m, decimal.Round(priced[1].CostAmount * 7, 6));
+    }
+
+    [TestMethod]
     public void WizardBundle_Uses40HcAmounts_AndPreservesRawCatalogSnapshot()
     {
         var dv20 = Guid.NewGuid();

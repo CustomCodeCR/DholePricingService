@@ -6,5 +6,8 @@ namespace Dhole.Pricing.Contracts.Costs.Response;
 /// </summary>
 public sealed record CostWizardBundleDto(
     IReadOnlyCollection<CostSelectDto> Catalog,
-    IReadOnlyCollection<CostSelectDto> Applicable
+    IReadOnlyCollection<CostSelectDto> Applicable,
+    IReadOnlyCollection<CostRuleGapDto>? MissingCostRules = null
 );
+
+public sealed record CostRuleGapDto(Guid CostId, string Name, string CostType, string Code, IReadOnlyCollection<Guid> ServiceIds);

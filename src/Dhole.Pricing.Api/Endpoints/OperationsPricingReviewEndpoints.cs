@@ -19,7 +19,7 @@ namespace Dhole.Pricing.Api.Endpoints;
 /// Reviewing a request never rewrites an accepted quotation or grants low-margin approval.</summary>
 public static class OperationsPricingReviewEndpoints
 {
-    public sealed record DecisionRequest(string Outcome, string Reason, long ExpectedVersion, string[]? Fields = null, Guid? LeaseToken = null);
+    public sealed record DecisionRequest(string Outcome, string? Reason, long ExpectedVersion, string[]? Fields = null, Guid? LeaseToken = null);
     public sealed record SavedRevisionRequest(Guid RateId, int RevisionNumber);
     public sealed record WorkLeaseRequest(Guid? Token, bool RecoverOwnLease = false);
     public sealed record WorkStatusRequest(Guid Token, string WorkStatus);
@@ -207,10 +207,13 @@ public static class OperationsPricingReviewEndpoints
             var userId = UserId(http.User);
             if (userId == Guid.Empty) return Results.Forbid();
             var decision = input.Outcome?.Trim().ToUpperInvariant() ?? "";
-            if (decision is not ("NO_PRICE_CHANGE_REQUIRED" or "REVISION_REQUIRED" or "REJECTED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED") ||
-                string.IsNullOrWhiteSpace(input.Reason) ||
-                input.Reason.Trim().Length is < 10 or > 2000 ||
-                input.ExpectedVersion < 1)
+            var apply = decision == "APPLY";
+            var direct = decision == "DOES_NOT_APPLY";
+            if (direct) decision = "NO_PRICE_CHANGE_REQUIRED";
+            var reason = direct ? "Pricing autorizó la diferencia sin cambio de tarifa." : input.Reason?.Trim();
+            if ((!apply && decision is not ("NO_PRICE_CHANGE_REQUIRED" or "REVISION_REQUIRED" or "REJECTED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED")) ||
+                (!apply && (reason is null || reason.Length is < 10 or > 2000)) ||
+                ((direct || apply) && input.Fields is not { Length: 1 }) || input.ExpectedVersion < 1)
                 return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID" });
 
             // The review, business Outbox and realtime invalidation are tracked by the
@@ -229,7 +232,7 @@ public static class OperationsPricingReviewEndpoints
             var isDiscrepancy = review.ServiceCode == "QUOTE_DISCREPANCY";
             if (isDiscrepancy)
             {
-                if (decision is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED") ||
+                if ((!apply && decision is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED")) ||
                     review.WorkStatus is "AwaitingOperations" or "CorrectionRequested" || review.PreparedRevisionNumber.HasValue ||
                     !CanUpdateRate(http.User) || !review.OwnsLease(userId, input.LeaseToken ?? Guid.Empty, DateTimeOffset.UtcNow))
                     return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
@@ -244,34 +247,45 @@ public static class OperationsPricingReviewEndpoints
                     input.Fields.Any(field => !rows.EnumerateArray().Any(row => row.GetProperty("Field").GetString() == field &&
                         row.GetProperty("Status").GetString() == "CHANGED")))
                     return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
-                review.ClearLease();
-                review.WorkStatus = "AwaitingOperations";
-                review.WorkVersion++;
+                if (apply)
+                {
+                    var row = rows.EnumerateArray().Single(x => x.GetProperty("Field").GetString() == input.Fields[0]);
+                    review.SetApplication(row);
+                }
+                else
+                {
+                    review.ClearLease();
+                    review.WorkStatus = "AwaitingOperations";
+                    review.WorkVersion++;
+                }
             }
             else
             {
-                if (decision is "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED")
+                if (direct || apply || decision is "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED")
                     return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID" });
                 review.Status = decision;
                 if (!review.IsOpen) { review.ClearLease(); review.WorkStatus = null; review.WorkVersion++; }
             }
-            review.DecisionReason = input.Reason.Trim();
-            review.DecidedAtUtc = DateTimeOffset.UtcNow;
-            review.DecidedBy = userId;
             review.Version++;
+            if (!apply)
+            {
+                review.DecisionReason = reason;
+                review.DecidedAtUtc = DateTimeOffset.UtcNow;
+                review.DecidedBy = userId;
 
-            await integrationEvents.WriteAsync(
-                "pricing.operations-review.resolved.v1",
-                "pricing.operations-review.resolved.v1",
-                new {
-                    pricingReviewId = review.Id,
-                    review.OperationsRequestId, review.CaseId, review.CompanyId,
-                    review.ServiceId, review.QuoteId, review.AcceptedOptionId,
-                    status = decision, review.DecidedBy, review.DecidedAtUtc, fields = input.Fields,
-                    review.DecisionReason, review.Version, amendmentVersion = review.EvidenceAmendmentVersion()
-                },
-                correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
-                cancellationToken: ct);
+                await integrationEvents.WriteAsync(
+                    "pricing.operations-review.resolved.v1",
+                    "pricing.operations-review.resolved.v1",
+                    new {
+                        pricingReviewId = review.Id,
+                        review.OperationsRequestId, review.CaseId, review.CompanyId,
+                        review.ServiceId, review.QuoteId, review.AcceptedOptionId,
+                        status = decision, review.DecidedBy, review.DecidedAtUtc, fields = input.Fields, directFieldDecision = direct,
+                        review.DecisionReason, review.Version, amendmentVersion = review.EvidenceAmendmentVersion()
+                    },
+                    correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
+                    cancellationToken: ct);
+            }
             try
             {
                 await db.SaveChangesAsync(ct);
@@ -282,7 +296,7 @@ public static class OperationsPricingReviewEndpoints
             }
             return Results.Ok(new {
                 review.Id, review.OperationsRequestId,
-                review.Status, review.Version, review.DecidedAtUtc
+                review.Status, review.Version, review.DecidedAtUtc, evidenceJson = apply ? review.EvidenceJson : null
             });
         });
         // Separate from commercial acceptance: send the persisted cost projection

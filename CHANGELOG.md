@@ -1,3 +1,7 @@
+## [4.10.1] - 2026-12-25
+
+- Persiste decisiones por campo y calcula importes por tramo con su base de cobro, informando las reglas faltantes.
+
 ## [4.10.0] - 2026-12-25
 
 - Procesa confirmaciones de conciliación aunque llegue antes una actualización operativa y protege la revisión preparada hasta la aceptación.
