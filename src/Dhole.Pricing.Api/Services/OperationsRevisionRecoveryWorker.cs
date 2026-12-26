@@ -76,19 +76,22 @@ public sealed class OperationsRevisionRecoveryWorker(
             from review in db.OperationsReviewRequests.AsNoTracking()
             join rate in db.RateHeaders.AsNoTracking() on review.AcceptedOptionId equals (Guid?)rate.Id
             where review.Status == "REVISION_REQUIRED" && review.ServiceCode == "QUOTE_DISCREPANCY" &&
-                review.DecidedBy.HasValue && review.DecisionReason != null &&
-                (review.DecisionReason.StartsWith("Revisión ") && (
-                    ((review.PreparedRevisionNumber == rate.RevisionNumber || review.PreparedRevisionNumber == null) &&
-                        rate.Status == RateStatus.AcceptedByClient &&
-                        !rate.PendingReapproval && !rate.RequiredApproval && rate.AcceptedAtUtc.HasValue &&
-                        !db.OutboxMessages.Any(message => message.EventName == RevisionSavedEvent &&
-                            message.CorrelationId == "pricing-review:" + review.OperationsRequestId.ToString() +
-                                ":reconcile-r" + rate.RevisionNumber.ToString() + "-74512") &&
+                review.DecidedBy.HasValue &&
+                ((rate.Status == RateStatus.AcceptedByClient &&
+                    !rate.PendingReapproval && !rate.RequiredApproval && rate.AcceptedAtUtc.HasValue &&
+                    (review.PreparedRevisionNumber == rate.RevisionNumber ||
+                     review.PreparedRevisionNumber == null && review.DecisionReason != null &&
+                        review.DecisionReason.StartsWith("Revisión ") &&
                         (review.DecisionReason.EndsWith("pendiente de envío y reaprobación.") ||
                          review.DecisionReason.EndsWith("reaprobada; conciliación operativa pendiente.") ||
-                         review.PreparedRevisionNumber == null && review.DecisionReason.EndsWith("guardada; conciliación operativa pendiente."))) ||
-                    (review.PreparedRevisionNumber == null && rate.PendingReapproval && rate.ReapprovalReason == "Solicitado por operativo" &&
-                        review.DecisionReason.EndsWith("guardada; conciliación operativa pendiente.")))) &&
+                         review.DecisionReason.EndsWith("guardada; conciliación operativa pendiente."))) &&
+                    !db.OutboxMessages.Any(message => message.EventName == RevisionSavedEvent &&
+                        message.CorrelationId == "pricing-review:" + review.OperationsRequestId.ToString() +
+                            ":reconcile-r" + rate.RevisionNumber.ToString() + "-74512")) ||
+                 (review.PreparedRevisionNumber == null && rate.PendingReapproval &&
+                    rate.ReapprovalReason == "Solicitado por operativo" && review.DecisionReason != null &&
+                    review.DecisionReason.StartsWith("Revisión ") &&
+                    review.DecisionReason.EndsWith("guardada; conciliación operativa pendiente."))) &&
                 (review.PreparedRevisionNumber.HasValue || review.LockExpiresAtUtc == null || review.LockExpiresAtUtc <= now) &&
                 !rate.IsDeleted && rate.RevisionNumber >= 2
             orderby review.DecidedAtUtc descending
