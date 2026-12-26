@@ -35,7 +35,8 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
             : (review.WorkStatus == "AwaitingOperations" &&
                 (review.Version == result.Version || (result.DirectFieldDecision && review.AwaitsFieldDecision(result.Version)))) ||
                 (result.DirectFieldDecision && review.IsOpen && !review.PreparedRevisionNumber.HasValue &&
-                    review.WorkStatus != "AwaitingOperations" && result.AmendmentVersion > review.EvidenceAmendmentVersion() &&
+                    review.WorkStatus != "AwaitingOperations" && result.Version == review.Version &&
+                    result.AmendmentVersion > review.EvidenceAmendmentVersion() &&
                     result.EvidenceJson is not null);
         var newerEvidence = result.AmendmentVersion < review.EvidenceAmendmentVersion();
         var incoming = applies && !newerEvidence ? result.EvidenceJson : null;
