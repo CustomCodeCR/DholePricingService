@@ -227,6 +227,7 @@ public static class OperationsPricingReviewEndpoints
             var direct = decision == "DOES_NOT_APPLY";
             var requestAction = decision is "RETURN_REQUEST" or "CANCEL_REQUEST";
             var restore = false;
+            var eventFields = input.Fields;
             if (decision == "RETURN_REQUEST") decision = "CORRECTION_REQUESTED";
             if (decision == "CANCEL_REQUEST") decision = "REJECTED";
             if (direct) decision = "NO_PRICE_CHANGE_REQUIRED";
@@ -283,9 +284,10 @@ public static class OperationsPricingReviewEndpoints
                     row.GetProperty("Status").GetString() == "CHANGED").ToArray();
                 if (selectedRows.Length != input.Fields.Length)
                 {
-                    if (!apply || selectedRows.Length != 0 ||
-                        !evidence.RootElement.TryGetProperty("pricingDecisions", out var decisions) ||
-                        input.Fields.Any(field => decisions.EnumerateArray().Reverse().FirstOrDefault(item =>
+                    var activeFields = selectedRows.Select(row => row.GetProperty("Field").GetString()).ToHashSet(StringComparer.Ordinal);
+                    eventFields = input.Fields.Where(field => !activeFields.Contains(field)).ToArray();
+                    if (!apply || !evidence.RootElement.TryGetProperty("pricingDecisions", out var decisions) ||
+                        eventFields.Any(field => decisions.EnumerateArray().Reverse().FirstOrDefault(item =>
                             item.TryGetProperty("Field", out var key) && key.GetString() == field) is not { ValueKind: JsonValueKind.Object } latest ||
                             latest.GetProperty("outcome").GetString() is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION")))
                         return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
@@ -296,6 +298,9 @@ public static class OperationsPricingReviewEndpoints
                 }
                 if (apply)
                 {
+                    if (!restore && selectedRows.All(review.HasApplication))
+                        return Results.Ok(new { review.Id, review.OperationsRequestId, review.Status, review.Version,
+                            review.WorkStatus, review.WorkVersion, review.DecidedAtUtc, review.EvidenceJson });
                     foreach (var row in selectedRows) review.RecordApplication(row, userId, DateTimeOffset.UtcNow);
                 }
                 else
@@ -307,7 +312,6 @@ public static class OperationsPricingReviewEndpoints
                         if (fieldEvidence.Sum(x => x.GetRawText().Length) > 240000)
                             return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_SELECTION_TOO_LARGE",
                                 message = "La selección contiene demasiada evidencia. Valide las diferencias en grupos más pequeños." });
-                        review.RemoveApplications(input.Fields);
                         review.SetPendingFieldDecision(input.Fields);
                     }
                     else review.ClearLease();
@@ -336,7 +340,7 @@ public static class OperationsPricingReviewEndpoints
                         pricingReviewId = review.Id,
                         review.OperationsRequestId, review.CaseId, review.CompanyId,
                         review.ServiceId, review.QuoteId, review.AcceptedOptionId,
-                        status = decision, review.DecidedBy, review.DecidedAtUtc, fields = input.Fields, directFieldDecision = direct || restore, fieldEvidence, requestAction,
+                        status = decision, review.DecidedBy, review.DecidedAtUtc, fields = eventFields, directFieldDecision = direct || restore, fieldEvidence, requestAction,
                         review.DecisionReason, review.Version, amendmentVersion = review.EvidenceAmendmentVersion()
                     },
                     correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",

@@ -72,6 +72,7 @@ public sealed class PricingOperationsReviewRequest
 
     public void RecordApplication(JsonElement row, Guid reviewer, DateTimeOffset at)
     {
+        if (HasApplication(row)) return;
         SetApplication(row);
         var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
         var decisions = evidence["pricingDecisions"] as JsonArray;
@@ -104,14 +105,46 @@ public sealed class PricingOperationsReviewRequest
                 row["Field"]?.GetValue<string>() is { } field && applications?.ContainsKey(field) != true);
     }
 
+    public bool HasApplication(JsonElement row)
+    {
+        var applications = JsonNode.Parse(EvidenceJson!)?["pricingApplications"];
+        return applications?[row.GetProperty("Field").GetString()!] is JsonObject previous &&
+            SameApplication(row.GetProperty("Field").GetString()!, previous, ApplicationValues(JsonNode.Parse(row.GetRawText())!));
+    }
+
     private static JsonObject ApplicationValues(JsonNode row) => new()
     {
         ["Quoted"] = row["Quoted"]?.DeepClone(),
         ["Current"] = row["Current"]?.DeepClone(),
         ["ReferenceFingerprint"] = row["ReferenceFingerprint"]?.DeepClone(),
         ["CostValue"] = row["CostValue"]?.DeepClone(),
-        ["MeasurementValue"] = row["MeasurementValue"]?.DeepClone()
+        ["MeasurementValue"] = row["MeasurementValue"]?.DeepClone(),
+        ["AdditionalCost"] = row["AdditionalCost"]?.DeepClone(),
+        ["SourceCostId"] = row["SourceCostId"]?.DeepClone()
     };
+
+    private static bool SameApplication(string field, JsonNode previous, JsonNode current)
+    {
+        if (previous["ReferenceFingerprint"] is not null || current["ReferenceFingerprint"] is not null)
+            return JsonNode.DeepEquals(previous["ReferenceFingerprint"], current["ReferenceFingerprint"]);
+        if (field.StartsWith("service:", StringComparison.Ordinal))
+            return (previous["Quoted"] is null) == (current["Quoted"] is null) &&
+                (previous["Current"] is null) == (current["Current"] is null);
+        if (previous["AdditionalCost"] is not null && !JsonNode.DeepEquals(previous["AdditionalCost"], current["AdditionalCost"]) ||
+            previous["SourceCostId"] is not null && !JsonNode.DeepEquals(previous["SourceCostId"], current["SourceCostId"])) return false;
+        if (previous["CostValue"] is not null && current["CostValue"] is not null)
+            return JsonNode.DeepEquals(previous["CostValue"], current["CostValue"]);
+        string? Text(JsonNode value, string key)
+        {
+            var text = value[key]?.GetValue<string>()?.Trim();
+            return field.StartsWith("cost:", StringComparison.Ordinal)
+                ? text?.Split("; motivo: ", 2, StringSplitOptions.None)[0] : text;
+        }
+        return (previous["MeasurementValue"] is null || current["MeasurementValue"] is null ||
+                JsonNode.DeepEquals(previous["MeasurementValue"], current["MeasurementValue"])) &&
+            string.Equals(Text(previous, "Quoted"), Text(current, "Quoted"), StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(Text(previous, "Current"), Text(current, "Current"), StringComparison.OrdinalIgnoreCase);
+    }
 
     public string? IncomingEvidence()
     {
@@ -139,7 +172,7 @@ public sealed class PricingOperationsReviewRequest
             {
                 var field = row["Field"]?.GetValue<string>();
                 if (field is not null && applications[field] is JsonNode previous &&
-                    JsonNode.DeepEquals(previous, ApplicationValues(row))) current[field] = previous.DeepClone();
+                    SameApplication(field, previous, ApplicationValues(row))) current[field] = previous.DeepClone();
             }
             if (current.Count > 0) node["pricingApplications"] = current;
         }

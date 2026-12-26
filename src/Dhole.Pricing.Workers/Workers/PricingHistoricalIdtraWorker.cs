@@ -25,6 +25,7 @@ internal sealed class PricingHistoricalIdtraWorker(
     public async Task ExecuteAsync(IWorkerExecutionContext context, CancellationToken ct)
     {
         await RecoverMissingAcceptanceAsync(ct);
+        await RecoverLinkedRevisionsAsync(ct);
         if (!configuration.GetValue("Pricing:HistoricalIdtra:Enabled", true)) return;
         // Do not fabricate a commercial acceptance date or associate an ambiguous
         // legacy identifier. Surface excluded records in the migration log.
@@ -327,6 +328,80 @@ internal sealed class PricingHistoricalIdtraWorker(
             correlation, ct);
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Reconstructed missing acceptance from committed audit for QUO {QuoteNumber}", rate.QuoNumber);
+    }
+
+    private async Task RecoverLinkedRevisionsAsync(CancellationToken ct)
+    {
+        const string eventName = "pricing.quote.accepted.v1";
+        const string prefix = "linked-acceptance-recovery-v1:";
+        const int batch = 100;
+        for (var offset = 0; ; offset += batch)
+        {
+            var ids = await db.RateHeaders.AsNoTracking().Where(rate => !rate.IsDeleted &&
+                rate.Status == RateStatus.AcceptedByClient && !rate.PendingReapproval && !rate.RequiredApproval &&
+                rate.AcceptedAtUtc != null && rate.RevisionNumber > 1 &&
+                (rate.OperationalIdtraOverride ? rate.OperationalIdtraNumber != null && rate.OperationalIdtraNumber != "" :
+                    rate.ConfirmedOperationsIdtras != null && rate.ConfirmedOperationsIdtras != ""))
+                .OrderBy(rate => rate.Id).Skip(offset).Take(batch).Select(rate => rate.Id).ToArrayAsync(ct);
+            if (ids.Length == 0) return;
+            foreach (var id in ids)
+            {
+                try
+                {
+                    await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+                    {
+                        db.ChangeTracker.Clear();
+                        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
+                        await db.Database.SqlQueryRaw<Guid>("""SELECT id AS "Value" FROM pricing."RateHeaders" WHERE id = {0} FOR UPDATE""", id).ToArrayAsync(ct);
+                        var rate = await db.RateHeaders.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && !x.IsDeleted &&
+                            x.Status == RateStatus.AcceptedByClient && !x.PendingReapproval && !x.RequiredApproval, ct);
+                        var binding = rate?.OperationalIdtraOverride == true ? rate.OperationalIdtraNumber : rate?.ConfirmedOperationsIdtras;
+                        if (rate?.AcceptedAtUtc is not DateTime acceptedAt ||
+                            !AcceptedQuoteSnapshot.TryReadHistoricalIdtras(binding, out var idtras)) return;
+                        var originalKey = $"quote-accepted:{id:D}:{rate.RevisionNumber}";
+                        var originalPrefix = originalKey + ":";
+                        var originals = await db.OutboxMessages.AsNoTracking().Where(x => x.EventName == eventName &&
+                            x.SourceService == "DholePricingService" && x.CorrelationId != null &&
+                            (x.CorrelationId == originalKey || x.CorrelationId.StartsWith(originalPrefix))).ToArrayAsync(ct);
+                        if (originals.Length == 0 || originals.Any(x => x.Status == OutboxMessageStatus.Pending)) return;
+                        var parents = await db.Database.SqlQueryRaw<Guid>(
+                            """
+                            SELECT parent_rate_id AS "Value" FROM pricing.rate_quote_alternatives
+                            WHERE rate_id = {0} AND status = 'Selected'
+                            """, id).ToArrayAsync(ct);
+                        if (parents.Length > 1) return;
+                        var parent = parents.Length == 1 ? parents[0] : id;
+                        foreach (var idtra in idtras)
+                        {
+                            var key = $"{prefix}{id:D}:{rate.RevisionNumber}:{idtra}";
+                            if (await db.OutboxMessages.AnyAsync(x => x.EventName == eventName && x.CorrelationId == key, ct)) continue;
+                            var sources = originals.Where(x => x.CorrelationId == originalKey + ":" + idtra).ToArray();
+                            if (sources.Length == 0) sources = originals.Where(x => x.CorrelationId == originalKey).ToArray();
+                            if (sources.Length != 1) continue;
+                            using var evidence = JsonDocument.Parse(sources[0].PayloadJson);
+                            if (AcceptanceRecoveryEvidence.Mismatch(evidence.RootElement, id, parent, rate.QuoNumber,
+                                rate.RevisionNumber, acceptedAt, rate.ClientAccountId) is not null) continue;
+                            var payload = JsonNode.Parse(sources[0].PayloadJson)!.AsObject();
+                            payload["historicalIdtra"] = idtra;
+                            payload["historicalIdtras"] = JsonSerializer.SerializeToNode(idtras);
+                            payload["existingBindingOnly"] = true;
+                            db.OutboxMessages.Add(new OutboxMessage
+                            {
+                                EventId = Guid.NewGuid(), EventType = eventName, EventName = eventName,
+                                SourceService = "DholePricingService", PayloadJson = payload.ToJsonString(),
+                                CorrelationId = key, Status = OutboxMessageStatus.Pending, CreatedAtUtc = DateTime.UtcNow
+                            });
+                        }
+                        await db.SaveChangesAsync(ct);
+                        await tx.CommitAsync(ct);
+                    });
+                }
+                catch (Exception error) when (error is not OperationCanceledException)
+                {
+                    logger.LogWarning(error, "Could not replay accepted commercial revision for rate {RateId}", id);
+                }
+            }
+        }
     }
 
     private async Task<bool> QueueOriginalAcceptanceAsync(OutboxMessage original, CancellationToken ct,

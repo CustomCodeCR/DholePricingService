@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
+using System.Text.Json;
 using Dhole.Pricing.Api.Endpoints;
 using Dhole.Pricing.Application.Abstractions.Messaging;
 using Dhole.Pricing.Application.Abstractions.Services;
@@ -18,7 +19,7 @@ namespace Dhole.Pricing.IntegrationTests;
 public sealed class OperationsReviewLifecyclePostgresTests
 {
     [TestMethod]
-    public async Task ReturnAndCancelPersistWithOutboxAndRejectAStaleVersion()
+    public async Task ReviewDecisionsPersistWithOutboxAndRejectAStaleVersion()
     {
         var connection = Environment.GetEnvironmentVariable("DHOLE_TEST_PRICING_POSTGRES");
         if (string.IsNullOrWhiteSpace(connection)) Assert.Inconclusive("Set DHOLE_TEST_PRICING_POSTGRES to a dedicated test database.");
@@ -57,30 +58,43 @@ public sealed class OperationsReviewLifecyclePostgresTests
         }
         var returned = NewReview("IDTRA12948");
         var cancelled = NewReview("IDTRA12957");
+        var fieldReview = NewReview("IDTRA12981");
         await using (var scope = app.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ServiceDbContext>();
             await db.Database.EnsureCreatedAsync();
-            db.OperationsReviewRequests.AddRange(returned, cancelled);
+            db.OperationsReviewRequests.AddRange(returned, cancelled, fieldReview);
             await db.SaveChangesAsync();
         }
 
         await app.StartAsync();
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
-        async Task<HttpStatusCode> Submit(PricingOperationsReviewRequest review, string outcome, long version)
+        async Task<HttpStatusCode> Submit(PricingOperationsReviewRequest review, string outcome, long version, string[]? fields = null)
         {
             using var response = await client.PostAsJsonAsync($"/api/pricing/operations-reviews/{review.Id:D}/decision",
-                new OperationsPricingReviewEndpoints.DecisionRequest(outcome, "Aclarar el cambio con el equipo responsable.", version, LeaseToken: token));
+                new OperationsPricingReviewEndpoints.DecisionRequest(outcome, "Aclarar el cambio con el equipo responsable.", version, Fields: fields, LeaseToken: token));
             return response.StatusCode;
         }
 
         Assert.AreEqual(HttpStatusCode.OK, await Submit(returned, "RETURN_REQUEST", returned.Version));
         Assert.AreEqual(HttpStatusCode.Conflict, await Submit(returned, "CANCEL_REQUEST", returned.Version));
         Assert.AreEqual(HttpStatusCode.OK, await Submit(cancelled, "CANCEL_REQUEST", cancelled.Version));
+        Assert.AreEqual(HttpStatusCode.OK, await Submit(fieldReview, "APPLY", fieldReview.Version, ["incoterm"]));
+        Assert.AreEqual(HttpStatusCode.OK, await Submit(fieldReview, "APPLY", fieldReview.Version + 1, ["incoterm"]));
+        Assert.AreEqual(HttpStatusCode.Conflict, await Submit(fieldReview, "DOES_NOT_APPLY", fieldReview.Version, ["incoterm"]));
+        Assert.AreEqual(HttpStatusCode.OK, await Submit(fieldReview, "DOES_NOT_APPLY", fieldReview.Version + 1, ["incoterm"]));
         await using var verify = app.Services.CreateAsyncScope();
         var database = verify.ServiceProvider.GetRequiredService<ServiceDbContext>();
         var persistedReturn = await database.OperationsReviewRequests.SingleAsync(x => x.Id == returned.Id);
         var persistedCancel = await database.OperationsReviewRequests.SingleAsync(x => x.Id == cancelled.Id);
+        var persistedField = await database.OperationsReviewRequests.SingleAsync(x => x.Id == fieldReview.Id);
+        using var fieldEvidence = JsonDocument.Parse(persistedField.EvidenceJson!);
+        Assert.AreEqual(fieldReview.Version + 2, persistedField.Version);
+        Assert.AreEqual(1, fieldEvidence.RootElement.GetProperty("pricingDecisions").GetArrayLength());
+        Assert.AreEqual("incoterm", fieldEvidence.RootElement.GetProperty("pricingPendingNoApply")[0].GetString());
+        Assert.AreEqual("AwaitingOperations", persistedField.WorkStatus);
+        Assert.IsTrue(await database.OutboxMessages.AnyAsync(x =>
+            x.CorrelationId == $"pricing-review:{fieldReview.OperationsRequestId:D}:{persistedField.Version}"));
         Assert.AreEqual("CorrectionRequested", persistedReturn.WorkStatus);
         Assert.AreEqual("REJECTED", persistedCancel.Status);
         foreach (var review in new[] { persistedReturn, persistedCancel })
