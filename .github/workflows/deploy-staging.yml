@@ -238,6 +238,12 @@ jobs:
           # Upgrade the consumer first: the previous worker cannot resolve deferred withdrawal recipients.
           docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -f "$COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" up -d --no-deps --force-recreate --pull never pricing-workers
           docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -f "$COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" up -d --no-deps --force-recreate --pull never pricing-api
+          for service in pricing-api pricing-workers; do
+            container="$(docker compose --env-file "$DHOLE_ENV_FILE" -f "$COMPOSE_FILE" -f "$REPORTS_COMPOSE_OVERRIDE" -f "$COMPOSE_OVERRIDE" -p "$COMPOSE_PROJECT" ps -q "$service")"
+            image="$(docker image inspect -f '{{.Id}}' "dhole/$service:staging-${GITHUB_SHA::12}")"
+            test "$(docker inspect -f '{{.Image}}' "$container")" = "$image"
+            echo "Verified running image: $service ${GITHUB_SHA::12} $image"
+          done
       - name: Verify Pricing API health
         run: |
           [[ -n "${DHOLE_DEPLOY_LEASE_PID:-}" && -f "${DHOLE_DEPLOY_LEASE_READY:-/nonexistent}" ]] && kill -0 "$DHOLE_DEPLOY_LEASE_PID" 2>/dev/null && [[ "$(awk '{print $22}' "/proc/$DHOLE_DEPLOY_LEASE_PID/stat" 2>/dev/null)" == "$DHOLE_DEPLOY_LEASE_START" ]] || { echo "::error::Deployment lease lost; refusing host changes"; exit 1; }
