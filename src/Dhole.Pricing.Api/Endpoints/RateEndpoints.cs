@@ -1342,7 +1342,7 @@ public static class RateEndpoints
 
         var cargoLines = (request.CargoLines ?? Array.Empty<RateCargoLineRequest>())
             .Select(x => new Dhole.Pricing.Application.Features.Rates.RateCargoLineCommandItem(
-                x.Description, x.Packages, x.Pallets, x.WeightKg, x.LengthCm, x.WidthCm, x.HeightCm, x.IsStackable ?? true, x.UnitType))
+                x.Description, x.Packages, x.Pallets, x.WeightKg, x.LengthCm, x.WidthCm, x.HeightCm, x.IsStackable ?? true, x.UnitType, x.RecordedVolumeCbm, x.OperationsCargo))
             .ToArray();
 
         var containers = (request.Containers ?? Array.Empty<RateContainerRequest>())
@@ -1978,7 +1978,7 @@ public static class RateEndpoints
 
         var cargoLines = (request.CargoLines ?? Array.Empty<RateCargoLineRequest>())
             .Select(x => new Dhole.Pricing.Application.Features.Rates.RateCargoLineCommandItem(
-                x.Description, x.Packages, x.Pallets, x.WeightKg, x.LengthCm, x.WidthCm, x.HeightCm, x.IsStackable ?? true, x.UnitType))
+                x.Description, x.Packages, x.Pallets, x.WeightKg, x.LengthCm, x.WidthCm, x.HeightCm, x.IsStackable ?? true, x.UnitType, x.RecordedVolumeCbm, x.OperationsCargo))
             .ToArray();
 
         var containers = (request.Containers ?? Array.Empty<RateContainerRequest>())
@@ -2640,6 +2640,9 @@ public static class RateEndpoints
 
         if (result.IsSuccess && status == RateStatus.AcceptedByClient)
         {
+            if (operationsRevision.Revision is int acceptedRevision)
+                await Dhole.Pricing.Api.Services.OperationsRevisionRecoveryWorker.PublishAcceptanceAsync(
+                    httpContext.RequestServices, rateId, acceptedRevision, cancellationToken);
             var emailQueued = await openingsNotificationService.QueueAsync(
                 rateId, RateAcceptanceActor.Pricing, cancellationToken, acceptanceObservations);
             if (!emailQueued)

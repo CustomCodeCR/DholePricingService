@@ -1,5 +1,9 @@
 ## [4.10.8] - 2026-12-26
 
+## [4.10.9] - 2026-12-26
+
+- Publica la revisión comercial aceptada y recupera conciliaciones verificables. Conserva las mercancías y sus vínculos operativos.
+
 - Reintenta de forma idempotente la conciliación de la revisión aceptada de RENAPA y conserva la solicitud activa hasta la confirmación de Operations.
 
 ## [4.10.7] - 2026-12-26
