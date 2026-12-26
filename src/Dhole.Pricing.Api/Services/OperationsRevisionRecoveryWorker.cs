@@ -26,6 +26,7 @@ public sealed class OperationsRevisionRecoveryWorker(
     }
 
     private const string RevisionSavedEvent = "pricing.operations-review.revision-saved.v1";
+    internal const string ReconciliationGeneration = "-74513";
 
     private sealed record PublishedAcceptance(Guid PricingReviewId, Guid OperationsRequestId, Guid CaseId,
         Guid? AcceptedOptionId, int SavedRevision, bool CommerciallyAccepted);
@@ -75,27 +76,27 @@ public sealed class OperationsRevisionRecoveryWorker(
         var candidates = await (
             from review in db.OperationsReviewRequests.AsNoTracking()
             join rate in db.RateHeaders.AsNoTracking() on review.AcceptedOptionId equals (Guid?)rate.Id
-            where review.Status == "REVISION_REQUIRED" && review.ServiceCode == "QUOTE_DISCREPANCY" &&
-                review.DecidedBy.HasValue &&
+            let residual = review.Status == "PENDING_REVIEW" &&
+                review.DecisionReason == "Revisión " + rate.RevisionNumber.ToString() + " sincronizada. Quedan diferencias por resolver."
+            where (review.Status == "REVISION_REQUIRED" || residual) && review.ServiceCode == "QUOTE_DISCREPANCY" &&
+                review.WorkStatus != "AwaitingOperations" && review.WorkStatus != "CorrectionRequested" && review.DecidedBy.HasValue &&
                 ((rate.Status == RateStatus.AcceptedByClient &&
                     !rate.PendingReapproval && !rate.RequiredApproval && rate.AcceptedAtUtc.HasValue &&
-                    (review.PreparedRevisionNumber == rate.RevisionNumber ||
-                     review.PreparedRevisionNumber == null && review.DecisionReason != null &&
-                        review.DecisionReason.StartsWith("Revisión ") &&
-                        (review.DecisionReason.EndsWith("pendiente de envío y reaprobación.") ||
-                         review.DecisionReason.EndsWith("reaprobada; conciliación operativa pendiente.") ||
-                         review.DecisionReason.EndsWith("guardada; conciliación operativa pendiente."))) &&
+                    (residual || review.PreparedRevisionNumber == rate.RevisionNumber ||
+                     review.PreparedRevisionNumber == null &&
+                        (review.DecisionReason == "Revisión " + rate.RevisionNumber.ToString() + " guardada; pendiente de envío y reaprobación." ||
+                         review.DecisionReason == "Revisión " + rate.RevisionNumber.ToString() + " reaprobada; conciliación operativa pendiente." ||
+                         review.DecisionReason == "Revisión " + rate.RevisionNumber.ToString() + " guardada; conciliación operativa pendiente.")) &&
                     !db.OutboxMessages.Any(message => message.EventName == RevisionSavedEvent &&
                         message.CorrelationId == "pricing-review:" + review.OperationsRequestId.ToString() +
-                            ":reconcile-r" + rate.RevisionNumber.ToString() + "-74512")) ||
+                            ":reconcile-r" + rate.RevisionNumber.ToString() + ReconciliationGeneration)) ||
                  (review.PreparedRevisionNumber == null && rate.PendingReapproval &&
-                    rate.ReapprovalReason == "Solicitado por operativo" && review.DecisionReason != null &&
-                    review.DecisionReason.StartsWith("Revisión ") &&
-                    review.DecisionReason.EndsWith("guardada; conciliación operativa pendiente."))) &&
+                    rate.ReapprovalReason == "Solicitado por operativo" &&
+                    review.DecisionReason == "Revisión " + rate.RevisionNumber.ToString() + " guardada; conciliación operativa pendiente.")) &&
                 (review.PreparedRevisionNumber.HasValue || review.LockExpiresAtUtc == null || review.LockExpiresAtUtc <= now) &&
                 !rate.IsDeleted && rate.RevisionNumber >= 2
             orderby review.DecidedAtUtc descending
-            select new { review.Id, RateId = rate.Id, Revision = rate.RevisionNumber, Actor = review.DecidedBy!.Value })
+            select new { review.Id, review.Version, RateId = rate.Id, Revision = rate.RevisionNumber, Actor = review.DecidedBy!.Value, Residual = residual })
             .Take(100).ToListAsync(ct);
         foreach (var candidate in candidates)
         {
@@ -106,19 +107,15 @@ public sealed class OperationsRevisionRecoveryWorker(
                 var services = attempt.ServiceProvider;
                 var context = services.GetRequiredService<ServiceDbContext>();
                 var review = await context.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == candidate.Id, ct);
-                if (review is null || review.Status != "REVISION_REQUIRED" ||
+                if (review is null || review.Version != candidate.Version ||
                     review.DecidedBy != candidate.Actor ||
                     (!review.PreparedRevisionNumber.HasValue && review.LockExpiresAtUtc > DateTimeOffset.UtcNow)) continue;
                 var accepted = await context.RateHeaders.AsNoTracking().AnyAsync(rate => rate.Id == candidate.RateId &&
                     !rate.IsDeleted && rate.RevisionNumber == candidate.Revision && rate.Status == RateStatus.AcceptedByClient &&
                     !rate.PendingReapproval && !rate.RequiredApproval && rate.AcceptedAtUtc.HasValue, ct);
-                if (accepted && review.ResetSupersededPreparation(candidate.Revision))
-                {
-                    await context.SaveChangesAsync(ct);
-                    continue;
-                }
                 var replay = accepted && review.WorkStatus is not ("AwaitingOperations" or "CorrectionRequested") &&
                     await HasPublishedAcceptanceAsync(context, review, candidate.RateId, candidate.Revision, ct);
+                if (candidate.Residual && !replay) continue;
                 await OperationsPricingReviewEndpoints.EnqueueSavedRevisionAsync(review,
                     new OperationsPricingReviewEndpoints.SavedRevisionRequest(candidate.RateId, candidate.Revision),
                     candidate.Actor, context, services.GetRequiredService<IIntegrationEventOutboxWriter>(),

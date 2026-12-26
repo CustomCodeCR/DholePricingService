@@ -1,6 +1,7 @@
 using Dhole.Pricing.Persistence.Repositories;
 using System.Security.Claims;
 using Dhole.Pricing.Api.Authorization;
+using Dhole.Pricing.Api.Services;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dhole.Pricing.Application.Features.Rates.SetRateStatus;
@@ -424,11 +425,16 @@ public static class OperationsPricingReviewEndpoints
 
         // Acceptance clears ReapprovalReason. The persisted preparation, not a stale
         // original AcceptedAtUtc or an HTTP save response, binds the approved revision.
-        if ((!replayAcceptedReference && review.PreparedRevisionNumber != input.RevisionNumber) || rate.Status != RateStatus.AcceptedByClient ||
-            rate.PendingReapproval || rate.RequiredApproval || !rate.AcceptedAtUtc.HasValue)
+        var hasLegacyPreparation = review.PreparedRevisionNumber is null && review.DecidedBy == previous.CreatedBy &&
+            (review.DecisionReason == PricingOperationsReviewRequest.PreparedMarker(input.RevisionNumber) ||
+             review.DecisionReason == PricingOperationsReviewRequest.ApprovedMarker(input.RevisionNumber) ||
+             review.DecisionReason == $"Revisión {input.RevisionNumber} guardada; conciliación operativa pendiente.");
+        if ((!replayAcceptedReference && !hasLegacyPreparation && review.PreparedRevisionNumber != input.RevisionNumber) ||
+            rate.Status != RateStatus.AcceptedByClient || rate.PendingReapproval || rate.RequiredApproval ||
+            !rate.AcceptedAtUtc.HasValue || rate.AcceptedAtUtc.Value < previous.CreatedAtUtc)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
         var marker = PricingOperationsReviewRequest.ApprovedMarker(input.RevisionNumber);
-        var correlation = $"pricing-review:{review.OperationsRequestId:D}:reconcile-r{input.RevisionNumber}-74512";
+        var correlation = $"pricing-review:{review.OperationsRequestId:D}:reconcile-r{input.RevisionNumber}{OperationsRevisionRecoveryWorker.ReconciliationGeneration}";
         if (await db.OutboxMessages.AsNoTracking().AnyAsync(x =>
             x.EventName == "pricing.operations-review.revision-saved.v1" && x.CorrelationId == correlation, ct))
             return Results.Ok(new { review.Id, review.CaseId, review.Status, review.PreparedRevisionNumber,
@@ -480,7 +486,7 @@ public static class OperationsPricingReviewEndpoints
                 review.CompanyId, review.ServiceId, review.QuoteId, review.AcceptedOptionId,
                 status = review.Status, review.DecidedBy, review.DecidedAtUtc, review.DecisionReason,
                 review.Version, amendmentVersion = review.EvidenceAmendmentVersion(), commerciallyAccepted = true,
-                replayAcceptedReference, reconciliationSchemaVersion = 3, savedRevision = rate.RevisionNumber, costs, savedSnapshotJson },
+                replayAcceptedReference, reconciliationSchemaVersion = 4, savedRevision = rate.RevisionNumber, costs, savedSnapshotJson },
             correlationId: correlation,
             cancellationToken: ct);
         try { await db.SaveChangesAsync(ct); }
