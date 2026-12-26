@@ -1,3 +1,7 @@
+## [4.10.10] - 2026-12-26
+
+- Recupera conciliaciones aceptadas y habilita las diferencias nuevas sobre una revisión comercial ya vigente.
+
 ## [4.10.8] - 2026-12-26
 
 ## [4.10.9] - 2026-12-26
