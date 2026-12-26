@@ -29,7 +29,7 @@ public sealed class OperationsRevisionRecoveryWorker(
     internal const string ReconciliationGeneration = "-74514";
 
     private sealed record PublishedAcceptance(Guid PricingReviewId, Guid OperationsRequestId, Guid CaseId,
-        Guid? AcceptedOptionId, int SavedRevision, bool CommerciallyAccepted, Guid? DecidedBy);
+        Guid CompanyId, Guid? QuoteId, Guid? AcceptedOptionId, int SavedRevision, bool CommerciallyAccepted, Guid? DecidedBy);
 
     private static async Task<Guid?> PublishedAcceptanceActorAsync(ServiceDbContext db,
         Dhole.Pricing.Domain.Rates.Entities.PricingOperationsReviewRequest review, Guid rateId, int revision, CancellationToken ct)
@@ -40,7 +40,8 @@ public sealed class OperationsRevisionRecoveryWorker(
         return published.Select(json => JsonSerializer.Deserialize<PublishedAcceptance>(json, JsonSerializerOptions.Web))
             .Where(item => item is { CommerciallyAccepted: true } && item.SavedRevision == revision &&
                 item.PricingReviewId == review.Id && item.OperationsRequestId == review.OperationsRequestId &&
-                item.CaseId == review.CaseId && item.AcceptedOptionId == rateId)
+                item.CaseId == review.CaseId && item.CompanyId == review.CompanyId &&
+                item.QuoteId == review.QuoteId && item.AcceptedOptionId == rateId)
             .Select(item => item!.DecidedBy).FirstOrDefault(actor => actor.HasValue && actor != Guid.Empty);
     }
 
