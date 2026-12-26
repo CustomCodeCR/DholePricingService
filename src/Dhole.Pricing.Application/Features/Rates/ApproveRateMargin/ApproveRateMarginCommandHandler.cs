@@ -28,6 +28,9 @@ public sealed class ApproveRateMarginCommandHandler(
         {
             return Result.Failure(PricingErrors.RateHeaderNotFound);
         }
+        if (command.ExpectedRevisionNumber is { } expected && rate.RevisionNumber != expected)
+            return Result.Failure(PricingErrors.RateRevisionChanged);
+
 
         if (rate.Status != RateStatus.PendingApproval || !rate.RequiredApproval)
         {

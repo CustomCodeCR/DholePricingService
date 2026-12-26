@@ -127,7 +127,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 previous.Reason = review.Reason;
                 previous.PreservePricingDecisions(review);
                 previous.EvidenceJson = review.EvidenceJson;
-                if (ResolvedInOperations(review.EvidenceJson))
+                if (ResolvedInOperations(review.EvidenceJson) && previous.PreparedRevisionNumber is null)
                 {
                     previous.Status = "NO_PRICE_CHANGE_REQUIRED";
                     previous.PreparedRevisionNumber = null;
@@ -149,7 +149,8 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                         previous.DecisionReason = PricingOperationsReviewRequest.PreparedMarker(previous.PreparedRevisionNumber.Value);
                 }
                 previous.ClearLease();
-                previous.WorkStatus = null;
+                previous.WorkStatus = previous.PreparedRevisionNumber.HasValue && !previous.HasUndecidedFields()
+                    ? "AwaitingCommercial" : null;
                 previous.WorkVersion++;
                 previous.Version++;
                 // Existing DbContext enqueues the Pricing realtime collection invalidation atomically.
