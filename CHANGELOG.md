@@ -1,3 +1,7 @@
+## [4.10.2] - 2026-12-26
+
+- Serializa decisiones por campo y vincula margen, envío y aceptación a la revisión comercial preparada.
+
 ## [4.10.1] - 2026-12-25
 
 - Persiste decisiones por campo y calcula importes por tramo con su base de cobro, informando las reglas faltantes.

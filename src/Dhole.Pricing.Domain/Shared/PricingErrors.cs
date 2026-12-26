@@ -208,6 +208,10 @@ public static class PricingErrors
         "No tiene el permiso Retirar ventas aceptadas (pricing.sale.withdraw)."
     );
 
+    public static readonly Error RateRevisionChanged = new(
+        "Pricing.RateRevisionChanged", "La tarifa cambió de revisión. Recargue antes de continuar."
+    );
+
     public static readonly Error RateInvalidStatus = new(
         "Pricing.RateInvalidStatus",
         "El estado de la tarifa no es válido para esta operación."
