@@ -50,16 +50,16 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
             {
                 var previous = evidence["pricingDecisions"]?.AsArray();
                 var decisions = previous ?? new JsonArray();
-                if (!decisions.Any(x => x?["pricingDecisionVersion"]?.GetValue<long>() == result.Version))
+                foreach (var item in result.Resolutions)
                 {
-                    foreach (var item in result.Resolutions)
-                    {
-                        var resolution = JsonNode.Parse(item.GetRawText())!.AsObject();
-                        resolution["pricingDecisionVersion"] = result.Version;
-                        decisions.Add(resolution);
-                    }
-                    if (previous is null) evidence["pricingDecisions"] = decisions;
+                    var resolution = JsonNode.Parse(item.GetRawText())!.AsObject();
+                    if (decisions.Any(x => x?["pricingDecisionVersion"]?.GetValue<long>() == result.Version &&
+                        JsonNode.DeepEquals(x?["Field"], resolution["Field"]) &&
+                        JsonNode.DeepEquals(x?["outcome"], resolution["outcome"]))) continue;
+                    resolution["pricingDecisionVersion"] = result.Version;
+                    decisions.Add(resolution);
                 }
+                if (previous is null) evidence["pricingDecisions"] = decisions;
             }
             projection.EvidenceJson = evidence.ToJsonString();
             if (applies && result.Outcome == "APPLY" && result.Resolutions is { Length: > 0 })

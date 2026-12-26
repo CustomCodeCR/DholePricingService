@@ -1,3 +1,7 @@
+## [4.10.4] - 2026-12-26
+
+- Conserva aplicaciones por valores de la discrepancia y republica aceptaciones documentadas de revisiones vinculadas.
+
 ## [4.10.3] - 2026-12-26
 
 - Persiste el historial de decisiones por diferencia y retira de la bandeja las solicitudes devueltas, canceladas o consolidadas.
