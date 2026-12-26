@@ -7,6 +7,8 @@ using Dhole.Pricing.Persistence.DbContexts;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Application.Features.Rates.SetRateStatus;
 using Dhole.Pricing.Persistence.Messaging;
+using Dhole.Pricing.Domain.Rates.Entities;
+using Dhole.Pricing.Domain.Rates.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Dhole.Pricing.Worker.Outbox;
@@ -68,17 +70,35 @@ internal sealed class OutboxProcessor(
                         && historical.ValueKind == JsonValueKind.String
                         && !string.IsNullOrWhiteSpace(historical.GetString());
                     if (root.TryGetProperty("rateId", out var rateElement)
-                        && rateElement.ValueKind == JsonValueKind.String && rateElement.TryGetGuid(out var acceptedRateId)
-                        && (!await dbContext.RateHeaders.AsNoTracking().AnyAsync(r => r.Id == acceptedRateId &&
-                            !r.IsDeleted && r.Status == Dhole.Pricing.Domain.Rates.Enums.RateStatus.AcceptedByClient, cancellationToken)
-                            || (!hasHistorical && await OpeningNotificationIdtraGuard.HasAssignedIdtraAsync(dbContext, acceptedRateId, cancellationToken))))
+                        && rateElement.ValueKind == JsonValueKind.String && rateElement.TryGetGuid(out var acceptedRateId))
                     {
-                        logger.LogInformation("Stale acceptance {EventId} suppressed: no longer eligible or superseded by explicit IDTRA reconciliation.", message.EventId);
-                        message.Status = OutboxMessageStatus.Processed;
-                        message.ProcessedAtUtc = DateTime.UtcNow;
-                        message.ErrorMessage = null;
-                        processedCount++;
-                        continue;
+                        var current = await dbContext.RateHeaders.AsNoTracking().Where(r => r.Id == acceptedRateId && !r.IsDeleted)
+                            .Select(r => new { r.Status, r.RevisionNumber, r.PendingReapproval, r.AcceptedAtUtc }).SingleOrDefaultAsync(cancellationToken);
+                        var revision = root.TryGetProperty("commercialRevision", out var version) &&
+                            version.ValueKind == JsonValueKind.Number && version.TryGetInt32(out var parsed) ? parsed : 0;
+                        var eligible = current is { Status: RateStatus.AcceptedByClient, PendingReapproval: false } &&
+                            revision == current.RevisionNumber;
+                        if (!eligible && hasHistorical && current is { PendingReapproval: true, AcceptedAtUtc: not null } &&
+                            revision > 0 && revision < current.RevisionNumber)
+                        {
+                            // A draft may have superseded the accepted header before
+                            // the Outbox ran. Only its exact archived acceptance and
+                            // an explicit IDTRA can still be delivered in that window.
+                            var acceptedRevision = await dbContext.Set<RateRevision>().AsNoTracking()
+                                .Where(r => r.RateHeaderId == acceptedRateId && r.RevisionNumber < current.RevisionNumber &&
+                                    r.Status == nameof(RateStatus.AcceptedByClient))
+                                .MaxAsync(r => (int?)r.RevisionNumber, cancellationToken);
+                            eligible = revision == acceptedRevision;
+                        }
+                        if (!eligible || (!hasHistorical && await OpeningNotificationIdtraGuard.HasAssignedIdtraAsync(dbContext, acceptedRateId, cancellationToken)))
+                        {
+                            logger.LogInformation("Stale acceptance {EventId} suppressed: no longer eligible or superseded by explicit IDTRA reconciliation.", message.EventId);
+                            message.Status = OutboxMessageStatus.Processed;
+                            message.ProcessedAtUtc = DateTime.UtcNow;
+                            message.ErrorMessage = null;
+                            processedCount++;
+                            continue;
+                        }
                     }
                 }
 

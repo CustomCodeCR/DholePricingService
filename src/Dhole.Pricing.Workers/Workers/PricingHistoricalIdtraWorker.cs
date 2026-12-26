@@ -338,7 +338,7 @@ internal sealed class PricingHistoricalIdtraWorker(
         for (var offset = 0; ; offset += batch)
         {
             var ids = await db.RateHeaders.AsNoTracking().Where(rate => !rate.IsDeleted &&
-                rate.Status == RateStatus.AcceptedByClient && !rate.PendingReapproval && !rate.RequiredApproval &&
+                (rate.Status == RateStatus.AcceptedByClient && !rate.PendingReapproval && !rate.RequiredApproval || rate.PendingReapproval) &&
                 rate.AcceptedAtUtc != null && rate.RevisionNumber > 1 &&
                 (rate.OperationalIdtraOverride ? rate.OperationalIdtraNumber != null && rate.OperationalIdtraNumber != "" :
                     rate.ConfirmedOperationsIdtras != null && rate.ConfirmedOperationsIdtras != ""))
@@ -354,11 +354,16 @@ internal sealed class PricingHistoricalIdtraWorker(
                         await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.ReadCommitted, ct);
                         await db.Database.SqlQueryRaw<Guid>("""SELECT id AS "Value" FROM pricing."RateHeaders" WHERE id = {0} FOR UPDATE""", id).ToArrayAsync(ct);
                         var rate = await db.RateHeaders.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && !x.IsDeleted &&
-                            x.Status == RateStatus.AcceptedByClient && !x.PendingReapproval && !x.RequiredApproval, ct);
+                            (x.Status == RateStatus.AcceptedByClient && !x.PendingReapproval && !x.RequiredApproval || x.PendingReapproval), ct);
                         var binding = rate?.OperationalIdtraOverride == true ? rate.OperationalIdtraNumber : rate?.ConfirmedOperationsIdtras;
                         if (rate?.AcceptedAtUtc is not DateTime acceptedAt ||
                             !AcceptedQuoteSnapshot.TryReadHistoricalIdtras(binding, out var idtras)) return;
-                        var originalKey = $"quote-accepted:{id:D}:{rate.RevisionNumber}";
+                        var revision = rate.PendingReapproval
+                            ? await db.Set<RateRevision>().AsNoTracking().Where(r => r.RateHeaderId == id &&
+                                r.RevisionNumber < rate.RevisionNumber && r.Status == nameof(RateStatus.AcceptedByClient))
+                                .MaxAsync(r => (int?)r.RevisionNumber, ct) : rate.RevisionNumber;
+                        if (revision is null or < 2) return;
+                        var originalKey = $"quote-accepted:{id:D}:{revision}";
                         var originalPrefix = originalKey + ":";
                         var originals = await db.OutboxMessages.AsNoTracking().Where(x => x.EventName == eventName &&
                             x.SourceService == "DholePricingService" && x.CorrelationId != null &&
@@ -373,14 +378,14 @@ internal sealed class PricingHistoricalIdtraWorker(
                         var parent = parents.Length == 1 ? parents[0] : id;
                         foreach (var idtra in idtras)
                         {
-                            var key = $"{prefix}{id:D}:{rate.RevisionNumber}:{idtra}";
+                            var key = $"{prefix}{id:D}:{revision}:{idtra}";
                             if (await db.OutboxMessages.AnyAsync(x => x.EventName == eventName && x.CorrelationId == key, ct)) continue;
                             var sources = originals.Where(x => x.CorrelationId == originalKey + ":" + idtra).ToArray();
                             if (sources.Length == 0) sources = originals.Where(x => x.CorrelationId == originalKey).ToArray();
                             if (sources.Length != 1) continue;
                             using var evidence = JsonDocument.Parse(sources[0].PayloadJson);
                             if (AcceptanceRecoveryEvidence.Mismatch(evidence.RootElement, id, parent, rate.QuoNumber,
-                                rate.RevisionNumber, acceptedAt, rate.ClientAccountId) is not null) continue;
+                                revision.Value, acceptedAt, rate.ClientAccountId) is not null) continue;
                             var payload = JsonNode.Parse(sources[0].PayloadJson)!.AsObject();
                             payload["historicalIdtra"] = idtra;
                             payload["historicalIdtras"] = JsonSerializer.SerializeToNode(idtras);
