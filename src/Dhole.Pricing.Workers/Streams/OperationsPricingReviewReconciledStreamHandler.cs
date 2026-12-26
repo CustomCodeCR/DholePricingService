@@ -19,7 +19,7 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
         var result = PricingExtractionStreamPayloadReader.Read<Result>(envelope);
         if (result.PricingReviewId == Guid.Empty || result.Version < 2 ||
             (result.Outcome is null ? result.SavedRevision is null or < 2 :
-                result.Outcome is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED" or "RESOLVED_MODIFIED")) ||
+                result.Outcome is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED" or "RESOLVED_MODIFIED" or "APPLY")) ||
             string.IsNullOrWhiteSpace(result.Reason) || result.Reason.Length > 2000)
             throw new InvalidOperationException("Invalid Operations reconciliation acknowledgement.");
         var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == result.PricingReviewId
@@ -61,7 +61,11 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
                     if (previous is null) evidence["pricingDecisions"] = decisions;
                 }
             }
-            next = evidence.ToJsonString();
+            projection.EvidenceJson = evidence.ToJsonString();
+            if (applies && result.Outcome == "APPLY" && result.Resolutions is { Length: > 0 })
+                foreach (var item in result.Resolutions)
+                    if (item.TryGetProperty("row", out var row)) projection.SetApplication(row);
+            next = projection.EvidenceJson;
         }
         if (!applies)
         {

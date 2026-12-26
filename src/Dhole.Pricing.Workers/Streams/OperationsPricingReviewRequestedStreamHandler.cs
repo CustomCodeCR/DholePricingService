@@ -23,7 +23,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
         Guid ServiceId, string ServiceCode, string Reason, Guid RequestedBy,
         Guid? QuoteId, Guid? AcceptedOptionId, DateTimeOffset? RequestedAtUtc, string? EvidenceJson = null,
         Guid? LegacyServiceId = null, string? LegacyServiceCode = null, long? RecoveryPricingVersion = null,
-        int? PreferredPricingStep = null);
+        int? PreferredPricingStep = null, Guid? SupersededPickupRequestId = null);
 
     internal static bool ResolvedInOperations(string? evidence)
     {
@@ -105,6 +105,21 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             throw new InvalidOperationException("Only a linked quote discrepancy can be amended.");
         var previous = await db.OperationsReviewRequests
             .SingleOrDefaultAsync(x => x.OperationsRequestId == message.ReviewRequestId, cancellationToken);
+        if (message.SupersededPickupRequestId is Guid pickupId)
+        {
+            if (previous is null || !previous.MatchesRequest(review, includeReason: false) || !previous.IsOpen ||
+                previous.ServiceCode != "QUOTE_DISCREPANCY" || pickupId == previous.OperationsRequestId)
+                throw new InvalidOperationException("Invalid canonical EXW consolidation identity.");
+            var pickup = await db.OperationsReviewRequests.SingleOrDefaultAsync(x =>
+                x.OperationsRequestId == pickupId && x.CompanyId == review.CompanyId && x.CaseId == review.CaseId &&
+                x.QuoteId == review.QuoteId && x.AcceptedOptionId == review.AcceptedOptionId && x.Idtra == review.Idtra, cancellationToken);
+            if (pickup is null) throw new InvalidOperationException("Legacy pickup review has not arrived.");
+            var version = pickup.Version;
+            if (!pickup.TrySupersedePickupWith(previous, DateTimeOffset.UtcNow))
+                throw new InvalidOperationException("Legacy pickup contains independent commercial decisions.");
+            if (pickup.Version != version) await db.SaveChangesAsync(cancellationToken);
+            return;
+        }
         if (previous is not null)
         {
             if (previous.IsRecoveredLegacyReplay(review)) return;

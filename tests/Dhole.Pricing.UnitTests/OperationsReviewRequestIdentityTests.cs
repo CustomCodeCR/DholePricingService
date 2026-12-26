@@ -23,6 +23,46 @@ public sealed class OperationsReviewRequestIdentityTests
     };
 
     [TestMethod]
+    public void AppliedDecisionsCanBeOverriddenWithoutDeletingTheirAudit()
+    {
+        var review = Original();
+        review.EvidenceJson = """{"rows":[{"Field":"incoterm","Label":"Incoterm","Status":"CHANGED","Quoted":"FOB","Current":"EXW"}]}""";
+        using var source = System.Text.Json.JsonDocument.Parse(review.EvidenceJson);
+        var row = source.RootElement.GetProperty("rows")[0];
+        var actor = Guid.NewGuid();
+        review.RecordApplication(row, actor, DateTimeOffset.UtcNow);
+        Assert.IsFalse(review.HasUndecidedFields());
+        review.RemoveApplications(["incoterm"]);
+        Assert.IsTrue(review.HasUndecidedFields());
+        review.RecordApplication(row, actor, DateTimeOffset.UtcNow);
+        Assert.IsFalse(review.HasUndecidedFields());
+        using var saved = System.Text.Json.JsonDocument.Parse(review.EvidenceJson!);
+        Assert.AreEqual(2, saved.RootElement.GetProperty("pricingDecisions").GetArrayLength());
+        Assert.AreEqual(actor, saved.RootElement.GetProperty("pricingDecisions")[0].GetProperty("DecidedBy").GetGuid());
+    }
+
+    [TestMethod]
+    public void PickupConsolidationIsScopedToTheExactCaseAndQuoteAndIsIdempotent()
+    {
+        var canonical = Original();
+        var pickup = Copy(canonical);
+        pickup.OperationsRequestId = Guid.NewGuid();
+        pickup.Reason = PricingOperationsReviewRequest.LegacyExwReason;
+        pickup.ServiceCode = "PICKUP";
+        var now = DateTimeOffset.UtcNow;
+        pickup.QuoteId = Guid.NewGuid();
+        Assert.IsFalse(pickup.TrySupersedePickupWith(canonical, now));
+        pickup.QuoteId = canonical.QuoteId;
+        Assert.IsTrue(pickup.TrySupersedePickupWith(canonical, now));
+        var version = pickup.Version;
+        Assert.IsTrue(pickup.TrySupersedePickupWith(canonical, now.AddMinutes(1)));
+        Assert.AreEqual(version, pickup.Version);
+        Assert.AreEqual(now, pickup.DecidedAtUtc);
+        Assert.AreEqual(PricingOperationsReviewRequest.LegacyExwReason, pickup.Reason);
+        Assert.IsFalse(pickup.IsOpen);
+    }
+
+    [TestMethod]
     public void PreparedReviewLeavesOnlyUndecidedOrNewFieldsInTheWorkQueue()
     {
         var review = Original();

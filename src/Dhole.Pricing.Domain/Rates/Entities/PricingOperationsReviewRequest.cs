@@ -62,6 +62,30 @@ public sealed class PricingOperationsReviewRequest
         EvidenceJson = evidence.ToJsonString();
     }
 
+    public void RemoveApplications(IEnumerable<string> fields)
+    {
+        var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
+        if (evidence["pricingApplications"] is not JsonObject applications) return;
+        foreach (var field in fields) applications.Remove(field);
+        EvidenceJson = evidence.ToJsonString();
+    }
+
+    public void RecordApplication(JsonElement row, Guid reviewer, DateTimeOffset at)
+    {
+        SetApplication(row);
+        var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
+        var decisions = evidence["pricingDecisions"] as JsonArray;
+        if (decisions is null) evidence["pricingDecisions"] = decisions = new JsonArray();
+        decisions.Add(JsonSerializer.SerializeToNode(new
+        {
+            Field = row.GetProperty("Field").GetString(), Label = row.GetProperty("Label").GetString(),
+            Quoted = row.GetProperty("Quoted"), Current = row.GetProperty("Current"),
+            Change = row.TryGetProperty("Change", out var change) ? change : (JsonElement?)null,
+            outcome = "APPLY", DecidedBy = reviewer, DecidedAtUtc = at, pricingDecisionVersion = Version + 1
+        }));
+        EvidenceJson = evidence.ToJsonString();
+    }
+
     public void SetPendingFieldDecision(string[]? fields)
     {
         var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
@@ -120,6 +144,24 @@ public sealed class PricingOperationsReviewRequest
             if (current.Count > 0) node["pricingApplications"] = current;
         }
         incoming.EvidenceJson = node.ToJsonString();
+    }
+
+    public bool TrySupersedePickupWith(PricingOperationsReviewRequest canonical, DateTimeOffset now)
+    {
+        if (OperationsRequestId == canonical.OperationsRequestId || CaseId != canonical.CaseId ||
+            CompanyId != canonical.CompanyId || Idtra != canonical.Idtra || QuoteId != canonical.QuoteId ||
+            AcceptedOptionId != canonical.AcceptedOptionId || !canonical.IsOpen || canonical.ServiceCode != "QUOTE_DISCREPANCY")
+            return false;
+        if (Status == "SUPERSEDED") return DecisionReason == $"Consolidada en la solicitud {canonical.Id:D}.";
+        if (!CanRecoverLegacyExw) return false;
+        Status = "SUPERSEDED";
+        DecisionReason = $"Consolidada en la solicitud {canonical.Id:D}.";
+        DecidedAtUtc = now;
+        ClearLease();
+        WorkStatus = null;
+        WorkVersion++;
+        Version++;
+        return true;
     }
 
     public bool IsOpen => Status is "PENDING_REVIEW" or "REVISION_REQUIRED";

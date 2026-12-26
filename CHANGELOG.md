@@ -1,3 +1,7 @@
+## [4.10.3] - 2026-12-26
+
+- Persiste el historial de decisiones por diferencia y retira de la bandeja las solicitudes devueltas, canceladas o consolidadas.
+
 ## [4.10.2] - 2026-12-26
 
 - Serializa decisiones por campo y vincula margen, envío y aceptación a la revisión comercial preparada.
