@@ -140,16 +140,20 @@ public sealed class PricingOperationsReviewRequest
             string? Quantity(JsonNode value, string key)
             {
                 var parts = value[key]?.GetValue<string>().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-                return parts is { Length: 2 } && decimal.TryParse(parts[0], System.Globalization.NumberStyles.AllowDecimalPoint,
-                    System.Globalization.CultureInfo.InvariantCulture, out var quantity)
-                    ? quantity.ToString("G29", System.Globalization.CultureInfo.InvariantCulture) + " " + parts[1].ToUpperInvariant()
-                    : value[key]?.GetValue<string>()?.Trim().ToUpperInvariant();
+                if (parts is not { Length: 2 } || !decimal.TryParse(parts[0].Replace(',', '.'),
+                    System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var quantity))
+                    return value[key]?.GetValue<string>()?.Trim().ToUpperInvariant();
+                var unit = parts[1].ToUpperInvariant();
+                if (unit is "M3" or "M³") unit = "CBM";
+                if (unit is "BULTO") unit = "BULTOS";
+                if (unit is "LB" or "LBS") { quantity *= 0.45359237m; unit = "KG"; }
+                return quantity.ToString("G29", System.Globalization.CultureInfo.InvariantCulture) + " " + unit;
             }
             return Quantity(previous, "Quoted") == Quantity(current, "Quoted") &&
-                Quantity(previous, "Current") == Quantity(current, "Current") &&
-                (previous["MeasurementValue"] is null || current["MeasurementValue"] is null ||
-                    Math.Round(previous["MeasurementValue"]!.GetValue<decimal>(), 6) ==
-                    Math.Round(current["MeasurementValue"]!.GetValue<decimal>(), 6));
+                (previous["MeasurementValue"] is not null && current["MeasurementValue"] is not null
+                    ? Math.Round(previous["MeasurementValue"]!.GetValue<decimal>(), 6) ==
+                      Math.Round(current["MeasurementValue"]!.GetValue<decimal>(), 6)
+                    : Quantity(previous, "Current") == Quantity(current, "Current"));
         }
         if (field.StartsWith("service:", StringComparison.Ordinal))
             return (previous["Quoted"] is null) == (current["Quoted"] is null) &&

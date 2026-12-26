@@ -82,7 +82,9 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
                 }
                 else if (result.DirectFieldDecision)
                 {
-                    projection.RemoveApplications(result.Resolutions.Select(item => item.GetProperty("Field").GetString()!));
+                    projection.RemoveApplications(result.Resolutions
+                        .Where(item => !newerEvidence || item.TryGetProperty("row", out var row) && projection.HasApplication(row))
+                        .Select(item => item.GetProperty("Field").GetString()!));
                 }
             }
             next = projection.EvidenceJson;

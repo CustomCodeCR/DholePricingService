@@ -1,3 +1,7 @@
+## [4.10.6] - 2026-12-26
+
+- Conserva decisiones y huellas vigentes frente a confirmaciones tardías y formatos equivalentes de magnitudes.
+
 ## [4.10.5] - 2026-12-26
 
 - Conserva reservas e historial durante enmiendas de conciliación y recupera aceptaciones vinculadas por el canal existente.
