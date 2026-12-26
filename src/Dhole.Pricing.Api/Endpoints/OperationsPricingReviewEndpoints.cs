@@ -292,6 +292,7 @@ public static class OperationsPricingReviewEndpoints
                             latest.GetProperty("outcome").GetString() is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION")))
                         return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
                     restore = true;
+                    review.SetPendingFieldDecision([]);
                     review.WorkStatus = "AwaitingOperations";
                     review.WorkVersion++;
                     reason = "Pricing reincorporó la diferencia a la revisión comercial.";

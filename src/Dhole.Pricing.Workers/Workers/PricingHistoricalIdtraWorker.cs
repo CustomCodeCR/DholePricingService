@@ -333,7 +333,7 @@ internal sealed class PricingHistoricalIdtraWorker(
     private async Task RecoverLinkedRevisionsAsync(CancellationToken ct)
     {
         const string eventName = "pricing.quote.accepted.v1";
-        const string prefix = "linked-acceptance-recovery-v1:";
+        const string prefix = "linked-acceptance-recovery-v2:";
         const int batch = 100;
         for (var offset = 0; ; offset += batch)
         {
@@ -341,7 +341,8 @@ internal sealed class PricingHistoricalIdtraWorker(
                 (rate.Status == RateStatus.AcceptedByClient && !rate.PendingReapproval && !rate.RequiredApproval || rate.PendingReapproval) &&
                 rate.AcceptedAtUtc != null && rate.RevisionNumber > 1 &&
                 (rate.OperationalIdtraOverride ? rate.OperationalIdtraNumber != null && rate.OperationalIdtraNumber != "" :
-                    rate.ConfirmedOperationsIdtras != null && rate.ConfirmedOperationsIdtras != ""))
+                    (rate.ConfirmedOperationsIdtras != null && rate.ConfirmedOperationsIdtras != "") ||
+                    (rate.IdtraNumber != null && rate.IdtraNumber != "")))
                 .OrderBy(rate => rate.Id).Skip(offset).Take(batch).Select(rate => rate.Id).ToArrayAsync(ct);
             if (ids.Length == 0) return;
             foreach (var id in ids)
@@ -355,7 +356,8 @@ internal sealed class PricingHistoricalIdtraWorker(
                         await db.Database.SqlQueryRaw<Guid>("""SELECT id AS "Value" FROM pricing."RateHeaders" WHERE id = {0} FOR UPDATE""", id).ToArrayAsync(ct);
                         var rate = await db.RateHeaders.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && !x.IsDeleted &&
                             (x.Status == RateStatus.AcceptedByClient && !x.PendingReapproval && !x.RequiredApproval || x.PendingReapproval), ct);
-                        var binding = rate?.OperationalIdtraOverride == true ? rate.OperationalIdtraNumber : rate?.ConfirmedOperationsIdtras;
+                        var binding = rate?.OperationalIdtraOverride == true ? rate.OperationalIdtraNumber :
+                            !string.IsNullOrWhiteSpace(rate?.ConfirmedOperationsIdtras) ? rate!.ConfirmedOperationsIdtras : rate?.IdtraNumber;
                         if (rate?.AcceptedAtUtc is not DateTime acceptedAt ||
                             !AcceptedQuoteSnapshot.TryReadHistoricalIdtras(binding, out var idtras)) return;
                         var revision = rate.PendingReapproval
