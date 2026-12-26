@@ -48,7 +48,7 @@ public static class OperationsPricingReviewEndpoints
         });
 
         api.MapGet("/", async (
-            int? page, int? pageSize, string? status, bool? activeOnly, Guid? reviewId,
+            int? page, int? pageSize, string? status, bool? activeOnly, bool? pendingWorkOnly, Guid? reviewId,
             Guid? operationsRequestId, Guid? caseId, Guid? acceptedOptionId, HttpContext http, ServiceDbContext db,
             CancellationToken ct) =>
         {
@@ -69,6 +69,7 @@ public static class OperationsPricingReviewEndpoints
                     x.AcceptedOptionId == sourceRateId && x.ServiceCode == "QUOTE_DISCREPANCY");
             }
             if (activeOnly == true) query = query.Where(x => x.Status == "PENDING_REVIEW" || x.Status == "REVISION_REQUIRED");
+            if (pendingWorkOnly == true) query = query.Where(x => !x.PreparedRevisionNumber.HasValue || x.WorkStatus != "AwaitingCommercial");
             if (!string.IsNullOrWhiteSpace(status))
             {
                 var normalized = status.Trim().ToUpperInvariant();
@@ -213,7 +214,7 @@ public static class OperationsPricingReviewEndpoints
             var reason = direct ? "Pricing autorizó la diferencia sin cambio de tarifa." : input.Reason?.Trim();
             if ((!apply && decision is not ("NO_PRICE_CHANGE_REQUIRED" or "REVISION_REQUIRED" or "REJECTED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED")) ||
                 (!apply && (reason is null || reason.Length is < 10 or > 2000)) ||
-                ((direct || apply) && input.Fields is not { Length: 1 }) || input.ExpectedVersion < 1)
+                ((direct || apply) && input.Fields is not { Length: > 0 and <= 500 }) || input.ExpectedVersion < 1)
                 return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID" });
 
             // The review, business Outbox and realtime invalidation are tracked by the
@@ -229,6 +230,7 @@ public static class OperationsPricingReviewEndpoints
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED" });
             if (review.CanRecoverLegacyExw && decision != "REJECTED")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_EXW_RECOVERY_REQUIRED" });
+            JsonElement[]? fieldEvidence = null;
             var isDiscrepancy = review.ServiceCode == "QUOTE_DISCREPANCY";
             if (isDiscrepancy)
             {
@@ -249,12 +251,21 @@ public static class OperationsPricingReviewEndpoints
                     return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
                 if (apply)
                 {
-                    var row = rows.EnumerateArray().Single(x => x.GetProperty("Field").GetString() == input.Fields[0]);
-                    review.SetApplication(row);
+                    foreach (var row in rows.EnumerateArray().Where(x => input.Fields.Contains(x.GetProperty("Field").GetString())))
+                        review.SetApplication(row);
                 }
                 else
                 {
-                    review.ClearLease();
+                    if (direct)
+                    {
+                        fieldEvidence = rows.EnumerateArray().Where(x => input.Fields.Contains(x.GetProperty("Field").GetString()))
+                            .Select(x => x.Clone()).ToArray();
+                        if (fieldEvidence.Sum(x => x.GetRawText().Length) > 240000)
+                            return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_SELECTION_TOO_LARGE",
+                                message = "La selección contiene demasiada evidencia. Valide las diferencias en grupos más pequeños." });
+                        review.SetPendingFieldDecision(input.Fields);
+                    }
+                    else review.ClearLease();
                     review.WorkStatus = "AwaitingOperations";
                     review.WorkVersion++;
                 }
@@ -280,7 +291,7 @@ public static class OperationsPricingReviewEndpoints
                         pricingReviewId = review.Id,
                         review.OperationsRequestId, review.CaseId, review.CompanyId,
                         review.ServiceId, review.QuoteId, review.AcceptedOptionId,
-                        status = decision, review.DecidedBy, review.DecidedAtUtc, fields = input.Fields, directFieldDecision = direct,
+                        status = decision, review.DecidedBy, review.DecidedAtUtc, fields = input.Fields, directFieldDecision = direct, fieldEvidence,
                         review.DecisionReason, review.Version, amendmentVersion = review.EvidenceAmendmentVersion()
                     },
                     correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
@@ -296,7 +307,8 @@ public static class OperationsPricingReviewEndpoints
             }
             return Results.Ok(new {
                 review.Id, review.OperationsRequestId,
-                review.Status, review.Version, review.DecidedAtUtc, evidenceJson = apply ? review.EvidenceJson : null
+                review.Status, review.Version, review.WorkStatus, review.WorkVersion, review.DecidedAtUtc,
+                evidenceJson = apply || direct ? review.EvidenceJson : null
             });
         });
         // Separate from commercial acceptance: send the persisted cost projection
@@ -351,7 +363,8 @@ public static class OperationsPricingReviewEndpoints
             return Results.Conflict(new { code = "PRICING_OPERATIONS_SAVED_REVISION_NOT_VERIFIED" });
 
         // Save prepares the exact draft, but cannot approve it or reconcile Operations.
-        if (rate.PendingReapproval && string.Equals(rate.ReapprovalReason, "Solicitado por operativo", StringComparison.Ordinal))
+        if (rate.PendingReapproval && (review.PreparedRevisionNumber == input.RevisionNumber ||
+            (review.PreparedRevisionNumber is null && rate.ReapprovalReason == "Solicitado por operativo")))
         {
             return await PrepareRevisionAsync(review, input.RevisionNumber, previous.CreatedBy, rate.Status, db, ct);
         }
@@ -376,6 +389,8 @@ public static class OperationsPricingReviewEndpoints
             review.DecisionReason = marker;
             review.DecidedAtUtc = DateTimeOffset.UtcNow;
             review.DecidedBy = previous.CreatedBy;
+            review.WorkStatus = review.HasUndecidedFields() ? null : "AwaitingCommercial";
+            review.WorkVersion++;
             review.Version++;
         }
         // Catalog ID is authoritative; do not infer currency from the amount or name.
@@ -424,19 +439,21 @@ public static class OperationsPricingReviewEndpoints
 
     // Shared guard for Pricing delivery and both Pricing/Sales client decisions.
     // Never let the seller's legacy direct Open decision approve an unsent Operations draft.
-    internal static async Task<bool> CanAdvanceOperationsRevisionAsync(Guid rateId, RateStatus target,
-        ServiceDbContext db, CancellationToken ct)
+    internal static async Task<(bool CanAdvance, int? Revision)> VerifyOperationsRevisionAsync(
+        Guid rateId, RateStatus target, ServiceDbContext db, CancellationToken ct)
     {
-        if (target is not (RateStatus.Sent or RateStatus.AcceptedByClient)) return true;
+        if (target is not (RateStatus.Sent or RateStatus.AcceptedByClient)) return (true, null);
         var rate = await db.RateHeaders.AsNoTracking().Where(x => x.Id == rateId && !x.IsDeleted)
             .Select(x => new { x.Status, x.PendingReapproval, x.ReapprovalReason, x.RevisionNumber }).SingleOrDefaultAsync(ct);
-        if (rate is null || !rate.PendingReapproval) return true;
+        if (rate is null || !rate.PendingReapproval) return (true, null);
         var active = db.OperationsReviewRequests.AsNoTracking().Where(x => x.AcceptedOptionId == rateId &&
             x.ServiceCode == "QUOTE_DISCREPANCY" && (x.Status == "REVISION_REQUIRED" || x.Status == "PENDING_REVIEW"));
-        if (rate.ReapprovalReason != "Solicitado por operativo" && !await active.AnyAsync(x => x.PreparedRevisionNumber.HasValue, ct)) return true;
-        if (target == RateStatus.AcceptedByClient && rate.Status is not (RateStatus.Sent or RateStatus.RequestedByClient or RateStatus.Expired)) return false;
-        return await db.OperationsReviewRequests.AsNoTracking().AnyAsync(x => x.AcceptedOptionId == rateId &&
-            x.ServiceCode == "QUOTE_DISCREPANCY" && x.Status == "REVISION_REQUIRED" && x.PreparedRevisionNumber == rate.RevisionNumber, ct);
+        var prepared = await active.Where(x => x.PreparedRevisionNumber.HasValue).OrderByDescending(x => x.PreparedRevisionNumber)
+            .Select(x => new { x.PreparedRevisionNumber, x.Status }).FirstOrDefaultAsync(ct);
+        if (prepared is null && rate.ReapprovalReason != "Solicitado por operativo") return (true, null);
+        if (target == RateStatus.AcceptedByClient && rate.Status is not (RateStatus.Sent or RateStatus.RequestedByClient or RateStatus.Expired))
+            return (false, null);
+        return (prepared?.Status == "REVISION_REQUIRED" && prepared.PreparedRevisionNumber == rate.RevisionNumber, rate.RevisionNumber);
     }
 
     private static bool CanUpdateRate(ClaimsPrincipal principal) =>
@@ -453,6 +470,9 @@ public static class OperationsPricingReviewEndpoints
             review.PreparedRevisionNumber = revisionNumber;
             review.Status = "REVISION_REQUIRED";
             review.DecisionReason = prepared;
+            review.ClearLease();
+            review.WorkStatus = review.HasUndecidedFields() ? null : "AwaitingCommercial";
+            review.WorkVersion++;
             review.DecidedAtUtc = DateTimeOffset.UtcNow;
             review.DecidedBy = createdBy;
             review.Version++;

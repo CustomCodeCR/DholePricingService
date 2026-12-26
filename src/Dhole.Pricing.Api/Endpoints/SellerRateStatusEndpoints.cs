@@ -259,7 +259,8 @@ public static class SellerRateStatusEndpoints
             return Results.Conflict(new { code = "Pricing.QuoteAlternativeDiscarded",
                 message = "La decisión comercial corresponde a la opción elegida del grupo." });
 
-        if (!await OperationsPricingReviewEndpoints.CanAdvanceOperationsRevisionAsync(rateId, status, db, cancellationToken))
+        var operationsRevision = await OperationsPricingReviewEndpoints.VerifyOperationsRevisionAsync(rateId, status, db, cancellationToken);
+        if (!operationsRevision.CanAdvance)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL",
                 message = "La revisión de Operations debe enviarse antes de registrar la nueva aceptación." });
 
@@ -402,7 +403,8 @@ public static class SellerRateStatusEndpoints
                     AllowDirectClientDecision: isOpenDecision,
                     AcceptanceObservations: acceptanceObservations,
                     QuoteGroupId: quoteGroupId,
-                    SaleWithdrawalAuthorized: await SaleWithdrawalAuthorization.IsAuthorizedAsync(httpContext, status)
+                    SaleWithdrawalAuthorized: await SaleWithdrawalAuthorization.IsAuthorizedAsync(httpContext, status),
+                    ExpectedRevisionNumber: operationsRevision.Revision
                 ),
                 cancellationToken
             );

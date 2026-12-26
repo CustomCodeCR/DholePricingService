@@ -144,6 +144,10 @@ internal static class RateCargoProfileFactory
             );
         }
 
+        // A description-only full-load row must not erase its declared volume.
+        if (shipmentMode is ShipmentMode.Fcl or ShipmentMode.Ftl && physicalVolume == 0m && fallbackVolumeCbm > 0m)
+            physicalVolume = chargeableVolume = fallbackVolumeCbm;
+
         return new RateCargoProfile(
             // La cabecera conserva los bultos que declaró Ventas, incluso si viajan dentro de tarimas.
             fallbackPackages > 0 ? fallbackPackages : packages,

@@ -62,6 +62,24 @@ public sealed class PricingOperationsReviewRequest
         EvidenceJson = evidence.ToJsonString();
     }
 
+    public void SetPendingFieldDecision(string[]? fields)
+    {
+        var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
+        if (fields is null) evidence.Remove("pricingPendingNoApply");
+        else evidence["pricingPendingNoApply"] = JsonSerializer.SerializeToNode(fields);
+        EvidenceJson = evidence.ToJsonString();
+    }
+
+    public bool HasUndecidedFields()
+    {
+        if (EvidenceJson is null) return false;
+        var evidence = JsonNode.Parse(EvidenceJson)!;
+        var applications = evidence["pricingApplications"] as JsonObject;
+        return evidence["rows"] is JsonArray rows &&
+            rows.OfType<JsonObject>().Any(row => row["Status"]?.GetValue<string>() == "CHANGED" &&
+                row["Field"]?.GetValue<string>() is { } field && applications?.ContainsKey(field) != true);
+    }
+
     private static JsonObject ApplicationValues(JsonNode row) => new()
     {
         ["Quoted"] = row["Quoted"]?.DeepClone(),
@@ -77,7 +95,8 @@ public sealed class PricingOperationsReviewRequest
         var node = JsonNode.Parse(EvidenceJson)!.AsObject();
         var hasDecisions = node.Remove("pricingDecisions");
         var hasApplications = node.Remove("pricingApplications");
-        return hasDecisions || hasApplications ? node.ToJsonString() : EvidenceJson;
+        var hasPending = node.Remove("pricingPendingNoApply");
+        return hasDecisions || hasApplications || hasPending ? node.ToJsonString() : EvidenceJson;
     }
 
     public void PreservePricingDecisions(PricingOperationsReviewRequest incoming)

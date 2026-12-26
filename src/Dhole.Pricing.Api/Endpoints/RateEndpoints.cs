@@ -2017,6 +2017,9 @@ public static class RateEndpoints
             operationsReview.DecidedAtUtc = DateTimeOffset.UtcNow;
             operationsReview.Status = "REVISION_REQUIRED";
             operationsReview.DecisionReason = PricingOperationsReviewRequest.PreparedMarker(operationsReview.PreparedRevisionNumber.Value);
+            operationsReview.ClearLease();
+            operationsReview.WorkStatus = operationsReview.HasUndecidedFields() ? null : "AwaitingCommercial";
+            operationsReview.WorkVersion++;
             operationsReview.Version++;
         }
         var result = await dispatcher.DispatchAsync(
@@ -2052,7 +2055,7 @@ public static class RateEndpoints
                 request.ContainerQuantity,
                 request.ClientName,
                 request.ExecutiveName,
-                request.IdtraNumber,
+                operationsReview is null ? request.IdtraNumber : currentRate.IdtraNumber ?? operationsReview.Idtra,
                 request.QuoNumber,
                 request.Includes,
                 request.SubjectTo,
@@ -2246,6 +2249,7 @@ public static class RateEndpoints
 
     private static async Task<IResult> ApproveRateMarginAsync(
         Guid rateId,
+        int? expectedRevisionNumber,
         ICommandDispatcher dispatcher,
         LowMarginApprovedNotificationService lowMarginApprovedNotificationService,
         ServiceDbContext db,
@@ -2300,7 +2304,7 @@ public static class RateEndpoints
                 foreach (var siblingId in pending)
                 {
                     var outcome = await dispatcher.DispatchAsync(
-                        new ApproveRateMarginCommand(siblingId, approvedBy), cancellationToken);
+                        new ApproveRateMarginCommand(siblingId, approvedBy, siblingId == rateId ? expectedRevisionNumber : null), cancellationToken);
                     if (!outcome.IsSuccess)
                         return EndpointResults.FromResult(outcome, httpContext);
                 }
@@ -2321,7 +2325,7 @@ public static class RateEndpoints
         }
 
         var result = await dispatcher.DispatchAsync(
-            new ApproveRateMarginCommand(rateId, approvedBy),
+            new ApproveRateMarginCommand(rateId, approvedBy, expectedRevisionNumber),
             cancellationToken
         );
 
@@ -2537,7 +2541,8 @@ public static class RateEndpoints
                 "Las observaciones de apertura no pueden superar 2000 caracteres.",
                 httpContext);
 
-        if (!await OperationsPricingReviewEndpoints.CanAdvanceOperationsRevisionAsync(rateId, status, db, cancellationToken))
+        var operationsRevision = await OperationsPricingReviewEndpoints.VerifyOperationsRevisionAsync(rateId, status, db, cancellationToken);
+        if (!operationsRevision.CanAdvance)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL",
                 message = "Verifique y envíe la revisión exacta de Operations antes de aceptar la cotización." });
 
@@ -2624,7 +2629,8 @@ public static class RateEndpoints
                 request.LinkedAcceptedRateId,
                 acceptedQuoteGroupId,
                 SaleWithdrawalAuthorized: await SaleWithdrawalAuthorization.IsAuthorizedAsync(httpContext, status),
-                ExpectedOperationalIdtraCaseId: request.ExpectedOperationalIdtraCaseId
+                ExpectedOperationalIdtraCaseId: request.ExpectedOperationalIdtraCaseId,
+                ExpectedRevisionNumber: operationsRevision.Revision ?? request.ExpectedRevisionNumber
             ),
             cancellationToken
         );
