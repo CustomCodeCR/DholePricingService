@@ -1,3 +1,7 @@
+## [4.10.13] - 2026-12-26
+
+- Verifica la aprobación definitiva de la revisión y recupera su conciliación mediante Outbox.
+
 ## [4.10.12] - 2026-12-26
 
 - Conserva la revisión vinculada durante las enmiendas y reintenta su conciliación mediante Outbox.

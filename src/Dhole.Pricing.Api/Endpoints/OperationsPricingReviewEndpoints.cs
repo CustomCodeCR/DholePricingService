@@ -96,6 +96,9 @@ public static class OperationsPricingReviewEndpoints
                     preferredPricingStep = PricingOperationsReviewRequest.PreferredPricingStepFor(x.ServiceCode, x.EvidenceJson),
                     x.DecisionReason, x.Version, x.PreparedRevisionNumber,
                     rateStatus = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId).Select(r => r.Status.ToString()).FirstOrDefault(),
+                    preparedRevisionAccepted = db.RateHeaders.Any(r => r.Id == x.AcceptedOptionId &&
+                        r.RevisionNumber == x.PreparedRevisionNumber && !r.IsDeleted &&
+                        r.Status == RateStatus.AcceptedByClient && !r.PendingReapproval && !r.RequiredApproval),
                     x.LockedByUserId, x.LockedByName, x.LockExpiresAtUtc, x.WorkStatus, x.WorkVersion,
                     priority = x.Reason.StartsWith("Recotización integral requerida:") ? "Red" : "Yellow",
                     dueAtUtc = x.RequestedAtUtc.AddHours(x.Reason.StartsWith("Recotización integral requerida:") ? 24 : 48)
@@ -431,7 +434,15 @@ public static class OperationsPricingReviewEndpoints
              review.DecisionReason == $"Revisión {input.RevisionNumber} guardada; conciliación operativa pendiente.");
         if ((!replayAcceptedReference && !hasLegacyPreparation && review.PreparedRevisionNumber != input.RevisionNumber) ||
             rate.Status != RateStatus.AcceptedByClient || rate.PendingReapproval || rate.RequiredApproval ||
-            !rate.AcceptedAtUtc.HasValue || rate.AcceptedAtUtc.Value < previous.CreatedAtUtc)
+            !rate.AcceptedAtUtc.HasValue)
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
+        // Older acceptances may have no ordering timestamp. The acceptance command
+        // persisted this exact revision's notification intent in the same transaction.
+        var acceptanceKey = $"opening-prepare:{rate.Id:N}:r{input.RevisionNumber}";
+        if ((rate.CommercialStatusChangedAtUtc ?? rate.AcceptedAtUtc.Value) < previous.CreatedAtUtc &&
+            !await db.OutboxMessages.AsNoTracking().AnyAsync(x =>
+                x.EventName == "pricing.opening.notification.prepare.v1" && x.CorrelationId == acceptanceKey &&
+                x.CreatedAtUtc >= previous.CreatedAtUtc, ct))
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
         var marker = PricingOperationsReviewRequest.ApprovedMarker(input.RevisionNumber);
         var amendmentVersion = review.EvidenceAmendmentVersion();

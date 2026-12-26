@@ -135,8 +135,8 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             var persistedVersion = previous.EvidenceAmendmentVersion();
             if (!previous.MatchesRequest(review, includeReason: amendmentVersion == 0 && persistedVersion == 0))
                 throw new InvalidOperationException("Conflicting Operations commercial review request identity.");
-            // Ignore old deliveries and apply a newer explicit amendment exactly once.
-            if (amendmentVersion < persistedVersion) return;
+            // Historical requests cannot be reopened by delayed amendments.
+            if (!previous.IsOpen || amendmentVersion < persistedVersion) return;
             if (amendmentVersion > persistedVersion)
             {
                 var awaitingDecision = previous.WorkStatus == "AwaitingOperations" && previous.IsOpen && previous.PreparedRevisionNumber is null;

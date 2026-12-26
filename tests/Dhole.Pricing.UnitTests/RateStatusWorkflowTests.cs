@@ -30,6 +30,11 @@ public sealed class RateStatusWorkflowTests
         var requested = rate.ReapprovalRequestedAtUtc;
         rate.SetIdtraNumber("IDTRA13101", null);
         Assert.AreEqual(requested, rate.ReapprovalRequestedAtUtc);
+        rate.SetCommercialStatus(RateStatus.Sent, null, null);
+        rate.SetCommercialStatus(RateStatus.AcceptedByClient, null, null);
+        Assert.AreEqual(accepted, rate.AcceptedAtUtc);
+        Assert.IsTrue(rate.CommercialStatusChangedAtUtc >= requested);
+        Assert.IsFalse(rate.PendingReapproval);
     }
 
     [TestMethod]
