@@ -444,6 +444,8 @@ public static class OperationsPricingReviewEndpoints
                 x.EventName == "pricing.opening.notification.prepare.v1" && x.CorrelationId == acceptanceKey &&
                 x.CreatedAtUtc >= previous.CreatedAtUtc, ct))
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
+        if (review.HasUndecidedFields())
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_DECISIONS_PENDING" });
         var marker = PricingOperationsReviewRequest.ApprovedMarker(input.RevisionNumber);
         var amendmentVersion = review.EvidenceAmendmentVersion();
         var correlation = $"pricing-review:{review.OperationsRequestId:D}:reconcile-r{input.RevisionNumber}{OperationsRevisionRecoveryWorker.ReconciliationGeneration}-a{amendmentVersion}";

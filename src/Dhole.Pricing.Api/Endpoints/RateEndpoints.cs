@@ -1831,6 +1831,9 @@ public static class RateEndpoints
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
             if (request.ExpectedRevisionNumber is null)
                 return Results.BadRequest(new { code = "Pricing.ModificationExpectedRevisionRequired" });
+            if (review.HasUndecidedFields())
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_DECISIONS_PENDING",
+                    message = "Decide si aplica cada diferencia antes de guardar la revisión comercial." });
             operationsReview = review;
         }
         // A past validity date is expired even if a background status worker has
