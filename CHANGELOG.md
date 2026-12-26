@@ -1,3 +1,7 @@
+## [4.10.11] - 2026-12-26
+
+- Recupera solicitudes con evidencia de una revisión comercial aceptada y republica la conciliación por Outbox.
+
 ## [4.10.10] - 2026-12-26
 
 - Recupera conciliaciones aceptadas y habilita las diferencias nuevas sobre una revisión comercial ya vigente.
