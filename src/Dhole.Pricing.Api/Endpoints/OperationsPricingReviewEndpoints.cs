@@ -233,6 +233,7 @@ public static class OperationsPricingReviewEndpoints
             var reason = direct ? "Pricing autorizó la diferencia sin cambio de tarifa." : input.Reason?.Trim();
             if ((!apply && decision is not ("NO_PRICE_CHANGE_REQUIRED" or "REVISION_REQUIRED" or "REJECTED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED")) ||
                 (!apply && (reason is null || reason.Length is < 10 or > 2000)) ||
+                (requestAction && input.Fields is { Length: > 0 }) ||
                 ((direct || apply) && input.Fields is not { Length: > 0 and <= 500 }) || input.ExpectedVersion < 1)
                 return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID" });
 
@@ -255,6 +256,7 @@ public static class OperationsPricingReviewEndpoints
             {
                 if ((!isDiscrepancy && decision != "REJECTED") || !CanUpdateRate(http.User) ||
                     review.WorkStatus is "AwaitingOperations" or "CorrectionRequested" or "AwaitingCommercial" ||
+                    review.PreparedRevisionNumber.HasValue ||
                     !review.OwnsLease(userId, input.LeaseToken ?? Guid.Empty, DateTimeOffset.UtcNow))
                     return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
                 review.ClearLease();
