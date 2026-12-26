@@ -1,3 +1,7 @@
+## [4.10.12] - 2026-12-26
+
+- Conserva la revisión vinculada durante las enmiendas y reintenta su conciliación mediante Outbox.
+
 ## [4.10.11] - 2026-12-26
 
 - Recupera solicitudes con evidencia de una revisión comercial aceptada y republica la conciliación por Outbox.

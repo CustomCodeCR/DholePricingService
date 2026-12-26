@@ -434,7 +434,8 @@ public static class OperationsPricingReviewEndpoints
             !rate.AcceptedAtUtc.HasValue || rate.AcceptedAtUtc.Value < previous.CreatedAtUtc)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
         var marker = PricingOperationsReviewRequest.ApprovedMarker(input.RevisionNumber);
-        var correlation = $"pricing-review:{review.OperationsRequestId:D}:reconcile-r{input.RevisionNumber}{OperationsRevisionRecoveryWorker.ReconciliationGeneration}";
+        var amendmentVersion = review.EvidenceAmendmentVersion();
+        var correlation = $"pricing-review:{review.OperationsRequestId:D}:reconcile-r{input.RevisionNumber}{OperationsRevisionRecoveryWorker.ReconciliationGeneration}-a{amendmentVersion}";
         if (await db.OutboxMessages.AsNoTracking().AnyAsync(x =>
             x.EventName == "pricing.operations-review.revision-saved.v1" && x.CorrelationId == correlation, ct))
             return Results.Ok(new { review.Id, review.CaseId, review.Status, review.PreparedRevisionNumber,
@@ -485,7 +486,7 @@ public static class OperationsPricingReviewEndpoints
             new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId,
                 review.CompanyId, review.ServiceId, review.QuoteId, review.AcceptedOptionId,
                 status = review.Status, review.DecidedBy, review.DecidedAtUtc, review.DecisionReason,
-                review.Version, amendmentVersion = review.EvidenceAmendmentVersion(), commerciallyAccepted = true,
+                review.Version, amendmentVersion, commerciallyAccepted = true,
                 replayAcceptedReference, reconciliationSchemaVersion = 4, savedRevision = rate.RevisionNumber, costs, savedSnapshotJson },
             correlationId: correlation,
             cancellationToken: ct);
