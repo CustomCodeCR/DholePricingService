@@ -88,6 +88,9 @@ public static class OperationsPricingReviewEndpoints
                     quotedContext = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId)
                         .Select(r => new { r.ClientName, r.ExecutiveName, r.PolName, r.PoeName, r.PodName,
                             r.IncotermName, r.IncotermCode, r.ContainerTypeName, r.ContainerQuantity, r.ShipmentMode }).FirstOrDefault(),
+                    containers = db.Set<RateContainerAllocation>().Where(c => c.RateHeaderId == x.AcceptedOptionId)
+                        .OrderBy(c => c.ContainerTypeName).ThenBy(c => c.Id)
+                        .Select(c => new { c.ContainerTypeName, c.Quantity }).ToArray(),
                     x.Reason, x.EvidenceJson, x.RequestedBy, x.Status, x.RequestedAtUtc, x.DecidedAtUtc, x.DecidedBy,
                     preferredPricingStep = PricingOperationsReviewRequest.PreferredPricingStepFor(x.ServiceCode, x.EvidenceJson),
                     x.DecisionReason, x.Version, x.PreparedRevisionNumber,
@@ -398,7 +401,7 @@ public static class OperationsPricingReviewEndpoints
         IIntegrationEventOutboxWriter integrationEvents, IPricingConfigCatalogClient catalog, CancellationToken ct,
         bool replayAcceptedReference = false)
     {
-        if (!review.IsOpen || review.WorkStatus == "AwaitingOperations" || review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
+        if (!review.IsOpen || review.WorkStatus is "AwaitingOperations" or "CorrectionRequested" || review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
             review.QuoteId is null || actor == Guid.Empty)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
         var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateDetails)
@@ -425,7 +428,7 @@ public static class OperationsPricingReviewEndpoints
             rate.PendingReapproval || rate.RequiredApproval || !rate.AcceptedAtUtc.HasValue)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
         var marker = PricingOperationsReviewRequest.ApprovedMarker(input.RevisionNumber);
-        var correlation = $"pricing-review:{review.OperationsRequestId:D}:reconcile-r{input.RevisionNumber}-74511";
+        var correlation = $"pricing-review:{review.OperationsRequestId:D}:reconcile-r{input.RevisionNumber}-74512";
         if (await db.OutboxMessages.AsNoTracking().AnyAsync(x =>
             x.EventName == "pricing.operations-review.revision-saved.v1" && x.CorrelationId == correlation, ct))
             return Results.Ok(new { review.Id, review.CaseId, review.Status, review.PreparedRevisionNumber,
@@ -477,7 +480,7 @@ public static class OperationsPricingReviewEndpoints
                 review.CompanyId, review.ServiceId, review.QuoteId, review.AcceptedOptionId,
                 status = review.Status, review.DecidedBy, review.DecidedAtUtc, review.DecisionReason,
                 review.Version, amendmentVersion = review.EvidenceAmendmentVersion(), commerciallyAccepted = true,
-                replayAcceptedReference, reconciliationSchemaVersion = 2, savedRevision = rate.RevisionNumber, costs, savedSnapshotJson },
+                replayAcceptedReference, reconciliationSchemaVersion = 3, savedRevision = rate.RevisionNumber, costs, savedSnapshotJson },
             correlationId: correlation,
             cancellationToken: ct);
         try { await db.SaveChangesAsync(ct); }
@@ -496,12 +499,12 @@ public static class OperationsPricingReviewEndpoints
         if (rate is null || !rate.PendingReapproval) return (true, null);
         var active = db.OperationsReviewRequests.AsNoTracking().Where(x => x.AcceptedOptionId == rateId &&
             x.ServiceCode == "QUOTE_DISCREPANCY" && (x.Status == "REVISION_REQUIRED" || x.Status == "PENDING_REVIEW"));
-        var prepared = await active.Where(x => x.PreparedRevisionNumber.HasValue).OrderByDescending(x => x.PreparedRevisionNumber)
-            .Select(x => new { x.PreparedRevisionNumber, x.Status }).FirstOrDefaultAsync(ct);
-        if (prepared is null && rate.ReapprovalReason != "Solicitado por operativo") return (true, null);
+        var prepared = await active.AnyAsync(x =>
+            x.PreparedRevisionNumber == rate.RevisionNumber && x.Status == "REVISION_REQUIRED", ct);
+        if (!prepared && rate.ReapprovalReason != "Solicitado por operativo") return (true, null);
         if (target == RateStatus.AcceptedByClient && rate.Status is not (RateStatus.Sent or RateStatus.RequestedByClient or RateStatus.Expired))
             return (false, null);
-        return (prepared?.Status == "REVISION_REQUIRED" && prepared.PreparedRevisionNumber == rate.RevisionNumber, rate.RevisionNumber);
+        return (prepared, rate.RevisionNumber);
     }
 
     private static bool CanUpdateRate(ClaimsPrincipal principal) =>

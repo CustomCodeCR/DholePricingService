@@ -143,6 +143,15 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 previous.Reason = review.Reason;
                 previous.PreservePricingDecisions(review);
                 previous.EvidenceJson = review.EvidenceJson;
+                if (previous.PreparedRevisionNumber is int prepared && await db.RateHeaders.AsNoTracking()
+                    .AnyAsync(rate => rate.Id == previous.AcceptedOptionId && !rate.IsDeleted &&
+                        rate.RevisionNumber == prepared && rate.Status == Dhole.Pricing.Domain.Rates.Enums.RateStatus.AcceptedByClient &&
+                        !rate.PendingReapproval && !rate.RequiredApproval && rate.AcceptedAtUtc.HasValue, cancellationToken) &&
+                    previous.ResetSupersededPreparation(prepared))
+                {
+                    await db.SaveChangesAsync(cancellationToken);
+                    return;
+                }
                 if (ResolvedInOperations(review.EvidenceJson) && previous.PreparedRevisionNumber is null)
                 {
                     previous.Status = "NO_PRICE_CHANGE_REQUIRED";

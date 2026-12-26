@@ -361,6 +361,30 @@ public sealed class PricingOperationsReviewRequest
         return doc.RootElement.TryGetProperty("amendmentVersion", out var version) && version.TryGetInt64(out var number) ? number : 0;
     }
 
+    public bool ResetSupersededPreparation(int acceptedRevision)
+    {
+        if (Status != "REVISION_REQUIRED" || PreparedRevisionNumber is not int prepared ||
+            acceptedRevision < prepared || WorkStatus is "AwaitingOperations" or "CorrectionRequested" ||
+            string.IsNullOrWhiteSpace(EvidenceJson)) return false;
+        using var doc = JsonDocument.Parse(EvidenceJson);
+        if (!doc.RootElement.TryGetProperty("commercialRevision", out var baseline) ||
+            !baseline.TryGetInt32(out var revision) || revision < prepared || revision > acceptedRevision ||
+            !doc.RootElement.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array ||
+            !rows.EnumerateArray().Any(row => row.TryGetProperty("Status", out var status) && status.GetString() == "CHANGED"))
+            return false;
+
+        Status = "PENDING_REVIEW";
+        PreparedRevisionNumber = null;
+        DecisionReason = null;
+        DecidedAtUtc = null;
+        DecidedBy = null;
+        ClearLease();
+        WorkStatus = null;
+        WorkVersion++;
+        Version++;
+        return true;
+    }
+
     public DateTimeOffset? EvidenceAmendedAtUtc()
     {
         if (string.IsNullOrWhiteSpace(EvidenceJson)) return null;

@@ -23,6 +23,35 @@ public sealed class OperationsReviewRequestIdentityTests
     };
 
     [TestMethod]
+    [DataRow(8, 9, false)]
+    [DataRow(9, 8, false)]
+    [DataRow(9, 9, true)]
+    public void APreparedRevisionOnlyUnlocksDifferencesBasedOnAnAcceptedReference(
+        int baseline, int accepted, bool editable)
+    {
+        var review = Original();
+        var requestedAt = review.RequestedAtUtc;
+        review.Status = "REVISION_REQUIRED";
+        review.PreparedRevisionNumber = 9;
+        review.WorkStatus = "AwaitingCommercial";
+        review.LockToken = Guid.NewGuid();
+        review.DecisionReason = PricingOperationsReviewRequest.ApprovedMarker(9);
+        review.EvidenceJson = $$"""
+            {"commercialRevision":{{baseline}},"rows":[{"Field":"incoterm","Status":"CHANGED","Quoted":"FOB","Current":"EXW"}],
+            "pricingDecisions":[{"Field":"weightValue","outcome":"NO_PRICE_CHANGE_REQUIRED"}]}
+            """;
+        var evidence = review.EvidenceJson;
+
+        Assert.AreEqual(editable, review.ResetSupersededPreparation(accepted));
+        Assert.AreEqual(editable ? "PENDING_REVIEW" : "REVISION_REQUIRED", review.Status);
+        Assert.AreEqual(editable, review.PreparedRevisionNumber is null);
+        Assert.AreEqual(editable, review.LockToken is null);
+        Assert.AreEqual(requestedAt, review.RequestedAtUtc);
+        Assert.AreEqual(evidence, review.EvidenceJson);
+        Assert.IsFalse(review.ResetSupersededPreparation(accepted));
+    }
+
+    [TestMethod]
     public void AppliedDecisionsCanBeOverriddenWithoutDeletingTheirAudit()
     {
         var review = Original();
