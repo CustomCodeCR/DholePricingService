@@ -35,6 +35,9 @@ public sealed class SetRateStatusCommandHandler(
         {
             return Result.Failure(PricingErrors.RateHeaderNotFound);
         }
+        if (command.ExpectedRevisionNumber is { } expected && rate.RevisionNumber != expected)
+            return Result.Failure(PricingErrors.RateRevisionChanged);
+
 
         if (
             rate.RateType == RateType.Tariff

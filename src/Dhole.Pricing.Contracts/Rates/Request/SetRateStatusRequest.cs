@@ -9,5 +9,5 @@ public sealed record SetRateStatusRequest(
     string? DeliveryTarget = null,
     Guid? ContactId = null,
     Guid? LinkedAcceptedRateId = null,
-    Guid? ExpectedOperationalIdtraCaseId = null
+    Guid? ExpectedOperationalIdtraCaseId = null, int? ExpectedRevisionNumber = null
 );

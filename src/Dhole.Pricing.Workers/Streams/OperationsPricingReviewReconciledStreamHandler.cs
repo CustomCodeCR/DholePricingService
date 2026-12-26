@@ -41,6 +41,7 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
             var projection = new Dhole.Pricing.Domain.Rates.Entities.PricingOperationsReviewRequest { EvidenceJson = next };
             review.PreserveRecoveredLegacyIdentity(projection);
             review.PreservePricingDecisions(projection);
+            if (applies && !acceptedRevision) projection.SetPendingFieldDecision(null);
             var evidence = JsonNode.Parse(projection.EvidenceJson!)!.AsObject();
             if (result.Resolutions is { Length: > 0 } && result.Version <= review.Version)
             {
@@ -76,9 +77,10 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
             : (acceptedRevision && result.EvidenceJson is null ? "REVISION_REQUIRED" : "PENDING_REVIEW");
         if (matched || review.Status == "PENDING_REVIEW")
         {
-            review.ClearLease();
+            if (matched || acceptedRevision || result.Outcome == "CORRECTION_REQUESTED") review.ClearLease();
             review.WorkStatus = !matched && result.Outcome == "CORRECTION_REQUESTED" &&
-                result.Resolutions is { Length: > 0 } ? "CorrectionRequested" : null;
+                result.Resolutions is { Length: > 0 } ? "CorrectionRequested" :
+                !matched && review.LockToken.HasValue ? "Working" : null;
             review.WorkVersion++;
             review.PreparedRevisionNumber = null;
         }

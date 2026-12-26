@@ -23,6 +23,27 @@ public sealed class OperationsReviewRequestIdentityTests
     };
 
     [TestMethod]
+    public void PreparedReviewLeavesOnlyUndecidedOrNewFieldsInTheWorkQueue()
+    {
+        var review = Original();
+        const string evidence = """{"rows":[{"Field":"incoterm","Status":"CHANGED","Quoted":"FOB","Current":"EXW"},{"Field":"cost:freight","Status":"CHANGED","Quoted":"USD 9100","Current":"USD 9250"}]}""";
+        review.EvidenceJson = evidence;
+        using var comparison = System.Text.Json.JsonDocument.Parse(evidence);
+        var rows = comparison.RootElement.GetProperty("rows");
+        review.SetApplication(rows[0]);
+        Assert.IsTrue(review.HasUndecidedFields());
+        review.SetApplication(rows[1]);
+        Assert.IsFalse(review.HasUndecidedFields());
+        review.SetPendingFieldDecision(["cost:freight"]);
+        Assert.IsTrue(review.EvidenceJson!.Contains("pricingPendingNoApply", StringComparison.Ordinal));
+        Assert.IsFalse(review.IncomingEvidence()!.Contains("pricingPendingNoApply", StringComparison.Ordinal));
+        review.SetPendingFieldDecision(null);
+        var amended = new PricingOperationsReviewRequest { EvidenceJson = evidence.Replace("9250", "9300") };
+        review.PreservePricingDecisions(amended);
+        Assert.IsTrue(amended.HasUndecidedFields());
+    }
+
+    [TestMethod]
     public void HistoricalIncotermReferenceRequiresOneUnambiguousBusinessCode()
     {
         static string? Resolve(string? value) =>
