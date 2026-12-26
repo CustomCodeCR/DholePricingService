@@ -52,20 +52,54 @@ public sealed class PricingOperationsReviewRequest
         AcceptedOptionId.HasValue && Status == "PENDING_REVIEW" && DecidedAtUtc is null &&
         PreparedRevisionNumber is null && string.IsNullOrWhiteSpace(EvidenceJson);
 
+    public void SetApplication(JsonElement row)
+    {
+        var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
+        var fields = evidence["pricingApplications"] as JsonObject ?? new JsonObject();
+        var field = row.GetProperty("Field").GetString()!;
+        fields[field] = ApplicationValues(JsonNode.Parse(row.GetRawText())!);
+        if (evidence["pricingApplications"] is null) evidence["pricingApplications"] = fields;
+        EvidenceJson = evidence.ToJsonString();
+    }
+
+    private static JsonObject ApplicationValues(JsonNode row) => new()
+    {
+        ["Quoted"] = row["Quoted"]?.DeepClone(),
+        ["Current"] = row["Current"]?.DeepClone(),
+        ["ReferenceFingerprint"] = row["ReferenceFingerprint"]?.DeepClone(),
+        ["CostValue"] = row["CostValue"]?.DeepClone(),
+        ["MeasurementValue"] = row["MeasurementValue"]?.DeepClone()
+    };
+
     public string? IncomingEvidence()
     {
         if (EvidenceJson is null) return null;
         var node = JsonNode.Parse(EvidenceJson)!.AsObject();
-        return node.Remove("pricingDecisions") ? node.ToJsonString() : EvidenceJson;
+        var hasDecisions = node.Remove("pricingDecisions");
+        var hasApplications = node.Remove("pricingApplications");
+        return hasDecisions || hasApplications ? node.ToJsonString() : EvidenceJson;
     }
 
     public void PreservePricingDecisions(PricingOperationsReviewRequest incoming)
     {
         if (EvidenceJson is null || incoming.EvidenceJson is null) return;
-        var decisions = JsonNode.Parse(EvidenceJson)?["pricingDecisions"];
-        if (decisions is null) return;
+        var old = JsonNode.Parse(EvidenceJson)!;
+        var decisions = old["pricingDecisions"];
+        var applications = old["pricingApplications"] as JsonObject;
+        if (decisions is null && applications is null) return;
         var node = JsonNode.Parse(incoming.EvidenceJson)!.AsObject();
-        node["pricingDecisions"] = decisions.DeepClone();
+        if (decisions is not null) node["pricingDecisions"] = decisions.DeepClone();
+        if (applications is not null && node["rows"] is JsonArray rows)
+        {
+            var current = new JsonObject();
+            foreach (var row in rows.OfType<JsonObject>())
+            {
+                var field = row["Field"]?.GetValue<string>();
+                if (field is not null && applications[field] is JsonNode previous &&
+                    JsonNode.DeepEquals(previous, ApplicationValues(row))) current[field] = previous.DeepClone();
+            }
+            if (current.Count > 0) node["pricingApplications"] = current;
+        }
         incoming.EvidenceJson = node.ToJsonString();
     }
 

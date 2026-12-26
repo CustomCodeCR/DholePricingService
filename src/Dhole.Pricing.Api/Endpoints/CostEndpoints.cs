@@ -187,6 +187,7 @@ public static class CostEndpoints
         decimal? volumeCbm,
         string? operationalConditions,
         bool? compareHaulageAlternatives,
+        bool? refreshCatalog,
         int? packages,
         Guid? containerTypeId,
         int? storageDays,
@@ -208,9 +209,10 @@ public static class CostEndpoints
                 carrierId, agentId, polId, poeId, podId, incotermId,
                 shipmentMode, ParseGuidList(serviceIds), importRateId,
                 weightKg, packages, containerTypeId, storageDays
-            ) { VolumeCbm = volumeCbm, OperationalConditions = operationalConditions?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), CompareHaulageAlternatives = compareHaulageAlternatives == true },
+            ) { VolumeCbm = volumeCbm, OperationalConditions = operationalConditions?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries), CompareHaulageAlternatives = compareHaulageAlternatives == true, RefreshCatalog = refreshCatalog == true },
             cancellationToken
         );
+        httpContext.Response.Headers.CacheControl = "private, no-store";
         if (ownLclDestinationPreview == true && result.IsSuccess)
         {
             var bundle = result.Value;

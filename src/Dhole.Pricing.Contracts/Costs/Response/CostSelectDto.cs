@@ -49,5 +49,6 @@ public sealed record CostSelectDto(
     IReadOnlyCollection<CostRelationDto>? Agents = null,
     IReadOnlyCollection<string>? OperationalConditions = null,
     IReadOnlyCollection<string>? ShipmentModes = null,
-    string? PricingRulesJson = null
+    string? PricingRulesJson = null,
+    bool TierUnitResolved = false
 );

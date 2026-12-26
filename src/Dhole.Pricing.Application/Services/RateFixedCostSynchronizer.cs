@@ -423,7 +423,7 @@ public sealed class RateFixedCostSynchronizer(
                     rate.TotalPackages > 0 ? rate.TotalPackages : null,
                     allocation.TypeId,
                     cost.CostAmount, cost.SaleAmount,
-                    out var unitCost, out var unitSale, rate.StorageDays))
+                    out var unitCost, out var unitSale, rate.StorageDays, rate.TotalVolumeCbm, cost.ChargeBasis.ToString()))
                     return false;
 
                 amountCost += unitCost * allocation.Quantity;
@@ -446,7 +446,7 @@ public sealed class RateFixedCostSynchronizer(
             rate.TotalPackages > 0 ? rate.TotalPackages : null,
             rate.ContainerTypeId != Guid.Empty ? rate.ContainerTypeId : null,
             cost.CostAmount, cost.SaleAmount,
-            out amountCost, out amountSale, rate.StorageDays);
+            out amountCost, out amountSale, rate.StorageDays, rate.TotalVolumeCbm, cost.ChargeBasis.ToString());
     }
 
     private static bool MatchesRate(

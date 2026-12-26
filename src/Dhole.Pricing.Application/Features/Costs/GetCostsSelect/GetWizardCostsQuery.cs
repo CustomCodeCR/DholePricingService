@@ -29,4 +29,5 @@ public sealed record GetWizardCostsQuery(
     public bool ValidateFreshCatalog { get; init; }
     // Read-only wizard comparison. Never relax financial command validation.
     public bool CompareHaulageAlternatives { get; init; }
+    public bool RefreshCatalog { get; init; }
 }
