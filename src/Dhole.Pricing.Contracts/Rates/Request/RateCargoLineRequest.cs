@@ -9,5 +9,12 @@ public sealed record RateCargoLineRequest(
     decimal WidthCm,
     decimal HeightCm,
     bool? IsStackable = null,
-    string? UnitType = null
+    string? UnitType = null,
+    decimal? RecordedVolumeCbm = null,
+    RateOperationsCargo? OperationsCargo = null
 );
+
+public sealed record RateOperationsCargo(Guid? Id, Guid? EquipmentTypeId, Guid GoodsId,
+    string? Type, string? Number, string? Seal, bool? Imo, bool? Overweight,
+    decimal? GrossKg, decimal? VolumeCbm, string? CabysCode, Guid? PackageTypeId,
+    string? PackageCode, string? PackageName);

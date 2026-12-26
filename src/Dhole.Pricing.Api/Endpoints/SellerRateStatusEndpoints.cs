@@ -411,6 +411,9 @@ public static class SellerRateStatusEndpoints
 
             if (result.IsSuccess && status == RateStatus.AcceptedByClient)
             {
+                if (operationsRevision.Revision is int acceptedRevision)
+                    await Dhole.Pricing.Api.Services.OperationsRevisionRecoveryWorker.PublishAcceptanceAsync(
+                        httpContext.RequestServices, rateId, acceptedRevision, cancellationToken);
                 if (decisionOnOlderPublishedRevision)
                 {
                     // The opening-email generator reads the live header and would
