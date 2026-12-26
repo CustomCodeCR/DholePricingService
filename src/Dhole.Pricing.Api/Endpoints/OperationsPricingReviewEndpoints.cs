@@ -69,7 +69,7 @@ public static class OperationsPricingReviewEndpoints
                     x.AcceptedOptionId == sourceRateId && x.ServiceCode == "QUOTE_DISCREPANCY");
             }
             if (activeOnly == true) query = query.Where(x => x.Status == "PENDING_REVIEW" || x.Status == "REVISION_REQUIRED");
-            if (pendingWorkOnly == true) query = query.Where(x => x.WorkStatus != "AwaitingCommercial" && x.WorkStatus != "CorrectionRequested");
+            if (pendingWorkOnly == true) query = query.Where(x => x.WorkStatus != "CorrectionRequested");
             if (!string.IsNullOrWhiteSpace(status))
             {
                 var normalized = status.Trim().ToUpperInvariant();
@@ -396,7 +396,7 @@ public static class OperationsPricingReviewEndpoints
     internal static async Task<IResult> EnqueueSavedRevisionAsync(
         PricingOperationsReviewRequest review, SavedRevisionRequest input, Guid actor, ServiceDbContext db,
         IIntegrationEventOutboxWriter integrationEvents, IPricingConfigCatalogClient catalog, CancellationToken ct,
-        bool legacyRecovery = false)
+        string? replayCorrelation = null)
     {
         if (!review.IsOpen || review.WorkStatus == "AwaitingOperations" || review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
             review.QuoteId is null || actor == Guid.Empty)
@@ -408,7 +408,7 @@ public static class OperationsPricingReviewEndpoints
             x.RateHeaderId == input.RateId && x.RevisionNumber == input.RevisionNumber - 1, ct);
         if (rate is null || rate.RevisionNumber != input.RevisionNumber ||
             previous is null || (previous.CreatedBy != actor && previous.CreatedBy != review.DecidedBy) ||
-            previous.CreatedAtUtc < (review.PreparedRevisionNumber == input.RevisionNumber
+            previous.CreatedAtUtc < (replayCorrelation is not null || review.PreparedRevisionNumber == input.RevisionNumber
                 ? review.RequestedAtUtc : review.EvidenceAmendedAtUtc() ?? review.RequestedAtUtc).UtcDateTime)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_SAVED_REVISION_NOT_VERIFIED" });
 
@@ -421,11 +421,11 @@ public static class OperationsPricingReviewEndpoints
 
         // Acceptance clears ReapprovalReason. The persisted preparation, not a stale
         // original AcceptedAtUtc or an HTTP save response, binds the approved revision.
-        if (review.PreparedRevisionNumber != input.RevisionNumber || rate.Status != RateStatus.AcceptedByClient ||
+        if ((replayCorrelation is null && review.PreparedRevisionNumber != input.RevisionNumber) || rate.Status != RateStatus.AcceptedByClient ||
             rate.PendingReapproval || rate.RequiredApproval || !rate.AcceptedAtUtc.HasValue)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
         var marker = PricingOperationsReviewRequest.ApprovedMarker(input.RevisionNumber);
-        if (review.DecisionReason == marker)
+        if (replayCorrelation is null && review.DecisionReason == marker)
         {
             var correlation = $"pricing-review:{review.OperationsRequestId:D}:{review.Version}";
             if (await db.OutboxMessages.AsNoTracking().AnyAsync(x =>
@@ -436,6 +436,7 @@ public static class OperationsPricingReviewEndpoints
         else
         {
             review.Status = "REVISION_REQUIRED";
+            review.PreparedRevisionNumber = input.RevisionNumber;
             review.DecisionReason = marker;
             review.DecidedAtUtc = DateTimeOffset.UtcNow;
             review.DecidedBy = previous.CreatedBy;
@@ -479,8 +480,9 @@ public static class OperationsPricingReviewEndpoints
             new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId,
                 review.CompanyId, review.ServiceId, review.QuoteId, review.AcceptedOptionId,
                 status = review.Status, review.DecidedBy, review.DecidedAtUtc, review.DecisionReason,
-                review.Version, amendmentVersion = review.EvidenceAmendmentVersion(), commerciallyAccepted = true, savedRevision = rate.RevisionNumber, costs, savedSnapshotJson },
-            correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
+                review.Version, amendmentVersion = review.EvidenceAmendmentVersion(), commerciallyAccepted = true,
+                replayAcceptedReference = replayCorrelation is not null, savedRevision = rate.RevisionNumber, costs, savedSnapshotJson },
+            correlationId: replayCorrelation ?? $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
             cancellationToken: ct);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
