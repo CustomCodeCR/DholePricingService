@@ -139,6 +139,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             if (amendmentVersion < persistedVersion) return;
             if (amendmentVersion > persistedVersion)
             {
+                var awaitingDecision = previous.WorkStatus == "AwaitingOperations" && previous.IsOpen && previous.PreparedRevisionNumber is null;
                 previous.Reason = review.Reason;
                 previous.PreservePricingDecisions(review);
                 previous.EvidenceJson = review.EvidenceJson;
@@ -163,9 +164,14 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                     if (previous.DecisionReason != PricingOperationsReviewRequest.ApprovedMarker(previous.PreparedRevisionNumber.Value))
                         previous.DecisionReason = PricingOperationsReviewRequest.PreparedMarker(previous.PreparedRevisionNumber.Value);
                 }
-                previous.ClearLease();
-                previous.WorkStatus = previous.PreparedRevisionNumber.HasValue && !previous.HasUndecidedFields()
-                    ? "AwaitingCommercial" : null;
+                if (!previous.IsOpen || previous.PreparedRevisionNumber.HasValue || previous.WorkStatus == "CorrectionRequested")
+                {
+                    previous.ClearLease();
+                    previous.WorkStatus = previous.PreparedRevisionNumber.HasValue && !previous.HasUndecidedFields()
+                        ? "AwaitingCommercial" : null;
+                    if (previous.EvidenceJson is not null) previous.SetPendingFieldDecision(null);
+                }
+                else if (awaitingDecision) previous.WorkStatus = "AwaitingOperations";
                 previous.WorkVersion++;
                 previous.Version++;
                 // Existing DbContext enqueues the Pricing realtime collection invalidation atomically.

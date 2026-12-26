@@ -90,10 +90,18 @@ public sealed class PricingOperationsReviewRequest
     public void SetPendingFieldDecision(string[]? fields)
     {
         var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
-        if (fields is null) evidence.Remove("pricingPendingNoApply");
-        else evidence["pricingPendingNoApply"] = JsonSerializer.SerializeToNode(fields);
+        evidence.Remove("pricingPendingNoApply");
+        evidence.Remove("pricingPendingDecisionVersion");
+        if (fields is not null)
+        {
+            evidence["pricingPendingDecisionVersion"] = Version + 1;
+            if (fields.Length > 0) evidence["pricingPendingNoApply"] = JsonSerializer.SerializeToNode(fields);
+        }
         EvidenceJson = evidence.ToJsonString();
     }
+
+    public bool AwaitsFieldDecision(long version) => EvidenceJson is not null &&
+        JsonNode.Parse(EvidenceJson)?["pricingPendingDecisionVersion"]?.GetValue<long>() == version;
 
     public bool HasUndecidedFields()
     {
@@ -127,6 +135,22 @@ public sealed class PricingOperationsReviewRequest
     {
         if (previous["ReferenceFingerprint"] is not null || current["ReferenceFingerprint"] is not null)
             return JsonNode.DeepEquals(previous["ReferenceFingerprint"], current["ReferenceFingerprint"]);
+        if (field is "packageCount" or "volumeValue" or "weightValue" or "cargoChargeableKg" or "cargoChargeableCbm")
+        {
+            string? Quantity(JsonNode value, string key)
+            {
+                var parts = value[key]?.GetValue<string>().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                return parts is { Length: 2 } && decimal.TryParse(parts[0], System.Globalization.NumberStyles.AllowDecimalPoint,
+                    System.Globalization.CultureInfo.InvariantCulture, out var quantity)
+                    ? quantity.ToString("G29", System.Globalization.CultureInfo.InvariantCulture) + " " + parts[1].ToUpperInvariant()
+                    : value[key]?.GetValue<string>()?.Trim().ToUpperInvariant();
+            }
+            return Quantity(previous, "Quoted") == Quantity(current, "Quoted") &&
+                Quantity(previous, "Current") == Quantity(current, "Current") &&
+                (previous["MeasurementValue"] is null || current["MeasurementValue"] is null ||
+                    Math.Round(previous["MeasurementValue"]!.GetValue<decimal>(), 6) ==
+                    Math.Round(current["MeasurementValue"]!.GetValue<decimal>(), 6));
+        }
         if (field.StartsWith("service:", StringComparison.Ordinal))
             return (previous["Quoted"] is null) == (current["Quoted"] is null) &&
                 (previous["Current"] is null) == (current["Current"] is null);
@@ -153,7 +177,8 @@ public sealed class PricingOperationsReviewRequest
         var hasDecisions = node.Remove("pricingDecisions");
         var hasApplications = node.Remove("pricingApplications");
         var hasPending = node.Remove("pricingPendingNoApply");
-        return hasDecisions || hasApplications || hasPending ? node.ToJsonString() : EvidenceJson;
+        var hasPendingVersion = node.Remove("pricingPendingDecisionVersion");
+        return hasDecisions || hasApplications || hasPending || hasPendingVersion ? node.ToJsonString() : EvidenceJson;
     }
 
     public void PreservePricingDecisions(PricingOperationsReviewRequest incoming)
@@ -162,8 +187,9 @@ public sealed class PricingOperationsReviewRequest
         var old = JsonNode.Parse(EvidenceJson)!;
         var decisions = old["pricingDecisions"];
         var applications = old["pricingApplications"] as JsonObject;
-        if (decisions is null && applications is null) return;
         var node = JsonNode.Parse(incoming.EvidenceJson)!.AsObject();
+        foreach (var key in new[] { "pricingPendingNoApply", "pricingPendingDecisionVersion" })
+            if (old[key] is JsonNode pending) node[key] = pending.DeepClone();
         if (decisions is not null) node["pricingDecisions"] = decisions.DeepClone();
         if (applications is not null && node["rows"] is JsonArray rows)
         {

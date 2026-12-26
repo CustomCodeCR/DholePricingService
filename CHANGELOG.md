@@ -1,3 +1,7 @@
+## [4.10.5] - 2026-12-26
+
+- Conserva reservas e historial durante enmiendas de conciliación y recupera aceptaciones vinculadas por el canal existente.
+
 ## [4.10.4] - 2026-12-26
 
 - Conserva aplicaciones por valores de la discrepancia y republica aceptaciones documentadas de revisiones vinculadas.

@@ -32,7 +32,8 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
             ? review.Status == "REVISION_REQUIRED" &&
                 (review.Version == result.Version || result.AmendmentVersion.HasValue &&
                     review.Version > result.Version && review.PreparedRevisionNumber == result.SavedRevision)
-            : (review.Version == result.Version && review.WorkStatus == "AwaitingOperations") ||
+            : (review.WorkStatus == "AwaitingOperations" &&
+                (review.Version == result.Version || (result.DirectFieldDecision && review.AwaitsFieldDecision(result.Version)))) ||
                 (result.DirectFieldDecision && review.IsOpen && !review.PreparedRevisionNumber.HasValue &&
                     review.WorkStatus != "AwaitingOperations" && result.AmendmentVersion > review.EvidenceAmendmentVersion() &&
                     result.EvidenceJson is not null);
@@ -62,9 +63,28 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
                 if (previous is null) evidence["pricingDecisions"] = decisions;
             }
             projection.EvidenceJson = evidence.ToJsonString();
-            if (applies && result.Outcome == "APPLY" && result.Resolutions is { Length: > 0 })
-                foreach (var item in result.Resolutions)
-                    if (item.TryGetProperty("row", out var row)) projection.SetApplication(row);
+            if (applies && result.Resolutions is { Length: > 0 })
+            {
+                if (result.Outcome == "APPLY")
+                {
+                    foreach (var item in result.Resolutions)
+                    {
+                        if (!item.TryGetProperty("row", out var row)) continue;
+                        projection.SetApplication(row);
+                        if (!newerEvidence) continue;
+                        var field = row.GetProperty("Field").GetString()!;
+                        using var current = JsonDocument.Parse(projection.EvidenceJson!);
+                        if (!current.RootElement.TryGetProperty("rows", out var rows) ||
+                            !rows.EnumerateArray().Any(active => active.GetProperty("Field").GetString() == field &&
+                                projection.HasApplication(active)))
+                            projection.RemoveApplications([field]);
+                    }
+                }
+                else if (result.DirectFieldDecision)
+                {
+                    projection.RemoveApplications(result.Resolutions.Select(item => item.GetProperty("Field").GetString()!));
+                }
+            }
             next = projection.EvidenceJson;
         }
         if (!applies)
