@@ -10,6 +10,24 @@ namespace Dhole.Pricing.IntegrationTests;
 [TestClass]
 public sealed class OperationsModificationSubmissionTests
 {
+    [TestMethod]
+    public void CommercialApplicationsSurviveEquivalentEvidenceButExpireAfterRealChanges()
+    {
+        const string first = """{"rows":[{"Field":"cost:40NOR","Status":"CHANGED","CostValue":{"CurrencyCode":"USD","Quoted":9100,"Actual":9250}}]}""";
+        const string formatted = """{"rows":[{"Status":"CHANGED","Field":"cost:40NOR","CostValue":{"Actual":9250.00,"Quoted":9100.0,"CurrencyCode":"usd"}}]}""";
+        var review = new Dhole.Pricing.Domain.Rates.Entities.PricingOperationsReviewRequest { EvidenceJson = first };
+        using var evidence = System.Text.Json.JsonDocument.Parse(first);
+        review.SetApplication(evidence.RootElement.GetProperty("rows")[0]);
+
+        var refreshed = new Dhole.Pricing.Domain.Rates.Entities.PricingOperationsReviewRequest { EvidenceJson = formatted };
+        review.PreservePricingDecisions(refreshed);
+        Assert.IsFalse(refreshed.HasUndecidedFields());
+
+        refreshed.EvidenceJson = formatted.Replace("9250.00", "9251.00", StringComparison.Ordinal);
+        review.PreservePricingDecisions(refreshed);
+        Assert.IsTrue(refreshed.HasUndecidedFields());
+    }
+
     private sealed class CaptureHandler : HttpMessageHandler
     {
         public int Calls { get; private set; }

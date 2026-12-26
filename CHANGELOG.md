@@ -1,3 +1,7 @@
+## [4.10.7] - 2026-12-26
+
+- Compara valores comerciales normalizados y protege decisiones vigentes frente a confirmaciones tardías.
+
 ## [4.10.6] - 2026-12-26
 
 - Conserva decisiones y huellas vigentes frente a confirmaciones tardías y formatos equivalentes de magnitudes.

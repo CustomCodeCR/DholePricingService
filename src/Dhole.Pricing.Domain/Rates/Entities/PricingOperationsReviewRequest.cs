@@ -125,6 +125,7 @@ public sealed class PricingOperationsReviewRequest
         ["Quoted"] = row["Quoted"]?.DeepClone(),
         ["Current"] = row["Current"]?.DeepClone(),
         ["ReferenceFingerprint"] = row["ReferenceFingerprint"]?.DeepClone(),
+        ["CatalogChange"] = row["CatalogChange"]?.DeepClone(),
         ["CostValue"] = row["CostValue"]?.DeepClone(),
         ["MeasurementValue"] = row["MeasurementValue"]?.DeepClone(),
         ["AdditionalCost"] = row["AdditionalCost"]?.DeepClone(),
@@ -133,6 +134,8 @@ public sealed class PricingOperationsReviewRequest
 
     private static bool SameApplication(string field, JsonNode previous, JsonNode current)
     {
+        if (previous["CatalogChange"] is JsonNode oldCatalog && current["CatalogChange"] is JsonNode catalog)
+            return SameText(oldCatalog, catalog, "OriginalId") && SameText(oldCatalog, catalog, "RequestedId");
         if (previous["ReferenceFingerprint"] is not null || current["ReferenceFingerprint"] is not null)
             return JsonNode.DeepEquals(previous["ReferenceFingerprint"], current["ReferenceFingerprint"]);
         if (field is "packageCount" or "volumeValue" or "weightValue" or "cargoChargeableKg" or "cargoChargeableCbm")
@@ -147,7 +150,7 @@ public sealed class PricingOperationsReviewRequest
                 if (unit is "M3" or "M³") unit = "CBM";
                 if (unit is "BULTO") unit = "BULTOS";
                 if (unit is "LB" or "LBS") { quantity *= 0.45359237m; unit = "KG"; }
-                return quantity.ToString("G29", System.Globalization.CultureInfo.InvariantCulture) + " " + unit;
+                return Math.Round(quantity, 6).ToString("G29", System.Globalization.CultureInfo.InvariantCulture) + " " + unit;
             }
             return Quantity(previous, "Quoted") == Quantity(current, "Quoted") &&
                 (previous["MeasurementValue"] is not null && current["MeasurementValue"] is not null
@@ -158,10 +161,16 @@ public sealed class PricingOperationsReviewRequest
         if (field.StartsWith("service:", StringComparison.Ordinal))
             return (previous["Quoted"] is null) == (current["Quoted"] is null) &&
                 (previous["Current"] is null) == (current["Current"] is null);
-        if (previous["AdditionalCost"] is not null && !JsonNode.DeepEquals(previous["AdditionalCost"], current["AdditionalCost"]) ||
-            previous["SourceCostId"] is not null && !JsonNode.DeepEquals(previous["SourceCostId"], current["SourceCostId"])) return false;
-        if (previous["CostValue"] is not null && current["CostValue"] is not null)
-            return JsonNode.DeepEquals(previous["CostValue"], current["CostValue"]);
+        if (previous["AdditionalCost"] is JsonNode oldExtra && current["AdditionalCost"] is JsonNode extra &&
+            (!new[] { "Description", "SupplierName", "Area", "CurrencyCode", "CostDetailType", "ChargeBasis" }
+                .All(key => SameText(oldExtra, extra, key)) ||
+                !SameAmount(oldExtra, extra, "Quantity") || !SameAmount(oldExtra, extra, "UnitCost")))
+            return false;
+        if ((previous["AdditionalCost"] is null) != (current["AdditionalCost"] is null) ||
+            previous["SourceCostId"] is not null && !SameText(previous, current, "SourceCostId")) return false;
+        if (previous["CostValue"] is JsonNode oldCost && current["CostValue"] is JsonNode cost)
+            return SameText(oldCost, cost, "CurrencyCode") && SameAmount(oldCost, cost, "Quoted") &&
+                SameAmount(oldCost, cost, "Actual");
         string? Text(JsonNode value, string key)
         {
             var text = value[key]?.GetValue<string>()?.Trim();
@@ -169,9 +178,14 @@ public sealed class PricingOperationsReviewRequest
                 ? text?.Split("; motivo: ", 2, StringSplitOptions.None)[0] : text;
         }
         return (previous["MeasurementValue"] is null || current["MeasurementValue"] is null ||
-                JsonNode.DeepEquals(previous["MeasurementValue"], current["MeasurementValue"])) &&
+                SameAmount(previous, current, "MeasurementValue")) &&
             string.Equals(Text(previous, "Quoted"), Text(current, "Quoted"), StringComparison.OrdinalIgnoreCase) &&
             string.Equals(Text(previous, "Current"), Text(current, "Current"), StringComparison.OrdinalIgnoreCase);
+
+        static bool SameText(JsonNode left, JsonNode right, string key) =>
+            string.Equals(left[key]?.GetValue<string>()?.Trim(), right[key]?.GetValue<string>()?.Trim(), StringComparison.OrdinalIgnoreCase);
+        static bool SameAmount(JsonNode left, JsonNode right, string key) =>
+            left[key]?.GetValue<decimal>() == right[key]?.GetValue<decimal>();
     }
 
     public string? IncomingEvidence()
