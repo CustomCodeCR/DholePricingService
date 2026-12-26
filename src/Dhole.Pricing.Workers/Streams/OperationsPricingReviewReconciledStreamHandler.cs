@@ -100,8 +100,14 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
             await db.SaveChangesAsync(cancellationToken);
             return;
         }
-        review.EvidenceJson = next;
         var matched = result.Matched && !newerEvidence;
+        if (matched && result.SavedRevision is int revision)
+        {
+            var evidence = next is null ? new JsonObject() : JsonNode.Parse(next)!.AsObject();
+            evidence["resolvedRevisionNumber"] = revision;
+            next = evidence.ToJsonString();
+        }
+        review.EvidenceJson = next;
         review.Status = matched
             ? (result.SavedRevision.HasValue ? "RESOLVED_MODIFIED" : "NO_PRICE_CHANGE_REQUIRED")
             : (acceptedRevision && result.EvidenceJson is null ? "REVISION_REQUIRED" : "PENDING_REVIEW");

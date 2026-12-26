@@ -26,21 +26,23 @@ public sealed class OperationsRevisionRecoveryWorker(
     }
 
     private const string RevisionSavedEvent = "pricing.operations-review.revision-saved.v1";
-    internal const string ReconciliationGeneration = "-74513";
+    internal const string ReconciliationGeneration = "-74514";
 
     private sealed record PublishedAcceptance(Guid PricingReviewId, Guid OperationsRequestId, Guid CaseId,
-        Guid? AcceptedOptionId, int SavedRevision, bool CommerciallyAccepted);
+        Guid CompanyId, Guid? QuoteId, Guid? AcceptedOptionId, int SavedRevision, bool CommerciallyAccepted, Guid? DecidedBy);
 
-    private static async Task<bool> HasPublishedAcceptanceAsync(ServiceDbContext db,
+    private static async Task<Guid?> PublishedAcceptanceActorAsync(ServiceDbContext db,
         Dhole.Pricing.Domain.Rates.Entities.PricingOperationsReviewRequest review, Guid rateId, int revision, CancellationToken ct)
     {
         var prefix = $"pricing-review:{review.OperationsRequestId:D}:";
         var published = await db.OutboxMessages.AsNoTracking().Where(x => x.EventName == RevisionSavedEvent &&
             x.CorrelationId != null && x.CorrelationId.StartsWith(prefix)).Select(x => x.PayloadJson).ToArrayAsync(ct);
         return published.Select(json => JsonSerializer.Deserialize<PublishedAcceptance>(json, JsonSerializerOptions.Web))
-            .Any(item => item is { CommerciallyAccepted: true } && item.SavedRevision == revision &&
+            .Where(item => item is { CommerciallyAccepted: true } && item.SavedRevision == revision &&
                 item.PricingReviewId == review.Id && item.OperationsRequestId == review.OperationsRequestId &&
-                item.CaseId == review.CaseId && item.AcceptedOptionId == rateId);
+                item.CaseId == review.CaseId && item.CompanyId == review.CompanyId &&
+                item.QuoteId == review.QuoteId && item.AcceptedOptionId == rateId)
+            .Select(item => item!.DecidedBy).FirstOrDefault(actor => actor.HasValue && actor != Guid.Empty);
     }
 
     internal static async Task PublishAcceptanceAsync(IServiceProvider requestServices, Guid rateId, int revision, CancellationToken ct)
@@ -50,14 +52,21 @@ public sealed class OperationsRevisionRecoveryWorker(
         try
         {
             var db = services.GetRequiredService<ServiceDbContext>();
-            var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(row =>
+            var reviews = await db.OperationsReviewRequests.AsNoTracking().Where(row =>
                 row.ServiceCode == "QUOTE_DISCREPANCY" && row.AcceptedOptionId == rateId &&
-                row.Status == "REVISION_REQUIRED" && row.PreparedRevisionNumber == revision, ct);
-            if (review?.DecidedBy is not Guid reviewer) return;
-            await OperationsPricingReviewEndpoints.EnqueueSavedRevisionAsync(review,
-                new OperationsPricingReviewEndpoints.SavedRevisionRequest(rateId, revision), reviewer, db,
-                services.GetRequiredService<IIntegrationEventOutboxWriter>(),
-                services.GetRequiredService<IPricingConfigCatalogClient>(), ct);
+                row.Status == "REVISION_REQUIRED" && row.PreparedRevisionNumber == revision && row.DecidedBy.HasValue)
+                .Select(row => row.Id).ToArrayAsync(ct);
+            foreach (var id in reviews)
+            {
+                await using var attempt = requestServices.CreateAsyncScope();
+                var context = attempt.ServiceProvider.GetRequiredService<ServiceDbContext>();
+                var review = await context.OperationsReviewRequests.SingleAsync(row => row.Id == id, ct);
+                if (review.PreparedRevisionNumber != revision || review.DecidedBy is not Guid reviewer) continue;
+                await OperationsPricingReviewEndpoints.EnqueueSavedRevisionAsync(review,
+                    new OperationsPricingReviewEndpoints.SavedRevisionRequest(rateId, revision), reviewer, context,
+                    attempt.ServiceProvider.GetRequiredService<IIntegrationEventOutboxWriter>(),
+                    attempt.ServiceProvider.GetRequiredService<IPricingConfigCatalogClient>(), ct);
+            }
         }
         catch (Exception error) when (error is not OperationCanceledException)
         {
@@ -72,32 +81,33 @@ public sealed class OperationsRevisionRecoveryWorker(
         var db = scope.ServiceProvider.GetRequiredService<ServiceDbContext>();
         var now = DateTimeOffset.UtcNow;
         // Only a recorded prior save by an identified Pricing reviewer is eligible.
-        // Retry each verified revision once per reconciliation schema. Outbox owns delivery.
+        // Retry each verified revision once per request amendment and reconciliation schema. Outbox owns delivery.
         var candidates = await (
             from review in db.OperationsReviewRequests.AsNoTracking()
             join rate in db.RateHeaders.AsNoTracking() on review.AcceptedOptionId equals (Guid?)rate.Id
             let residual = review.Status == "PENDING_REVIEW" &&
                 review.DecisionReason == "Revisión " + rate.RevisionNumber.ToString() + " sincronizada. Quedan diferencias por resolver."
-            where (review.Status == "REVISION_REQUIRED" || residual) && review.ServiceCode == "QUOTE_DISCREPANCY" &&
-                review.WorkStatus != "AwaitingOperations" && review.WorkStatus != "CorrectionRequested" && review.DecidedBy.HasValue &&
+            let lostPreparation = review.Status == "PENDING_REVIEW" && review.PreparedRevisionNumber == null &&
+                db.OutboxMessages.Any(message => message.EventName == RevisionSavedEvent && message.CorrelationId != null &&
+                    message.CorrelationId.StartsWith("pricing-review:" + review.OperationsRequestId.ToString() + ":"))
+            where (review.Status == "REVISION_REQUIRED" || residual || lostPreparation) && review.ServiceCode == "QUOTE_DISCREPANCY" &&
+                review.WorkStatus != "AwaitingOperations" && review.WorkStatus != "CorrectionRequested" &&
+                (review.DecidedBy.HasValue || lostPreparation) &&
                 ((rate.Status == RateStatus.AcceptedByClient &&
                     !rate.PendingReapproval && !rate.RequiredApproval && rate.AcceptedAtUtc.HasValue &&
-                    (residual || review.PreparedRevisionNumber == rate.RevisionNumber ||
+                    (residual || lostPreparation || review.PreparedRevisionNumber == rate.RevisionNumber ||
                      review.PreparedRevisionNumber == null &&
                         (review.DecisionReason == "Revisión " + rate.RevisionNumber.ToString() + " guardada; pendiente de envío y reaprobación." ||
                          review.DecisionReason == "Revisión " + rate.RevisionNumber.ToString() + " reaprobada; conciliación operativa pendiente." ||
-                         review.DecisionReason == "Revisión " + rate.RevisionNumber.ToString() + " guardada; conciliación operativa pendiente.")) &&
-                    !db.OutboxMessages.Any(message => message.EventName == RevisionSavedEvent &&
-                        message.CorrelationId == "pricing-review:" + review.OperationsRequestId.ToString() +
-                            ":reconcile-r" + rate.RevisionNumber.ToString() + ReconciliationGeneration)) ||
+                         review.DecisionReason == "Revisión " + rate.RevisionNumber.ToString() + " guardada; conciliación operativa pendiente."))) ||
                  (review.PreparedRevisionNumber == null && rate.PendingReapproval &&
                     rate.ReapprovalReason == "Solicitado por operativo" &&
                     review.DecisionReason == "Revisión " + rate.RevisionNumber.ToString() + " guardada; conciliación operativa pendiente.")) &&
                 (review.PreparedRevisionNumber.HasValue || review.LockExpiresAtUtc == null || review.LockExpiresAtUtc <= now) &&
                 !rate.IsDeleted && rate.RevisionNumber >= 2
             orderby review.DecidedAtUtc descending
-            select new { review.Id, review.Version, RateId = rate.Id, Revision = rate.RevisionNumber, Actor = review.DecidedBy!.Value, Residual = residual })
-            .Take(100).ToListAsync(ct);
+            select new { review.Id, review.Version, RateId = rate.Id, Revision = rate.RevisionNumber, Actor = review.DecidedBy, RequiresPublication = residual || lostPreparation })
+            .ToListAsync(ct);
         foreach (var candidate in candidates)
         {
             try
@@ -113,13 +123,15 @@ public sealed class OperationsRevisionRecoveryWorker(
                 var accepted = await context.RateHeaders.AsNoTracking().AnyAsync(rate => rate.Id == candidate.RateId &&
                     !rate.IsDeleted && rate.RevisionNumber == candidate.Revision && rate.Status == RateStatus.AcceptedByClient &&
                     !rate.PendingReapproval && !rate.RequiredApproval && rate.AcceptedAtUtc.HasValue, ct);
-                var replay = accepted && review.WorkStatus is not ("AwaitingOperations" or "CorrectionRequested") &&
-                    await HasPublishedAcceptanceAsync(context, review, candidate.RateId, candidate.Revision, ct);
-                if (candidate.Residual && !replay) continue;
+                var publishedActor = accepted && candidate.RequiresPublication
+                    ? await PublishedAcceptanceActorAsync(context, review, candidate.RateId, candidate.Revision, ct)
+                    : null;
+                if ((candidate.RequiresPublication && !publishedActor.HasValue) ||
+                    (publishedActor ?? candidate.Actor) is not Guid actor) continue;
                 await OperationsPricingReviewEndpoints.EnqueueSavedRevisionAsync(review,
                     new OperationsPricingReviewEndpoints.SavedRevisionRequest(candidate.RateId, candidate.Revision),
-                    candidate.Actor, context, services.GetRequiredService<IIntegrationEventOutboxWriter>(),
-                    services.GetRequiredService<IPricingConfigCatalogClient>(), ct, replayAcceptedReference: replay);
+                    actor, context, services.GetRequiredService<IIntegrationEventOutboxWriter>(),
+                    services.GetRequiredService<IPricingConfigCatalogClient>(), ct, replayAcceptedReference: publishedActor.HasValue);
             }
             catch (Exception error) when (error is not OperationCanceledException)
             {
