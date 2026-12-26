@@ -56,7 +56,7 @@ public sealed class GetWizardCostsQueryHandler(
             }
         }
 
-        var cached = request.ValidateFreshCatalog ? null : await cache.GetCostsSelectAsync(cancellationToken);
+        var cached = request.ValidateFreshCatalog || request.RefreshCatalog ? null : await cache.GetCostsSelectAsync(cancellationToken);
         var active = cached ?? await costs.GetForSelectAsync(
             null, null, null, null, null, null, null, null, true, cancellationToken
         );
@@ -131,7 +131,13 @@ public sealed class GetWizardCostsQueryHandler(
             : CostWizardTierProjection.ResolveApplicable(
                 applicable, request.WeightKg, request.Packages,
                 request.ContainerTypeId, request.StorageDays, request.VolumeCbm);
-        return Result.Success(new CostWizardBundleDto(orderedCatalog, priced));
+        var missing = request.ValidateFreshCatalog || request.MetadataOnly ? [] : applicable
+            .Where(cost => !string.IsNullOrWhiteSpace(cost.PricingRulesJson) &&
+                !CostPricingRules.MatchesOperationalContext(cost.PricingRulesJson, request.WeightKg, request.Packages,
+                    request.ContainerTypeId, request.VolumeCbm))
+            .Select(cost => new CostRuleGapDto(cost.Id, cost.Name, cost.CostType, "COST_RULE_NOT_MATCHED",
+                cost.Services?.Select(service => service.Id).ToArray() ?? [])).ToArray();
+        return Result.Success(new CostWizardBundleDto(orderedCatalog, priced, missing));
     }
 
     /// <summary>Evaluate the union of two independent read-only FCL scenarios.
@@ -221,7 +227,7 @@ public static class CostWizardTierProjection
                 containerTypeId,
                 cost.CostAmount, cost.SaleAmount,
                 out var amountCost, out var amountSale,
-                storageDays is > 0 ? storageDays : null, volumeCbm))
+                storageDays is >= 0 ? storageDays : null, volumeCbm, cost.ChargeBasis))
                 continue;
             // Zero-valued Variable templates (Recolecta/Entrega) are billable editable
             // choices, and a matched zero-valued tier (Gastos Panamá 1-500 kg)
@@ -235,7 +241,8 @@ public static class CostWizardTierProjection
             {
                 CostAmount = amountCost,
                 SaleAmount = amountSale,
-                UtilityAmount = amountSale - amountCost
+                UtilityAmount = amountSale - amountCost,
+                TierUnitResolved = !string.IsNullOrWhiteSpace(cost.PricingRulesJson)
             });
         }
         return priced;

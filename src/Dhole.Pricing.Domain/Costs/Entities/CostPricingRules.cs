@@ -95,48 +95,35 @@ public static class CostPricingRules
         return rules.Any(rule => rule.Dimension == "ContainerType");
     }
 
-    /// <summary>Matches the cargo dimensions without resolving a commercial amount.
-    /// Storage-day adjustments and zero prices do not suppress operational catalog choices.</summary>
+    /// <summary>Matches the configured dimensions without pricing the line.</summary>
     public static bool MatchesOperationalContext(
-        string? json, decimal? weightKg, int? packages, Guid? containerTypeId, decimal? volumeCbm = null)
+        string? json, decimal? weightKg, int? packages, Guid? containerTypeId, decimal? volumeCbm = null) =>
+        string.IsNullOrWhiteSpace(json) || FindRule(json, weightKg, packages, containerTypeId, volumeCbm) is not null;
+
+    private static CostPricingRule? FindRule(string json, decimal? weightKg, int? packages, Guid? containerTypeId, decimal? volumeCbm)
     {
-        if (string.IsNullOrWhiteSpace(json)) return true;
         var rules = JsonSerializer.Deserialize<CostPricingRule[]>(json, JsonOptions) ?? [];
-        return rules.Any(rule => rule.Dimension switch
+        var matches = rules.Where(rule =>
         {
-            "WeightKg" => weightKg is > 0 && weightKg >= (rule.MinValue ?? decimal.MinValue)
-                && weightKg <= (rule.MaxValue ?? decimal.MaxValue),
-            "VolumeCbm" => volumeCbm is > 0 && volumeCbm >= (rule.MinValue ?? decimal.MinValue)
-                && volumeCbm <= (rule.MaxValue ?? decimal.MaxValue),
-            "Packages" => packages is > 0 && packages >= (rule.MinValue ?? decimal.MinValue)
-                && packages <= (rule.MaxValue ?? decimal.MaxValue),
-            "ContainerType" => containerTypeId.HasValue && rule.ContainerTypeId == containerTypeId,
-            _ => false
-        });
+            if (rule.Dimension == "ContainerType")
+                return containerTypeId.HasValue && rule.ContainerTypeId == containerTypeId;
+            decimal? value = rule.Dimension switch { "WeightKg" => weightKg, "Packages" => packages, "VolumeCbm" => volumeCbm, _ => null };
+            return value is > 0 && value >= (rule.MinValue ?? decimal.MinValue) && value <= (rule.MaxValue ?? decimal.MaxValue);
+        }).Take(2).ToArray();
+        return matches is [var match] ? match : null;
     }
 
     /// <returns>false if configured conditions lack a matching cargo context; callers must not apply a default amount.</returns>
     public static bool TryResolve(
         string? json, decimal? weightKg, int? packages, Guid? containerTypeId,
         decimal fallbackCost, decimal fallbackSale,
-        out decimal cost, out decimal sale, int? storageDays = null, decimal? volumeCbm = null)
+        out decimal cost, out decimal sale, int? storageDays = null, decimal? volumeCbm = null, string? chargeBasis = null)
     {
         cost = fallbackCost;
         sale = fallbackSale;
         if (string.IsNullOrWhiteSpace(json)) return true;
 
-        var rules = JsonSerializer.Deserialize<CostPricingRule[]>(json, JsonOptions) ?? [];
-        var matching = rules.FirstOrDefault(rule => rule.Dimension switch
-        {
-            "WeightKg" => weightKg.HasValue && weightKg >= (rule.MinValue ?? decimal.MinValue)
-                && weightKg <= (rule.MaxValue ?? decimal.MaxValue),
-            "VolumeCbm" => volumeCbm is > 0 && volumeCbm >= (rule.MinValue ?? decimal.MinValue)
-                && volumeCbm <= (rule.MaxValue ?? decimal.MaxValue),
-            "Packages" => packages.HasValue && packages >= (rule.MinValue ?? decimal.MinValue)
-                && packages <= (rule.MaxValue ?? decimal.MaxValue),
-            "ContainerType" => containerTypeId.HasValue && rule.ContainerTypeId == containerTypeId,
-            _ => false
-        });
+        var matching = FindRule(json, weightKg, packages, containerTypeId, volumeCbm);
         if (matching is null || (matching.CalculationMode == "PerExtraDay" && !storageDays.HasValue))
             return false;
 
@@ -148,6 +135,21 @@ public static class CostPricingRules
         };
         if (matching.CalculationMode == "PerExtraDay" && multiplier <= 0m)
             return false;
+        // The quote multiplies unit prices by its billing quantity. Remove
+        // only the multiplier that would otherwise be applied a second time.
+        if (matching.CalculationMode == "PerKg")
+        {
+            multiplier = chargeBasis switch
+            {
+                "PerKg" => 1m,
+                "PerLb" => 1m / 2.20462262m,
+                "Per100Kg" => 100m,
+                "PerTon" => 1000m,
+                _ => multiplier
+            };
+        }
+        if (matching.CalculationMode == "PerExtraDay" && chargeBasis == "PerDay")
+            multiplier /= storageDays!.Value;
         cost = matching.CostAmount * multiplier;
         sale = matching.SaleAmount * multiplier;
         return true;
