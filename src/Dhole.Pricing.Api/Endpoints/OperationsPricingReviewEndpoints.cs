@@ -251,14 +251,13 @@ public static class OperationsPricingReviewEndpoints
                 {
                     var row = rows.EnumerateArray().Single(x => x.GetProperty("Field").GetString() == input.Fields[0]);
                     review.SetApplication(row);
-                    review.Version++;
-                    try { await db.SaveChangesAsync(ct); }
-                    catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
-                    return Results.Ok(new { review.Id, review.Status, review.Version, review.EvidenceJson });
                 }
-                review.ClearLease();
-                review.WorkStatus = "AwaitingOperations";
-                review.WorkVersion++;
+                else
+                {
+                    review.ClearLease();
+                    review.WorkStatus = "AwaitingOperations";
+                    review.WorkVersion++;
+                }
             }
             else
             {
@@ -267,23 +266,26 @@ public static class OperationsPricingReviewEndpoints
                 review.Status = decision;
                 if (!review.IsOpen) { review.ClearLease(); review.WorkStatus = null; review.WorkVersion++; }
             }
-            review.DecisionReason = reason;
-            review.DecidedAtUtc = DateTimeOffset.UtcNow;
-            review.DecidedBy = userId;
             review.Version++;
+            if (!apply)
+            {
+                review.DecisionReason = reason;
+                review.DecidedAtUtc = DateTimeOffset.UtcNow;
+                review.DecidedBy = userId;
 
-            await integrationEvents.WriteAsync(
-                "pricing.operations-review.resolved.v1",
-                "pricing.operations-review.resolved.v1",
-                new {
-                    pricingReviewId = review.Id,
-                    review.OperationsRequestId, review.CaseId, review.CompanyId,
-                    review.ServiceId, review.QuoteId, review.AcceptedOptionId,
-                    status = decision, review.DecidedBy, review.DecidedAtUtc, fields = input.Fields, directFieldDecision = direct,
-                    review.DecisionReason, review.Version, amendmentVersion = review.EvidenceAmendmentVersion()
-                },
-                correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
-                cancellationToken: ct);
+                await integrationEvents.WriteAsync(
+                    "pricing.operations-review.resolved.v1",
+                    "pricing.operations-review.resolved.v1",
+                    new {
+                        pricingReviewId = review.Id,
+                        review.OperationsRequestId, review.CaseId, review.CompanyId,
+                        review.ServiceId, review.QuoteId, review.AcceptedOptionId,
+                        status = decision, review.DecidedBy, review.DecidedAtUtc, fields = input.Fields, directFieldDecision = direct,
+                        review.DecisionReason, review.Version, amendmentVersion = review.EvidenceAmendmentVersion()
+                    },
+                    correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
+                    cancellationToken: ct);
+            }
             try
             {
                 await db.SaveChangesAsync(ct);
@@ -294,7 +296,7 @@ public static class OperationsPricingReviewEndpoints
             }
             return Results.Ok(new {
                 review.Id, review.OperationsRequestId,
-                review.Status, review.Version, review.DecidedAtUtc
+                review.Status, review.Version, review.DecidedAtUtc, evidenceJson = apply ? review.EvidenceJson : null
             });
         });
         // Separate from commercial acceptance: send the persisted cost projection

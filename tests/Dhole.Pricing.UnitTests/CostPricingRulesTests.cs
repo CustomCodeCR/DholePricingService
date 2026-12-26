@@ -173,6 +173,22 @@ public sealed class CostPricingRulesTests
     }
 
     [TestMethod]
+    [DataRow(500, 40000)]
+    [DataRow(501, 60000)]
+    public void WizardBundle_CrcAgencyUsesWeightBoundaryAndShipmentBasis(int kg, int expected)
+    {
+        var master = WizardMaster(CostPricingRules.Normalize(JsonSerializer.Serialize(new[] {
+            new CostPricingRule("WeightKg", 1, 500, null, 40000, 40000),
+            new CostPricingRule("WeightKg", 501, null, null, 60000, 60000)
+        }))) with { CurrencyCode = "CRC", ChargeBasis = "PerShipment", ShipmentModes = ["Lcl", "Ltl", "AirConsol"] };
+        var priced = CostWizardTierProjection.ResolveApplicable([master], kg, null, null, null).Single();
+        Assert.AreEqual((decimal)expected, priced.CostAmount);
+        Assert.AreEqual((decimal)expected, priced.SaleAmount);
+        Assert.AreEqual("PerShipment", priced.ChargeBasis);
+        Assert.AreEqual("CRC", priced.CurrencyCode);
+    }
+
+    [TestMethod]
     public void WizardBundle_PerUnitPricingDoesNotApplyWeightOrStorageTwice()
     {
         var weight = WizardMaster(CostPricingRules.Normalize(JsonSerializer.Serialize(new[] {
