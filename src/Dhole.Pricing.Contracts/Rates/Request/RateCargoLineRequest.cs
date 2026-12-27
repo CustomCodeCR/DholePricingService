@@ -17,4 +17,4 @@ public sealed record RateCargoLineRequest(
 public sealed record RateOperationsCargo(Guid? Id, Guid? EquipmentTypeId, Guid GoodsId,
     string? Type, string? Number, string? Seal, bool? Imo, bool? Overweight,
     decimal? GrossKg, decimal? VolumeCbm, string? CabysCode, Guid? PackageTypeId,
-    string? PackageCode, string? PackageName, string? Size = null, string? WeightUnit = null, bool EquipmentOnly = false);
+    string? PackageCode, string? PackageName, string? Size = null, string? WeightUnit = null, bool EquipmentOnly = false, Guid? OperationsCaseId = null);
