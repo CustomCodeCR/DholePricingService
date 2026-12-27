@@ -1,3 +1,7 @@
+## [4.10.17] - 2026-12-27
+
+- Conserva el estado resuelto de las diferencias cuando la confirmación operativa llega antes de la solicitud original.
+
 ## [4.10.16] - 2026-12-27
 
 - Permite decidir diferencias con una revisión preparada y valida el guardado y la reaprobación de las decisiones nuevas.
