@@ -321,6 +321,11 @@ public static class OperationsPricingReviewEndpoints
                     restore = eventFields.Length > 0;
                     if (restore)
                     {
+                        fieldEvidence = selectedRows.Where(row => authorized.Contains(row.GetProperty("Field").GetString()!))
+                            .Select(row => row.Clone()).ToArray();
+                        if (fieldEvidence.Sum(row => row.GetRawText().Length) > 240000)
+                            return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_SELECTION_TOO_LARGE",
+                                message = "La selección contiene demasiada evidencia. Valide las diferencias en grupos más pequeños." });
                         review.SetPendingFieldDecision([]);
                         review.WorkStatus = "AwaitingOperations";
                         review.WorkVersion++;

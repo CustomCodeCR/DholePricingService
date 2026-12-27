@@ -43,7 +43,9 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
         var next = incoming ?? review.EvidenceJson;
         if (next is not null)
         {
-            var projection = new Dhole.Pricing.Domain.Rates.Entities.PricingOperationsReviewRequest { EvidenceJson = next };
+            var projection = new Dhole.Pricing.Domain.Rates.Entities.PricingOperationsReviewRequest {
+                EvidenceJson = next, PreparedRevisionNumber = review.PreparedRevisionNumber
+            };
             review.PreserveRecoveredLegacyIdentity(projection);
             review.PreservePricingDecisions(projection);
             if (applies && !acceptedRevision) projection.SetPendingFieldDecision(null);
@@ -83,6 +85,7 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
                 }
                 else if (result.DirectFieldDecision)
                 {
+                    review.RequireRevisionUpdateForRemovedApplications(projection);
                     projection.RemoveApplications(result.Resolutions
                         .Where(item => !newerEvidence || item.TryGetProperty("row", out var row) && projection.HasApplication(row))
                         .Select(item => item.GetProperty("Field").GetString()!));

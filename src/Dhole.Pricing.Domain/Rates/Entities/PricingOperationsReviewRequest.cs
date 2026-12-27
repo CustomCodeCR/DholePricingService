@@ -59,6 +59,7 @@ public sealed class PricingOperationsReviewRequest
         var field = row.GetProperty("Field").GetString()!;
         fields[field] = ApplicationValues(JsonNode.Parse(row.GetRawText())!);
         if (evidence["pricingApplications"] is null) evidence["pricingApplications"] = fields;
+        if (PreparedRevisionNumber.HasValue) evidence["pricingRevisionNeedsUpdate"] = true;
         EvidenceJson = evidence.ToJsonString();
     }
 
@@ -66,7 +67,9 @@ public sealed class PricingOperationsReviewRequest
     {
         var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
         if (evidence["pricingApplications"] is not JsonObject applications) return;
-        foreach (var field in fields) applications.Remove(field);
+        foreach (var field in fields)
+            if (applications.Remove(field) && PreparedRevisionNumber.HasValue)
+                evidence["pricingRevisionNeedsUpdate"] = true;
         EvidenceJson = evidence.ToJsonString();
     }
 
@@ -75,7 +78,6 @@ public sealed class PricingOperationsReviewRequest
         if (HasApplication(row)) return;
         SetApplication(row);
         var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
-        if (PreparedRevisionNumber.HasValue) evidence["pricingRevisionNeedsUpdate"] = true;
         var decisions = evidence["pricingDecisions"] as JsonArray;
         if (decisions is null) evidence["pricingDecisions"] = decisions = new JsonArray();
         decisions.Add(JsonSerializer.SerializeToNode(new
@@ -86,6 +88,16 @@ public sealed class PricingOperationsReviewRequest
             outcome = "APPLY", DecidedBy = reviewer, DecidedAtUtc = at, pricingDecisionVersion = Version + 1
         }));
         EvidenceJson = evidence.ToJsonString();
+    }
+
+    public void RequireRevisionUpdateForRemovedApplications(PricingOperationsReviewRequest projection)
+    {
+        if (!PreparedRevisionNumber.HasValue || EvidenceJson is null || projection.EvidenceJson is null ||
+            JsonNode.Parse(EvidenceJson)?["pricingApplications"] is not JsonObject previous) return;
+        var evidence = JsonNode.Parse(projection.EvidenceJson)!.AsObject();
+        if (!previous.Any(item => evidence["pricingApplications"]?[item.Key] is null)) return;
+        evidence["pricingRevisionNeedsUpdate"] = true;
+        projection.EvidenceJson = evidence.ToJsonString();
     }
 
     public bool RevisionNeedsUpdate() => EvidenceJson is not null &&
