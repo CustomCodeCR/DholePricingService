@@ -1,3 +1,7 @@
+## [4.11.5] - 2026-12-27
+
+- Valida decisiones confirmadas por valor e identifica las diferencias activas pendientes al guardar.
+
 ## [4.11.4] - 2026-12-27
 
 - Persiste pesos e identidad por equipo aun cuando no existan líneas de mercancía, y conserva las decisiones en la recuperación.
