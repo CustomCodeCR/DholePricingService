@@ -1,3 +1,7 @@
+## [4.10.19] - 2026-12-27
+
+- Publica la categoría comercial y distingue Recolecta y Entrega del tipo genérico de transporte terrestre cuando consta su clasificación en el catálogo.
+
 ## [4.10.18] - 2026-12-27
 
 - Incluye el proveedor de cargos cotizados de agente y distingue las monedas en la evidencia de conciliación.

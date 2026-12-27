@@ -262,6 +262,14 @@ public static class AcceptedQuoteSnapshot
                         supplierName = item.CostDetailType == CostDetailType.AgentCharge ? source?.AgentName : null,
                         costType = item.CostType.ToString(),
                         costDetailType = item.CostDetailType.ToString(),
+                        commercialCategory = item.CostDetailType == CostDetailType.InlandTransport
+                            ? source?.PortRole switch
+                            {
+                                CostPortRole.Pol => "pickup_origin",
+                                CostPortRole.Poe or CostPortRole.Pod => "delivery_destination",
+                                _ => null
+                            }
+                            : item.CostDetailType.ToString(),
                         chargeBasis = item.ChargeBasis.ToString(),
                         quantity = item.Quantity,
                         currencyCode = item.CurrencyCode,
