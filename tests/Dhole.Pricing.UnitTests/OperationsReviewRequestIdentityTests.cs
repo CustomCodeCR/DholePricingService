@@ -88,6 +88,42 @@ public sealed class OperationsReviewRequestIdentityTests
     }
 
     [TestMethod]
+    public void OnlyCurrentValuesRequireADecisionAfterReconciliation()
+    {
+        var review = Original();
+        review.EvidenceJson = """
+            {
+              "rows":[
+                {"Field":"equipment-unit:one","Status":"CHANGED","ReferenceFingerprint":"old"},
+                {"Field":"equipment-unit:one","Status":"CHANGED","Label":"Peso individual","ReferenceFingerprint":"current"},
+                {"Field":"overweight:one","Status":"CHANGED","Label":"Sobrepeso","Quoted":"No","Current":"Sí"},
+                {"Field":"retired","Status":"CHANGED"},
+                {"Field":"retired","Status":"MATCH"}
+              ],
+              "pricingApplications":{"equipment-unit:one":{"ReferenceFingerprint":"current"}},
+              "pricingPendingNoApply":["overweight:one"],
+              "pricingDecisions":[
+                {"Field":"overweight:one","outcome":"NO_PRICE_CHANGE_REQUIRED","pricingDecisionVersion":4,
+                 "row":{"Field":"overweight:one","Quoted":"No","Current":"Sí"}},
+                {"Field":"overweight:one","outcome":"APPLY","pricingDecisionVersion":3}
+              ]
+            }
+            """;
+
+        var decisions = PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson);
+        CollectionAssert.AreEqual(new[] { "APPLY", "DOES_NOT_APPLY" }, decisions.Select(row => row.Outcome).ToArray());
+        Assert.IsFalse(review.HasUndecidedFields());
+
+        review.EvidenceJson = review.EvidenceJson.Replace(
+            """ "Label":"Sobrepeso","Quoted":"No","Current":"Sí" """.Trim(),
+            """ "Label":"Sobrepeso","Quoted":"No","Current":"No" """.Trim(), StringComparison.Ordinal);
+        decisions = PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson);
+        Assert.AreEqual("APPLY", decisions[0].Outcome);
+        Assert.IsNull(decisions[1].Outcome);
+        Assert.IsTrue(review.HasUndecidedFields());
+    }
+
+    [TestMethod]
     public void PickupConsolidationIsScopedToTheExactCaseAndQuoteAndIsIdempotent()
     {
         var canonical = Original();

@@ -92,7 +92,7 @@ public static class OperationsPricingReviewEndpoints
                     containers = db.Set<RateContainerAllocation>().Where(c => c.RateHeaderId == x.AcceptedOptionId)
                         .OrderBy(c => c.ContainerTypeName).ThenBy(c => c.Id)
                         .Select(c => new { c.ContainerTypeName, c.Quantity }).ToArray(),
-                    x.Reason, x.EvidenceJson, x.RequestedBy, x.Status, x.RequestedAtUtc, x.DecidedAtUtc, x.DecidedBy,
+                    x.Reason, x.EvidenceJson, fieldDecisions = PricingOperationsReviewRequest.CurrentDecisions(x.EvidenceJson), x.RequestedBy, x.Status, x.RequestedAtUtc, x.DecidedAtUtc, x.DecidedBy,
                     preferredPricingStep = PricingOperationsReviewRequest.PreferredPricingStepFor(x.ServiceCode, x.EvidenceJson),
                     x.DecisionReason, x.Version, x.PreparedRevisionNumber,
                     rateStatus = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId).Select(r => r.Status.ToString()).FirstOrDefault(),
@@ -301,39 +301,50 @@ public static class OperationsPricingReviewEndpoints
                     review.EvidenceJson is null)
                     return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
                 using var evidence = JsonDocument.Parse(review.EvidenceJson);
-                if (!evidence.RootElement.TryGetProperty("rows", out var rows) ||
-                    (decision == "PARTIAL_VALIDATION" && input.Fields.Length >= rows.GetArrayLength()))
+                var rows = PricingOperationsReviewRequest.ActiveDiscrepancies(evidence.RootElement);
+                if (decision == "PARTIAL_VALIDATION" && input.Fields.Length >= rows.Length)
                     return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
-                var selectedRows = rows.EnumerateArray().Where(row => input.Fields.Contains(row.GetProperty("Field").GetString()) &&
-                    row.GetProperty("Status").GetString() == "CHANGED").ToArray();
-                if (selectedRows.Length != input.Fields.Length)
-                {
-                    var activeFields = selectedRows.Select(row => row.GetProperty("Field").GetString()).ToHashSet(StringComparer.Ordinal);
-                    eventFields = input.Fields.Where(field => !activeFields.Contains(field)).ToArray();
-                    if (!apply || review.PreparedRevisionNumber.HasValue || !evidence.RootElement.TryGetProperty("pricingDecisions", out var decisions) ||
-                        eventFields.Any(field => decisions.EnumerateArray().Reverse().FirstOrDefault(item =>
-                            item.TryGetProperty("Field", out var key) && key.GetString() == field) is not { ValueKind: JsonValueKind.Object } latest ||
-                            latest.GetProperty("outcome").GetString() is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION")))
-                        return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
-                    restore = true;
-                    review.SetPendingFieldDecision([]);
-                    review.WorkStatus = "AwaitingOperations";
-                    review.WorkVersion++;
-                    reason = "Pricing reincorporó la diferencia a la revisión comercial.";
-                }
+                var selectedRows = rows.Where(row => input.Fields.Contains(row.GetProperty("Field").GetString())).ToArray();
+                var activeFields = selectedRows.Select(row => row.GetProperty("Field").GetString()!).ToHashSet(StringComparer.Ordinal);
                 if (apply)
                 {
-                    if (!restore && selectedRows.All(review.HasApplication))
+                    var authorized = PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson)
+                        .Where(row => row.Outcome == "DOES_NOT_APPLY").Select(row => row.Field).ToHashSet(StringComparer.Ordinal);
+                    var inactiveFields = input.Fields.Where(field => !activeFields.Contains(field)).ToArray();
+                    if (inactiveFields.Length > 0 && (review.PreparedRevisionNumber.HasValue ||
+                        !evidence.RootElement.TryGetProperty("pricingDecisions", out var decisions) ||
+                        inactiveFields.Any(field => decisions.EnumerateArray().Reverse().FirstOrDefault(item =>
+                            item.TryGetProperty("Field", out var key) && key.GetString() == field) is not { ValueKind: JsonValueKind.Object } latest ||
+                            latest.GetProperty("outcome").GetString() is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION"))))
+                        return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
+                    eventFields = input.Fields.Where(field => !activeFields.Contains(field) || authorized.Contains(field)).ToArray();
+                    restore = eventFields.Length > 0;
+                    if (restore)
+                    {
+                        fieldEvidence = selectedRows.Where(row => authorized.Contains(row.GetProperty("Field").GetString()!))
+                            .Select(row => row.Clone()).ToArray();
+                        if (fieldEvidence.Sum(row => row.GetRawText().Length) > 240000)
+                            return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_SELECTION_TOO_LARGE",
+                                message = "La selección contiene demasiada evidencia. Valide las diferencias en grupos más pequeños." });
+                        review.SetPendingFieldDecision([]);
+                        review.WorkStatus = "AwaitingOperations";
+                        review.WorkVersion++;
+                        reason = "Pricing reincorporó la diferencia a la revisión comercial.";
+                    }
+                    else if (selectedRows.All(review.HasApplication))
                         return Results.Ok(new { review.Id, review.OperationsRequestId, review.Status, review.Version,
-                            review.WorkStatus, review.WorkVersion, review.DecidedAtUtc, review.EvidenceJson });
-                    foreach (var row in selectedRows) review.RecordApplication(row, userId, DateTimeOffset.UtcNow);
+                            review.WorkStatus, review.WorkVersion, review.DecidedAtUtc, review.EvidenceJson,
+                            fieldDecisions = PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson) });
+                    foreach (var row in selectedRows.Where(row => !authorized.Contains(row.GetProperty("Field").GetString()!)))
+                        review.RecordApplication(row, userId, DateTimeOffset.UtcNow);
                 }
                 else
                 {
+                    if (selectedRows.Length != input.Fields.Length)
+                        return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
                     if (direct)
                     {
-                        fieldEvidence = rows.EnumerateArray().Where(x => input.Fields.Contains(x.GetProperty("Field").GetString()))
-                            .Select(x => x.Clone()).ToArray();
+                        fieldEvidence = selectedRows.Select(row => row.Clone()).ToArray();
                         if (fieldEvidence.Sum(x => x.GetRawText().Length) > 240000)
                             return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_SELECTION_TOO_LARGE",
                                 message = "La selección contiene demasiada evidencia. Valide las diferencias en grupos más pequeños." });
@@ -385,7 +396,8 @@ public static class OperationsPricingReviewEndpoints
             return Results.Ok(new {
                 review.Id, review.OperationsRequestId,
                 review.Status, review.Version, review.WorkStatus, review.WorkVersion, review.DecidedAtUtc,
-                evidenceJson = apply || direct ? review.EvidenceJson : null
+                evidenceJson = apply || direct ? review.EvidenceJson : null,
+                fieldDecisions = apply || direct ? PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson) : null
             });
         });
         // Separate from commercial acceptance: send the persisted cost projection

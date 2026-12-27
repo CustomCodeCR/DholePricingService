@@ -59,6 +59,7 @@ public sealed class PricingOperationsReviewRequest
         var field = row.GetProperty("Field").GetString()!;
         fields[field] = ApplicationValues(JsonNode.Parse(row.GetRawText())!);
         if (evidence["pricingApplications"] is null) evidence["pricingApplications"] = fields;
+        if (PreparedRevisionNumber.HasValue) evidence["pricingRevisionNeedsUpdate"] = true;
         EvidenceJson = evidence.ToJsonString();
     }
 
@@ -66,7 +67,9 @@ public sealed class PricingOperationsReviewRequest
     {
         var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
         if (evidence["pricingApplications"] is not JsonObject applications) return;
-        foreach (var field in fields) applications.Remove(field);
+        foreach (var field in fields)
+            if (applications.Remove(field) && PreparedRevisionNumber.HasValue)
+                evidence["pricingRevisionNeedsUpdate"] = true;
         EvidenceJson = evidence.ToJsonString();
     }
 
@@ -75,7 +78,6 @@ public sealed class PricingOperationsReviewRequest
         if (HasApplication(row)) return;
         SetApplication(row);
         var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
-        if (PreparedRevisionNumber.HasValue) evidence["pricingRevisionNeedsUpdate"] = true;
         var decisions = evidence["pricingDecisions"] as JsonArray;
         if (decisions is null) evidence["pricingDecisions"] = decisions = new JsonArray();
         decisions.Add(JsonSerializer.SerializeToNode(new
@@ -86,6 +88,16 @@ public sealed class PricingOperationsReviewRequest
             outcome = "APPLY", DecidedBy = reviewer, DecidedAtUtc = at, pricingDecisionVersion = Version + 1
         }));
         EvidenceJson = evidence.ToJsonString();
+    }
+
+    public void RequireRevisionUpdateForRemovedApplications(PricingOperationsReviewRequest projection)
+    {
+        if (!PreparedRevisionNumber.HasValue || EvidenceJson is null || projection.EvidenceJson is null ||
+            JsonNode.Parse(EvidenceJson)?["pricingApplications"] is not JsonObject previous) return;
+        var evidence = JsonNode.Parse(projection.EvidenceJson)!.AsObject();
+        if (!previous.Any(item => evidence["pricingApplications"]?[item.Key] is null)) return;
+        evidence["pricingRevisionNeedsUpdate"] = true;
+        projection.EvidenceJson = evidence.ToJsonString();
     }
 
     public bool RevisionNeedsUpdate() => EvidenceJson is not null &&
@@ -115,15 +127,43 @@ public sealed class PricingOperationsReviewRequest
     public bool AwaitsFieldDecision(long version) => EvidenceJson is not null &&
         JsonNode.Parse(EvidenceJson)?["pricingPendingDecisionVersion"]?.GetValue<long>() == version;
 
-    public bool HasUndecidedFields()
+    public static JsonElement[] ActiveDiscrepancies(JsonElement evidence) =>
+        evidence.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Array
+            ? rows.EnumerateArray().Where(row => row.TryGetProperty("Field", out var field) &&
+                field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()))
+                .GroupBy(row => row.GetProperty("Field").GetString(), StringComparer.Ordinal)
+                .Select(group => group.Last()).Where(row => row.TryGetProperty("Status", out var status) &&
+                    status.ValueKind == JsonValueKind.String && status.GetString() == "CHANGED").ToArray()
+            : [];
+
+    public sealed record DiscrepancyDecision(string Field, string Label, string? Outcome);
+
+    public static DiscrepancyDecision[] CurrentDecisions(string? evidenceJson)
     {
-        if (EvidenceJson is null) return false;
-        var evidence = JsonNode.Parse(EvidenceJson)!;
-        var applications = evidence["pricingApplications"] as JsonObject;
-        return evidence["rows"] is JsonArray rows &&
-            rows.OfType<JsonObject>().Any(row => row["Status"]?.GetValue<string>() == "CHANGED" &&
-                row["Field"]?.GetValue<string>() is { } field && applications?.ContainsKey(field) != true);
+        if (string.IsNullOrWhiteSpace(evidenceJson)) return [];
+        using var evidence = JsonDocument.Parse(evidenceJson);
+        if (evidence.RootElement.ValueKind != JsonValueKind.Object) return [];
+        var raw = JsonNode.Parse(evidenceJson)!;
+        var applications = raw["pricingApplications"] as JsonObject;
+        var history = (raw["pricingDecisions"] as JsonArray)?.OfType<JsonObject>().Reverse()
+            .OrderByDescending(item => item["pricingDecisionVersion"]?.GetValue<long>() ?? 0)
+            .ToLookup(item => item["Field"]?.GetValue<string>(), StringComparer.Ordinal);
+        return ActiveDiscrepancies(evidence.RootElement).Select(row =>
+        {
+            var field = row.GetProperty("Field").GetString()!;
+            var values = ApplicationValues(JsonNode.Parse(row.GetRawText())!);
+            var latest = history?[field].FirstOrDefault(item =>
+                item["outcome"]?.GetValue<string>() is "APPLY" or "NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION");
+            var outcome = latest?["outcome"]?.GetValue<string>() is ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION") &&
+                latest["row"] is JsonObject authorized && SameApplication(field, ApplicationValues(authorized), values)
+                ? "DOES_NOT_APPLY"
+                : applications?[field] is JsonObject applied && SameApplication(field, applied, values) ? "APPLY" : null;
+            var label = row.TryGetProperty("Label", out var name) ? name.GetString() : null;
+            return new DiscrepancyDecision(field, label ?? field, outcome);
+        }).ToArray();
     }
+
+    public bool HasUndecidedFields() => CurrentDecisions(EvidenceJson).Any(row => row.Outcome is null);
 
     public bool HasApplication(JsonElement row)
     {

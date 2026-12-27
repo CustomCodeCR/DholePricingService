@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "4.11.4",
-  "ecosystemVersion": "7.46.4",
-  "releaseId": "DH-20261227-OPERATIONS-EQUIPMENT-WEIGHTS-7464",
+  "version": "4.11.5",
+  "ecosystemVersion": "7.46.6",
+  "releaseId": "DH-20261227-COMMERCIAL-REVIEW-7466",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261227-OPERATIONS-EQUIPMENT-WEIGHTS-7464"
+  "businessReleaseId": "DH-20261227-COMMERCIAL-REVIEW-7466"
 }

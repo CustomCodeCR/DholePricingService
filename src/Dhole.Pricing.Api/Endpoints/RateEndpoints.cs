@@ -1831,9 +1831,15 @@ public static class RateEndpoints
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
             if (request.ExpectedRevisionNumber is null)
                 return Results.BadRequest(new { code = "Pricing.ModificationExpectedRevisionRequired" });
-            if (review.HasUndecidedFields())
+            var pending = PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson)
+                .Where(row => row.Outcome is null).Select(row => new { row.Field, row.Label }).ToArray();
+            if (pending.Length > 0)
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_DECISIONS_PENDING",
-                    message = "Decide si aplica cada diferencia antes de guardar la revisión comercial." });
+                    message = $"Diferencias pendientes ({pending.Length}): {string.Join(", ", pending.Select(row => row.Label))}.",
+                    pendingCount = pending.Length, pending });
+            if (request.ExpectedOperationsReviewVersion is long version && version != review.Version)
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_VERSION_CONFLICT",
+                    message = "La solicitud cambió. Revise las diferencias vigentes antes de guardar.", currentVersion = review.Version });
             operationsReview = review;
         }
         // A past validity date is expired even if a background status worker has
