@@ -1,3 +1,7 @@
+## [4.11.3] - 2026-12-27
+
+- Recibe envíos versionados de Operations, conserva las decisiones comerciales y notifica cada envío.
+
 ## [4.11.2] - 2026-12-27
 
 - Verifica la delegación única del envío consolidado de Operations con motivo general opcional.

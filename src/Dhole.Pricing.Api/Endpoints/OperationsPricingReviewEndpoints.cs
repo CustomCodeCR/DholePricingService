@@ -464,8 +464,8 @@ public static class OperationsPricingReviewEndpoints
                 x.EventName == "pricing.opening.notification.prepare.v1" && x.CorrelationId == acceptanceKey &&
                 x.CreatedAtUtc >= previous.CreatedAtUtc, ct))
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
-        if (review.HasUndecidedFields() || review.RevisionNeedsUpdate())
-            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_DECISIONS_PENDING" });
+        // Acceptance of this exact QUO revision is already persisted. Operations
+        // reconciles that reference even if the request now has undecided concepts.
         var marker = PricingOperationsReviewRequest.ApprovedMarker(input.RevisionNumber);
         var amendmentVersion = review.EvidenceAmendmentVersion();
         var correlation = $"pricing-review:{review.OperationsRequestId:D}:reconcile-r{input.RevisionNumber}{OperationsRevisionRecoveryWorker.ReconciliationGeneration}-a{amendmentVersion}";
