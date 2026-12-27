@@ -207,6 +207,13 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 cancellationToken))
             throw new InvalidOperationException("Pricing cannot resolve accepted option for review.");
 
+        // The closing amendment can arrive before the initial request.
+        if (ResolvedInOperations(review.EvidenceJson))
+        {
+            review.Status = "NO_PRICE_CHANGE_REQUIRED";
+            review.DecisionReason = review.Reason;
+            review.DecidedAtUtc = review.EvidenceAmendedAtUtc();
+        }
         db.OperationsReviewRequests.Add(review);
         try
         {
