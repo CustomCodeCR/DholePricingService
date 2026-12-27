@@ -1,3 +1,7 @@
+## [4.10.14] - 2026-12-27
+
+- Admite los estados terminales de conciliación en PostgreSQL y reintenta las confirmaciones históricas.
+
 ## [4.10.13] - 2026-12-26
 
 - Verifica la aprobación definitiva de la revisión y recupera su conciliación mediante Outbox.
