@@ -1,3 +1,7 @@
+## [4.11.0] - 2026-12-27
+
+- Registra la recepción y notificación consolidada y retira solicitudes automáticas históricas con evidencia de origen y sin trabajo comercial.
+
 ## [4.10.20] - 2026-12-27
 
 - Reenvía las revisiones comerciales aprobadas elegibles para recuperación con las reglas vigentes de conciliación.
