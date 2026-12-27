@@ -106,7 +106,7 @@ public static class OperationsPricingReviewEndpoints
                           !r.PendingReapproval && !r.RequiredApproval && r.AcceptedAtUtc.HasValue))),
                     preparedRevisionAccepted = db.RateHeaders.Any(r => r.Id == x.AcceptedOptionId &&
                         r.RevisionNumber == x.PreparedRevisionNumber && !r.IsDeleted &&
-                        r.Status == RateStatus.AcceptedByClient && !r.PendingReapproval && !r.RequiredApproval),
+                        r.Status == RateStatus.AcceptedByClient && !r.PendingReapproval && !r.RequiredApproval && r.AcceptedAtUtc.HasValue),
                     x.LockedByUserId, x.LockedByName, x.LockExpiresAtUtc, x.WorkStatus, x.WorkVersion,
                     priority = x.Reason.StartsWith("Recotización integral requerida:") ? "Red" : "Yellow",
                     dueAtUtc = x.RequestedAtUtc.AddHours(x.Reason.StartsWith("Recotización integral requerida:") ? 24 : 48)

@@ -1,3 +1,7 @@
+## [4.11.6] - 2026-12-27
+
+- Reintenta la conciliación de revisiones comercialmente aceptadas mediante Outbox.
+
 ## [4.11.5] - 2026-12-27
 
 - Valida decisiones confirmadas por valor e identifica las diferencias activas pendientes al guardar.
