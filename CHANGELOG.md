@@ -1,3 +1,7 @@
+## [4.10.16] - 2026-12-27
+
+- Permite decidir diferencias con una revisión preparada y valida el guardado y la reaprobación de las decisiones nuevas.
+
 ## [4.10.15] - 2026-12-27
 
 - Permite continuar la evaluación de diferencias pendientes sobre una revisión comercial aceptada, preservando las decisiones registradas.

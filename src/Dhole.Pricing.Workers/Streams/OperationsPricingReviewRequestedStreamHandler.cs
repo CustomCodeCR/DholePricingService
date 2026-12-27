@@ -139,7 +139,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             if (!previous.IsOpen || amendmentVersion < persistedVersion) return;
             if (amendmentVersion > persistedVersion)
             {
-                var awaitingDecision = previous.WorkStatus == "AwaitingOperations" && previous.IsOpen && previous.PreparedRevisionNumber is null;
+                var awaitingDecision = previous.WorkStatus == "AwaitingOperations" && previous.IsOpen;
                 previous.Reason = review.Reason;
                 previous.PreservePricingDecisions(review);
                 previous.EvidenceJson = review.EvidenceJson;
@@ -164,7 +164,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                     if (previous.DecisionReason != PricingOperationsReviewRequest.ApprovedMarker(previous.PreparedRevisionNumber.Value))
                         previous.DecisionReason = PricingOperationsReviewRequest.PreparedMarker(previous.PreparedRevisionNumber.Value);
                 }
-                if (!previous.IsOpen || previous.PreparedRevisionNumber.HasValue || previous.WorkStatus == "CorrectionRequested")
+                if (!previous.IsOpen || previous.WorkStatus == "CorrectionRequested" || previous.PreparedRevisionNumber.HasValue && !awaitingDecision)
                 {
                     previous.ClearLease();
                     previous.WorkStatus = previous.PreparedRevisionNumber.HasValue && !previous.HasUndecidedFields()

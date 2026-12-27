@@ -34,7 +34,7 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
                 (review.Version == result.Version || result.AmendmentVersion.HasValue && review.Version > result.Version)
             : (review.WorkStatus == "AwaitingOperations" &&
                 (review.Version == result.Version || (result.DirectFieldDecision && review.AwaitsFieldDecision(result.Version)))) ||
-                (result.DirectFieldDecision && review.IsOpen && !review.PreparedRevisionNumber.HasValue &&
+                (result.DirectFieldDecision && review.IsOpen &&
                     review.WorkStatus != "AwaitingOperations" && result.Version == review.Version &&
                     result.AmendmentVersion > review.EvidenceAmendmentVersion() &&
                     result.EvidenceJson is not null);
@@ -108,6 +108,14 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
             next = evidence.ToJsonString();
         }
         review.EvidenceJson = next;
+        if (!acceptedRevision && !matched && result.DirectFieldDecision && review.PreparedRevisionNumber.HasValue)
+        {
+            review.WorkStatus = review.LockToken.HasValue ? "Working" : review.HasUndecidedFields() ? null : "AwaitingCommercial";
+            review.WorkVersion++;
+            review.Version++;
+            await db.SaveChangesAsync(cancellationToken);
+            return;
+        }
         review.Status = matched
             ? (result.SavedRevision.HasValue ? "RESOLVED_MODIFIED" : "NO_PRICE_CHANGE_REQUIRED")
             : (acceptedRevision && result.EvidenceJson is null ? "REVISION_REQUIRED" : "PENDING_REVIEW");
