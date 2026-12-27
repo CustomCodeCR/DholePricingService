@@ -1,3 +1,7 @@
+## [4.10.18] - 2026-12-27
+
+- Incluye el proveedor de cargos cotizados de agente y distingue las monedas en la evidencia de conciliación.
+
 ## [4.10.17] - 2026-12-27
 
 - Conserva el estado resuelto de las diferencias cuando la confirmación operativa llega antes de la solicitud original.

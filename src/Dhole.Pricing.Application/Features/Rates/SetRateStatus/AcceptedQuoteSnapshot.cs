@@ -1,5 +1,6 @@
 using Dhole.Pricing.Application.Abstractions.Repositories;
 using Dhole.Pricing.Domain.Costs.Entities;
+using Dhole.Pricing.Domain.Costs.Enums;
 using System.Text.Json;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Domain.Rates;
@@ -257,6 +258,8 @@ public static class AcceptedQuoteSnapshot
                         fromLocationId = source?.PolId,
                         toLocationId = source?.PodId ?? source?.PoeId,
                         description = item.Name,
+                        supplierId = item.CostDetailType == CostDetailType.AgentCharge ? source?.AgentId : null,
+                        supplierName = item.CostDetailType == CostDetailType.AgentCharge ? source?.AgentName : null,
                         costType = item.CostType.ToString(),
                         costDetailType = item.CostDetailType.ToString(),
                         chargeBasis = item.ChargeBasis.ToString(),
