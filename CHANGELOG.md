@@ -1,3 +1,7 @@
+## [4.10.15] - 2026-12-27
+
+- Permite continuar la evaluación de diferencias pendientes sobre una revisión comercial aceptada, preservando las decisiones registradas.
+
 ## [4.10.14] - 2026-12-27
 
 - Admite los estados terminales de conciliación en PostgreSQL y reintenta las confirmaciones históricas.

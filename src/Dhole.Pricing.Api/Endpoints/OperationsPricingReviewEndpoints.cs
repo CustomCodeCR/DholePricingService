@@ -22,7 +22,7 @@ public static class OperationsPricingReviewEndpoints
 {
     public sealed record DecisionRequest(string Outcome, string? Reason, long ExpectedVersion, string[]? Fields = null, Guid? LeaseToken = null);
     public sealed record SavedRevisionRequest(Guid RateId, int RevisionNumber);
-    public sealed record WorkLeaseRequest(Guid? Token, bool RecoverOwnLease = false);
+    public sealed record WorkLeaseRequest(Guid? Token, bool RecoverOwnLease = false, long? ExpectedVersion = null);
     public sealed record WorkStatusRequest(Guid Token, string WorkStatus);
     private static readonly TimeSpan WorkLeaseDuration = TimeSpan.FromMinutes(2);
 
@@ -96,6 +96,9 @@ public static class OperationsPricingReviewEndpoints
                     preferredPricingStep = PricingOperationsReviewRequest.PreferredPricingStepFor(x.ServiceCode, x.EvidenceJson),
                     x.DecisionReason, x.Version, x.PreparedRevisionNumber,
                     rateStatus = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId).Select(r => r.Status.ToString()).FirstOrDefault(),
+                    acceptedRateRevision = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId && !r.IsDeleted &&
+                        r.Status == RateStatus.AcceptedByClient && !r.PendingReapproval && !r.RequiredApproval && r.AcceptedAtUtc.HasValue)
+                        .Select(r => (int?)r.RevisionNumber).FirstOrDefault(),
                     preparedRevisionAccepted = db.RateHeaders.Any(r => r.Id == x.AcceptedOptionId &&
                         r.RevisionNumber == x.PreparedRevisionNumber && !r.IsDeleted &&
                         r.Status == RateStatus.AcceptedByClient && !r.PendingReapproval && !r.RequiredApproval),
@@ -128,6 +131,14 @@ public static class OperationsPricingReviewEndpoints
                     message = review.LockedByUserId == actor
                         ? "Tiene una reserva de esta solicitud en otra pestaña. Pulse Recuperar reserva para continuar aquí."
                         : $"La solicitud está siendo atendida por {review.LockedByName ?? "otro usuario"}. Espere a que se libere la reserva." });
+            var resumedDecisions = false;
+            if (input.ExpectedVersion == review.Version && review.ServiceCode == "QUOTE_DISCREPANCY" && review.PreparedRevisionNumber.HasValue && review.HasUndecidedFields())
+            {
+                var acceptedRevision = await db.RateHeaders.AsNoTracking().Where(r => r.Id == review.AcceptedOptionId && !r.IsDeleted &&
+                    r.Status == RateStatus.AcceptedByClient && !r.PendingReapproval && !r.RequiredApproval)
+                    .Select(r => (int?)r.RevisionNumber).SingleOrDefaultAsync(ct);
+                if (acceptedRevision is int revision) resumedDecisions = review.ResetSupersededPreparation(revision);
+            }
             var name = (http.User.FindFirst(ClaimTypes.Name)?.Value ?? http.User.FindFirst("name")?.Value ??
                 http.User.FindFirst("preferred_username")?.Value ?? http.User.Identity?.Name ?? "Usuario de Pricing").Trim();
             review.LockedByUserId = actor;
@@ -171,7 +182,7 @@ public static class OperationsPricingReviewEndpoints
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE", message = "La solicitud cambió durante la operación. Actualice y reintente." }); }
             return Results.Ok(new { token = review.LockToken, ownerName = review.LockedByName,
-                expiresAtUtc = review.LockExpiresAtUtc, review.WorkStatus, review.Version, review.WorkVersion, recoveryPending });
+                expiresAtUtc = review.LockExpiresAtUtc, review.WorkStatus, review.Version, review.WorkVersion, recoveryPending, resumedDecisions });
         }).RequireScope("dhole.pricing.operations-reviews.claim");
 
         api.MapPost("/{reviewId:guid}/heartbeat", async (Guid reviewId, WorkLeaseRequest input,
