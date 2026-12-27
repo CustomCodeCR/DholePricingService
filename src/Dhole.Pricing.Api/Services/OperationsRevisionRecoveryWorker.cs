@@ -26,7 +26,7 @@ public sealed class OperationsRevisionRecoveryWorker(
     }
 
     private const string RevisionSavedEvent = "pricing.operations-review.revision-saved.v1";
-    internal const string ReconciliationGeneration = "-74523";
+    internal const string ReconciliationGeneration = "-7467";
 
     private sealed record PublishedAcceptance(Guid PricingReviewId, Guid OperationsRequestId, Guid CaseId,
         Guid CompanyId, Guid? QuoteId, Guid? AcceptedOptionId, int SavedRevision, bool CommerciallyAccepted, Guid? DecidedBy);
@@ -123,7 +123,7 @@ public sealed class OperationsRevisionRecoveryWorker(
                 var accepted = await context.RateHeaders.AsNoTracking().AnyAsync(rate => rate.Id == candidate.RateId &&
                     !rate.IsDeleted && rate.RevisionNumber == candidate.Revision && rate.Status == RateStatus.AcceptedByClient &&
                     !rate.PendingReapproval && !rate.RequiredApproval && rate.AcceptedAtUtc.HasValue, ct);
-                var publishedActor = accepted && candidate.RequiresPublication
+                var publishedActor = accepted
                     ? await PublishedAcceptanceActorAsync(context, review, candidate.RateId, candidate.Revision, ct)
                     : null;
                 if ((candidate.RequiresPublication && !publishedActor.HasValue) ||
