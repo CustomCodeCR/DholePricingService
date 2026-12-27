@@ -99,6 +99,23 @@ public sealed class OperationsModificationSubmissionTests
     }
 
     [TestMethod]
+    public async Task ConsolidatedSubmissionDelegatesOneCommandWithoutGeneralComment()
+    {
+        var handler = new CaptureHandler();
+        using var services = Services(handler);
+        var input = new SellerRateRequestEndpoints.CreateSellerRateModificationRequest("Green",
+            JsonSerializer.SerializeToElement(new { }), new(Guid.NewGuid(), 17, new string('B', 64), null));
+        var result = await SellerRateRequestEndpoints.SubmitOperationsModificationAsync(
+            Guid.NewGuid(), input, Context(services, true), CancellationToken.None);
+        Assert.AreEqual(200, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.AreEqual(1, handler.Calls);
+        using var doc = JsonDocument.Parse(handler.Body!);
+        Assert.IsFalse(doc.RootElement.GetProperty("costOnly").GetBoolean());
+        Assert.AreEqual(JsonValueKind.Null, doc.RootElement.GetProperty("comment").ValueKind);
+        Assert.AreEqual(JsonValueKind.Null, doc.RootElement.GetProperty("reviewId").ValueKind);
+    }
+
+    [TestMethod]
     public async Task LegacyRecoveryCannotDelegateWithoutCompleteReservationAndPricingClaimScope()
     {
         var handler = new CaptureHandler();

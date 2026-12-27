@@ -1,3 +1,7 @@
+## [4.11.2] - 2026-12-27
+
+- Verifica la delegación única del envío consolidado de Operations con motivo general opcional.
+
 ## [4.11.1] - 2026-12-27
 
 - Coordina la versión de staging con la corrección de validación de costos de Operations y el envío comercial explícito.
