@@ -1,3 +1,7 @@
+## [4.11.4] - 2026-12-27
+
+- Persiste pesos e identidad por equipo aun cuando no existan líneas de mercancía, y conserva las decisiones en la recuperación.
+
 ## [4.11.3] - 2026-12-27
 
 - Recibe envíos versionados de Operations, conserva las decisiones comerciales y notifica cada envío.
