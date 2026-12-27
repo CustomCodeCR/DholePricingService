@@ -75,6 +75,7 @@ public sealed class PricingOperationsReviewRequest
         if (HasApplication(row)) return;
         SetApplication(row);
         var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
+        if (PreparedRevisionNumber.HasValue) evidence["pricingRevisionNeedsUpdate"] = true;
         var decisions = evidence["pricingDecisions"] as JsonArray;
         if (decisions is null) evidence["pricingDecisions"] = decisions = new JsonArray();
         decisions.Add(JsonSerializer.SerializeToNode(new
@@ -84,6 +85,17 @@ public sealed class PricingOperationsReviewRequest
             Change = row.TryGetProperty("Change", out var change) ? change : (JsonElement?)null,
             outcome = "APPLY", DecidedBy = reviewer, DecidedAtUtc = at, pricingDecisionVersion = Version + 1
         }));
+        EvidenceJson = evidence.ToJsonString();
+    }
+
+    public bool RevisionNeedsUpdate() => EvidenceJson is not null &&
+        JsonNode.Parse(EvidenceJson)?["pricingRevisionNeedsUpdate"]?.GetValue<bool>() == true;
+
+    public void ClearRevisionUpdate()
+    {
+        if (!RevisionNeedsUpdate()) return;
+        var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
+        evidence.Remove("pricingRevisionNeedsUpdate");
         EvidenceJson = evidence.ToJsonString();
     }
 
@@ -206,7 +218,7 @@ public sealed class PricingOperationsReviewRequest
         var decisions = old["pricingDecisions"];
         var applications = old["pricingApplications"] as JsonObject;
         var node = JsonNode.Parse(incoming.EvidenceJson)!.AsObject();
-        foreach (var key in new[] { "pricingPendingNoApply", "pricingPendingDecisionVersion" })
+        foreach (var key in new[] { "pricingPendingNoApply", "pricingPendingDecisionVersion", "pricingRevisionNeedsUpdate" })
             if (old[key] is JsonNode pending) node[key] = pending.DeepClone();
         if (decisions is not null) node["pricingDecisions"] = decisions.DeepClone();
         if (applications is not null && node["rows"] is JsonArray rows)

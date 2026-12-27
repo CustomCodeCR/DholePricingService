@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Dhole.Pricing.Domain.Rates.Entities;
 
 namespace Dhole.Pricing.UnitTests;
@@ -49,6 +50,22 @@ public sealed class OperationsReviewRequestIdentityTests
         Assert.AreEqual(requestedAt, review.RequestedAtUtc);
         Assert.AreEqual(evidence, review.EvidenceJson);
         Assert.IsFalse(review.ResetSupersededPreparation(accepted));
+    }
+
+    [TestMethod]
+    public void ApplyingAnAmendmentRequiresSavingASeparateCommercialRevision()
+    {
+        var review = Original();
+        review.PreparedRevisionNumber = 10;
+        review.EvidenceJson = """{"rows":[{"Field":"pickupAddress","Label":"Recolecta","Status":"CHANGED","Quoted":"","Current":"aaa"}]}""";
+        using var evidence = JsonDocument.Parse(review.EvidenceJson);
+        review.RecordApplication(evidence.RootElement.GetProperty("rows")[0], Guid.NewGuid(), DateTimeOffset.UtcNow);
+        Assert.IsTrue(review.RevisionNeedsUpdate());
+        Assert.IsFalse(review.HasUndecidedFields());
+        review.ClearRevisionUpdate();
+        Assert.IsFalse(review.RevisionNeedsUpdate());
+        Assert.IsFalse(review.HasUndecidedFields());
+        Assert.AreEqual(10, review.PreparedRevisionNumber);
     }
 
     [TestMethod]
