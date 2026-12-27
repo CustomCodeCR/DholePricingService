@@ -359,6 +359,7 @@ public sealed class CreateRateCommandHandler(
                 var overweightUnits = RateContainerOverweightPolicy.CountOverweight(
                     command.PoeName, command.Containers.SelectMany(x => x.UnitWeightsKg ?? []));
                 if (command.ShipmentMode == ShipmentMode.Ftl && overweightUnits == 0
+                    && !command.Containers.Any(container => container.UnitWeightsKg?.Any(weight => weight > 0m) == true)
                     && command.TotalWeightKg > RateContainerOverweightPolicy.ThresholdKg
                     && RateContainerOverweightPolicy.IsEligiblePoe(command.PoeName))
                     overweightUnits = 1;

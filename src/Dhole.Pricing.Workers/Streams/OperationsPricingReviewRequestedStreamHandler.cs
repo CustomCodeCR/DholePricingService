@@ -25,7 +25,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
         Guid ServiceId, string ServiceCode, string Reason, Guid RequestedBy,
         Guid? QuoteId, Guid? AcceptedOptionId, DateTimeOffset? RequestedAtUtc, string? EvidenceJson = null,
         Guid? LegacyServiceId = null, string? LegacyServiceCode = null, long? RecoveryPricingVersion = null,
-        int? PreferredPricingStep = null, Guid? SupersededPickupRequestId = null, bool ManualSubmission = false, bool RespondsToCorrection = false);
+        int? PreferredPricingStep = null, Guid? SupersededPickupRequestId = null, bool ManualSubmission = false, bool RespondsToCorrection = false, bool PreserveWork = false);
 
     internal static bool ResolvedInOperations(string? evidence)
     {
@@ -150,6 +150,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             }
             if (amendmentVersion > persistedVersion)
             {
+                var preserveWork = message.ManualSubmission || message.PreserveWork;
                 var awaitingDecision = previous.WorkStatus == "AwaitingOperations" && previous.IsOpen;
                 previous.Reason = review.Reason;
                 previous.PreservePricingDecisions(review);
@@ -165,7 +166,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 else if (previous.PreparedRevisionNumber is null)
                 {
                     previous.Status = "PENDING_REVIEW";
-                    if (!message.ManualSubmission || message.RespondsToCorrection)
+                    if (!preserveWork || message.RespondsToCorrection)
                     {
                         previous.DecidedBy = null;
                         previous.DecidedAtUtc = null;
@@ -179,8 +180,8 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                         previous.DecisionReason = PricingOperationsReviewRequest.PreparedMarker(previous.PreparedRevisionNumber.Value);
                 }
                 if (!previous.IsOpen ||
-                    previous.WorkStatus == "CorrectionRequested" && (!message.ManualSubmission || message.RespondsToCorrection) ||
-                    previous.PreparedRevisionNumber.HasValue && !awaitingDecision && !message.ManualSubmission)
+                    previous.WorkStatus == "CorrectionRequested" && (!preserveWork || message.RespondsToCorrection) ||
+                    previous.PreparedRevisionNumber.HasValue && !awaitingDecision && !preserveWork)
                 {
                     previous.ClearLease();
                     previous.WorkStatus = previous.PreparedRevisionNumber.HasValue && !previous.HasUndecidedFields()
