@@ -1,3 +1,7 @@
+## [4.10.20] - 2026-12-27
+
+- Reenvía las revisiones comerciales aprobadas elegibles para recuperación con las reglas vigentes de conciliación.
+
 ## [4.10.19] - 2026-12-27
 
 - Publica la categoría comercial y distingue Recolecta y Entrega del tipo genérico de transporte terrestre cuando consta su clasificación en el catálogo.
