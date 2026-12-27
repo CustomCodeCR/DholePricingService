@@ -181,7 +181,8 @@ public sealed class PricingOperationsReviewRequest
         if ((previous["AdditionalCost"] is null) != (current["AdditionalCost"] is null) ||
             previous["SourceCostId"] is not null && !SameText(previous, current, "SourceCostId")) return false;
         if (previous["CostValue"] is JsonNode oldCost && current["CostValue"] is JsonNode cost)
-            return SameText(oldCost, cost, "CurrencyCode") && SameAmount(oldCost, cost, "Quoted") &&
+            return SameText(oldCost, cost, "CurrencyCode") && SameText(oldCost, cost, "QuotedCurrencyCode") &&
+                SameAmount(oldCost, cost, "Quoted") &&
                 SameAmount(oldCost, cost, "Actual");
         string? Text(JsonNode value, string key)
         {
