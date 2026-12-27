@@ -1,3 +1,7 @@
+## [4.11.1] - 2026-12-27
+
+- Coordina la versión de staging con la corrección de validación de costos de Operations y el envío comercial explícito.
+
 ## [4.11.0] - 2026-12-27
 
 - Registra la recepción y notificación consolidada y retira solicitudes automáticas históricas con evidencia de origen y sin trabajo comercial.
