@@ -2,6 +2,8 @@ using System.Text.Json;
 using CustomCodeFramework.Redis.Streams.Abstractions;
 using CustomCodeFramework.Redis.Streams.Messages;
 using Dhole.Pricing.Domain.Rates.Entities;
+using Dhole.Pricing.Application.Abstractions.Messaging;
+using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Persistence.DbContexts;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,8 +14,8 @@ namespace Dhole.Pricing.Worker.Streams;
 /// quotation price/cost changes. Idempotency is the Operations request UUID.
 /// </summary>
 internal sealed class OperationsPricingReviewRequestedStreamHandler(
-    ServiceDbContext db,
-    ILogger<OperationsPricingReviewRequestedStreamHandler> logger)
+    ServiceDbContext db, IIntegrationEventOutboxWriter outbox,
+    IPricingNotificationRecipientProvider recipientProvider, ILogger<OperationsPricingReviewRequestedStreamHandler> logger)
     : IRedisStreamMessageHandler
 {
     public string MessageType => "operations.pricing-review.requested.v1";
@@ -23,7 +25,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
         Guid ServiceId, string ServiceCode, string Reason, Guid RequestedBy,
         Guid? QuoteId, Guid? AcceptedOptionId, DateTimeOffset? RequestedAtUtc, string? EvidenceJson = null,
         Guid? LegacyServiceId = null, string? LegacyServiceCode = null, long? RecoveryPricingVersion = null,
-        int? PreferredPricingStep = null, Guid? SupersededPickupRequestId = null);
+        int? PreferredPricingStep = null, Guid? SupersededPickupRequestId = null, bool ManualSubmission = false);
 
     internal static bool ResolvedInOperations(string? evidence)
     {
@@ -215,6 +217,26 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             review.DecidedAtUtc = review.EvidenceAmendedAtUtc();
         }
         db.OperationsReviewRequests.Add(review);
+        if (review.ServiceCode == "QUOTE_DISCREPANCY" && review.IsOpen)
+            await outbox.WriteAsync("pricing.operations-review.received.v1", "pricing.operations-review.received.v1",
+                new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId, review.CompanyId,
+                    review.ServiceId, review.QuoteId, review.AcceptedOptionId, status = "RECEIVED", review.Version,
+                    decidedBy = review.RequestedBy },
+                correlationId: $"pricing-review:{review.OperationsRequestId:D}:received", cancellationToken: cancellationToken);
+        if (message.ManualSubmission && review.ServiceCode == "QUOTE_DISCREPANCY" && review.IsOpen && amendmentVersion == 0)
+        {
+            var recipients = (await recipientProvider.GetPricingRecipientsAsync(cancellationToken))
+                .Where(recipient => recipient.UserId != Guid.Empty).DistinctBy(recipient => recipient.UserId)
+                .Select(recipient => new { userId = recipient.UserId, address = recipient.UserId.ToString("D"),
+                    displayName = recipient.DisplayName ?? recipient.UserName }).ToArray();
+            if (recipients.Length > 0)
+                await outbox.WriteAsync("notifications.notification.requested", "notifications.notification.requested",
+                    new { notificationType = "pricing.operations-review.received", channel = "System",
+                        entityType = "PricingOperationsReview", entityId = review.Id.ToString("D"), recipients,
+                        subject = $"Solicitud de modificación · {review.Idtra}", body = "Operations envió cambios para revisión.",
+                        payload = new { reviewId = review.Id, route = $"/pricing/operations-reviews?reviewId={review.Id:D}" } },
+                    correlationId: $"pricing-review:{review.OperationsRequestId:D}:notification", cancellationToken: cancellationToken);
+        }
         try
         {
             await db.SaveChangesAsync(cancellationToken);
