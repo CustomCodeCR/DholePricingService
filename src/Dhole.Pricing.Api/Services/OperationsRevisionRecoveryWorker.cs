@@ -26,7 +26,7 @@ public sealed class OperationsRevisionRecoveryWorker(
     }
 
     private const string RevisionSavedEvent = "pricing.operations-review.revision-saved.v1";
-    internal const string ReconciliationGeneration = "-74515";
+    internal const string ReconciliationGeneration = "-74516";
 
     private sealed record PublishedAcceptance(Guid PricingReviewId, Guid OperationsRequestId, Guid CaseId,
         Guid CompanyId, Guid? QuoteId, Guid? AcceptedOptionId, int SavedRevision, bool CommerciallyAccepted, Guid? DecidedBy);

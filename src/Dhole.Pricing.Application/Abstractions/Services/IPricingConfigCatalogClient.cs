@@ -27,4 +27,8 @@ public sealed record PricingConfigCatalogItem(
     string Name,
     string? Value,
     string? MetadataJson
-);
+)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? AdministrativeCode { get; init; }
+}

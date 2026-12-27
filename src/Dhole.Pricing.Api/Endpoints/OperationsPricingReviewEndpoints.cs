@@ -468,14 +468,15 @@ public static class OperationsPricingReviewEndpoints
         var costs = rate.RateDetails.Select(line => {
             var projection = commercial.For(line);
             var item = currencies.SingleOrDefault(x => x.Id == line.CurrencyId);
+            var catalogCode = item?.AdministrativeCode ?? item?.Code;
             var iso = item?.Value?.Trim().ToUpperInvariant();
             if (iso is not { Length: 3 } || !iso.All(c => c is >= 'A' and <= 'Z') ||
                 !(string.Equals(line.CurrencyCode, iso, StringComparison.OrdinalIgnoreCase) ||
-                  string.Equals(line.CurrencyCode, item?.Code, StringComparison.OrdinalIgnoreCase) ||
+                  string.Equals(line.CurrencyCode, catalogCode, StringComparison.OrdinalIgnoreCase) ||
                   Guid.TryParse(line.CurrencyCode, out var currencyId) && currencyId == line.CurrencyId))
                 iso = null;
             return new { lineId = line.Id, currencyCode = line.CurrencyCode,
-                currencyIso = iso, currencyCatalogCode = iso is null ? null : item?.Code,
+                currencyIso = iso, currencyCatalogCode = iso is null ? null : catalogCode,
                 currencyCatalogId = iso is null ? null : item?.Id,
                 chargeBasis = line.ChargeBasis.ToString(), costDetailType = line.CostDetailType.ToString(),
                 quantity = projection.Quantity, unitCost = projection.UnitCost,

@@ -116,7 +116,7 @@ public sealed class PricingConfigCatalogGrpcClient(
             item.Name,
             item.Value,
             string.IsNullOrWhiteSpace(item.MetadataJson) ? null : item.MetadataJson
-        );
+        ) { AdministrativeCode = item.Code };
     }
 
     private static string ResolveBusinessCode(CatalogItemGrpcModel item)
