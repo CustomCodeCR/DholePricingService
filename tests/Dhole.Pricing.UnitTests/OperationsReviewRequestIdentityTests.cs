@@ -24,6 +24,29 @@ public sealed class OperationsReviewRequestIdentityTests
     };
 
     [TestMethod]
+    public void VerifiedRequesterIsIndependentOfCommercialHistory()
+    {
+        var review = Original();
+        var requestedAt = review.RequestedAtUtc;
+        var pricingOwner = Guid.NewGuid();
+        review.LockedByUserId = pricingOwner;
+        review.Status = "REJECTED";
+        var sender = Guid.NewGuid();
+        var sentAt = requestedAt.AddMinutes(10);
+
+        Assert.IsFalse(review.RecordRequester(null, null, null, null));
+        Assert.IsTrue(review.RecordRequester(sender, "María Solís", "Origen", sentAt));
+        Assert.IsFalse(review.RecordRequester(sender, "María Solís", "Destino", sentAt.AddDays(1)));
+        Assert.AreEqual(sender, review.SubmittedBy);
+        Assert.AreEqual("María Solís", review.SubmittedByName);
+        Assert.AreEqual("Origen", review.SubmittedByTeam);
+        Assert.AreEqual(sentAt, review.SubmittedAtUtc);
+        Assert.AreEqual(requestedAt, review.RequestedAtUtc);
+        Assert.AreEqual(pricingOwner, review.LockedByUserId);
+        Assert.AreEqual("REJECTED", review.Status);
+    }
+
+    [TestMethod]
     [DataRow(8, 9, false)]
     [DataRow(9, 8, false)]
     [DataRow(9, 9, true)]
