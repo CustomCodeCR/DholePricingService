@@ -69,8 +69,13 @@ public static class OperationsPricingReviewEndpoints
                 query = query.Where(x => x.OperationsRequestId == requestId && x.CaseId == sourceCaseId &&
                     x.AcceptedOptionId == sourceRateId && x.ServiceCode == "QUOTE_DISCREPANCY");
             }
-            if (activeOnly == true) query = query.Where(x => x.Status == "PENDING_REVIEW" || x.Status == "REVISION_REQUIRED");
-            if (pendingWorkOnly == true) query = query.Where(x => x.WorkStatus != "CorrectionRequested");
+            if (activeOnly == true || pendingWorkOnly == true)
+                query = query.Where(x => x.Status == "PENDING_REVIEW" || x.Status == "REVISION_REQUIRED");
+            if (pendingWorkOnly == true)
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                query = query.Where(x => x.WorkStatus != "CorrectionRequested" && x.WorkStatus != "AwaitingOperations");
+            }
             if (!string.IsNullOrWhiteSpace(status))
             {
                 var normalized = status.Trim().ToUpperInvariant();

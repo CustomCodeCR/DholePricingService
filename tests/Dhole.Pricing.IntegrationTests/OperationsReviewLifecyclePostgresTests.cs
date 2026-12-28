@@ -59,11 +59,14 @@ public sealed class OperationsReviewLifecyclePostgresTests
         var returned = NewReview("IDTRA12948");
         var cancelled = NewReview("IDTRA12957");
         var fieldReview = NewReview("IDTRA12981");
+        var closed = NewReview("IDTRA12982");
+        closed.Status = "RESOLVED_MODIFIED";
+        var pending = NewReview("IDTRA12983");
         await using (var scope = app.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<ServiceDbContext>();
             await db.Database.EnsureCreatedAsync();
-            db.OperationsReviewRequests.AddRange(returned, cancelled, fieldReview);
+            db.OperationsReviewRequests.AddRange(returned, cancelled, fieldReview, closed, pending);
             await db.SaveChangesAsync();
         }
 
@@ -97,6 +100,22 @@ public sealed class OperationsReviewLifecyclePostgresTests
             x.CorrelationId == $"pricing-review:{fieldReview.OperationsRequestId:D}:{persistedField.Version}"));
         Assert.AreEqual("CorrectionRequested", persistedReturn.WorkStatus);
         Assert.AreEqual("REJECTED", persistedCancel.Status);
+        async Task<int> CountReview(Guid id, bool dashboard)
+        {
+            var suffix = dashboard ? "&pendingWorkOnly=true" : "";
+            using var response = await client.GetAsync($"/api/pricing/operations-reviews/?reviewId={id:D}{suffix}");
+            response.EnsureSuccessStatusCode();
+            if (dashboard) Assert.IsTrue(response.Headers.CacheControl?.NoStore == true);
+            using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return body.RootElement.GetProperty("total").GetInt32();
+        }
+
+        Assert.AreEqual(0, await CountReview(cancelled.Id, dashboard: true));
+        Assert.AreEqual(0, await CountReview(returned.Id, dashboard: true));
+        Assert.AreEqual(0, await CountReview(fieldReview.Id, dashboard: true));
+        Assert.AreEqual(0, await CountReview(closed.Id, dashboard: true));
+        Assert.AreEqual(1, await CountReview(closed.Id, dashboard: false));
+        Assert.AreEqual(1, await CountReview(pending.Id, dashboard: true));
         foreach (var review in new[] { persistedReturn, persistedCancel })
         {
             Assert.IsNull(review.LockToken);

@@ -1,3 +1,7 @@
+## [4.11.8] - 2026-12-27
+
+- Recupera conciliaciones aceptadas y aplica el filtro de trabajo pendiente en la consulta de la bandeja.
+
 ## [4.11.7] - 2026-12-27
 
 - Recupera conciliaciones de revisiones preparadas y aceptadas aunque la solicitud volviera a revisión.
