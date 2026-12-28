@@ -1,3 +1,7 @@
+## [4.11.9] - 2026-12-28
+
+- Coordina la versión con la verificación de producción de Operations.
+
 ## [4.11.8] - 2026-12-27
 
 - Recupera conciliaciones aceptadas y aplica el filtro de trabajo pendiente en la consulta de la bandeja.
