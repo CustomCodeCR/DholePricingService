@@ -10,6 +10,24 @@ namespace Dhole.Pricing.IntegrationTests;
 [TestClass]
 public sealed class OperationsModificationSubmissionTests
 {
+    [TestMethod]
+    public void CommercialApplicationsSurviveEquivalentEvidenceButExpireAfterRealChanges()
+    {
+        const string first = """{"rows":[{"Field":"cost:40NOR","Status":"CHANGED","CostValue":{"CurrencyCode":"USD","Quoted":9100,"Actual":9250}}]}""";
+        const string formatted = """{"rows":[{"Status":"CHANGED","Field":"cost:40NOR","CostValue":{"Actual":9250.00,"Quoted":9100.0,"CurrencyCode":"usd"}}]}""";
+        var review = new Dhole.Pricing.Domain.Rates.Entities.PricingOperationsReviewRequest { EvidenceJson = first };
+        using var evidence = System.Text.Json.JsonDocument.Parse(first);
+        review.SetApplication(evidence.RootElement.GetProperty("rows")[0]);
+
+        var refreshed = new Dhole.Pricing.Domain.Rates.Entities.PricingOperationsReviewRequest { EvidenceJson = formatted };
+        review.PreservePricingDecisions(refreshed);
+        Assert.IsFalse(refreshed.HasUndecidedFields());
+
+        refreshed.EvidenceJson = formatted.Replace("9250.00", "9251.00", StringComparison.Ordinal);
+        review.PreservePricingDecisions(refreshed);
+        Assert.IsTrue(refreshed.HasUndecidedFields());
+    }
+
     private sealed class CaptureHandler : HttpMessageHandler
     {
         public int Calls { get; private set; }
@@ -78,6 +96,23 @@ public sealed class OperationsModificationSubmissionTests
         Assert.AreEqual(rate, doc.RootElement.GetProperty("expectedRateId").GetGuid());
         Assert.AreEqual(reviewId, doc.RootElement.GetProperty("reviewId").GetGuid());
         Assert.IsTrue(doc.RootElement.GetProperty("costOnly").GetBoolean());
+    }
+
+    [TestMethod]
+    public async Task ConsolidatedSubmissionDelegatesOneCommandWithoutGeneralComment()
+    {
+        var handler = new CaptureHandler();
+        using var services = Services(handler);
+        var input = new SellerRateRequestEndpoints.CreateSellerRateModificationRequest("Green",
+            JsonSerializer.SerializeToElement(new { }), new(Guid.NewGuid(), 17, new string('B', 64), null));
+        var result = await SellerRateRequestEndpoints.SubmitOperationsModificationAsync(
+            Guid.NewGuid(), input, Context(services, true), CancellationToken.None);
+        Assert.AreEqual(200, ((IStatusCodeHttpResult)result).StatusCode);
+        Assert.AreEqual(1, handler.Calls);
+        using var doc = JsonDocument.Parse(handler.Body!);
+        Assert.IsFalse(doc.RootElement.GetProperty("costOnly").GetBoolean());
+        Assert.AreEqual(JsonValueKind.Null, doc.RootElement.GetProperty("comment").ValueKind);
+        Assert.AreEqual(JsonValueKind.Null, doc.RootElement.GetProperty("reviewId").ValueKind);
     }
 
     [TestMethod]

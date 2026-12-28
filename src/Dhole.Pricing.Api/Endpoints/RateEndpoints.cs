@@ -1342,7 +1342,7 @@ public static class RateEndpoints
 
         var cargoLines = (request.CargoLines ?? Array.Empty<RateCargoLineRequest>())
             .Select(x => new Dhole.Pricing.Application.Features.Rates.RateCargoLineCommandItem(
-                x.Description, x.Packages, x.Pallets, x.WeightKg, x.LengthCm, x.WidthCm, x.HeightCm, x.IsStackable ?? true, x.UnitType))
+                x.Description, x.Packages, x.Pallets, x.WeightKg, x.LengthCm, x.WidthCm, x.HeightCm, x.IsStackable ?? true, x.UnitType, x.RecordedVolumeCbm, x.OperationsCargo))
             .ToArray();
 
         var containers = (request.Containers ?? Array.Empty<RateContainerRequest>())
@@ -1826,11 +1826,20 @@ public static class RateEndpoints
             var review = await db.OperationsReviewRequests
                 .SingleOrDefaultAsync(x => x.Id == reviewId, cancellationToken);
             if (review is null || review.AcceptedOptionId != rateId || review.ServiceCode != "QUOTE_DISCREPANCY" ||
-                review.PreparedRevisionNumber.HasValue || review.WorkStatus is "AwaitingOperations" or "CorrectionRequested" ||
+                review.WorkStatus is "AwaitingOperations" or "CorrectionRequested" ||
                 !review.OwnsLease(httpContext.GetCurrentUserId() ?? Guid.Empty, leaseToken, DateTimeOffset.UtcNow))
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
             if (request.ExpectedRevisionNumber is null)
                 return Results.BadRequest(new { code = "Pricing.ModificationExpectedRevisionRequired" });
+            var pending = PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson)
+                .Where(row => row.Outcome is null).Select(row => new { row.Field, row.Label }).ToArray();
+            if (pending.Length > 0)
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_DECISIONS_PENDING",
+                    message = $"Diferencias pendientes ({pending.Length}): {string.Join(", ", pending.Select(row => row.Label))}.",
+                    pendingCount = pending.Length, pending });
+            if (request.ExpectedOperationsReviewVersion is long version && version != review.Version)
+                return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_VERSION_CONFLICT",
+                    message = "La solicitud cambió. Revise las diferencias vigentes antes de guardar.", currentVersion = review.Version });
             operationsReview = review;
         }
         // A past validity date is expired even if a background status worker has
@@ -1838,6 +1847,12 @@ public static class RateEndpoints
         var currentRate = await db.RateHeaders.AsNoTracking()
             .FirstOrDefaultAsync(x => x.Id == rateId && !x.IsDeleted, cancellationToken);
         if (currentRate is null) return Results.NotFound();
+        if (operationsReview?.PreparedRevisionNumber is int prepared &&
+            !(currentRate.RevisionNumber == prepared && currentRate.PendingReapproval && currentRate.ReapprovalReason == "Solicitado por operativo" &&
+              currentRate.Status is (RateStatus.Open or RateStatus.PendingApproval or RateStatus.ApprovedByManagement)) &&
+            !(currentRate.RevisionNumber >= prepared && currentRate.Status == RateStatus.AcceptedByClient &&
+              !currentRate.PendingReapproval && !currentRate.RequiredApproval && currentRate.AcceptedAtUtc.HasValue))
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
         if (currentRate.Status is RateStatus.Closed or RateStatus.Cancelled)
             return Results.Conflict(new { code = "Pricing.RateUpdateWindowClosed",
                 message = "La tarifa cerrada o cancelada no permite actualizaciones." });
@@ -1978,7 +1993,7 @@ public static class RateEndpoints
 
         var cargoLines = (request.CargoLines ?? Array.Empty<RateCargoLineRequest>())
             .Select(x => new Dhole.Pricing.Application.Features.Rates.RateCargoLineCommandItem(
-                x.Description, x.Packages, x.Pallets, x.WeightKg, x.LengthCm, x.WidthCm, x.HeightCm, x.IsStackable ?? true, x.UnitType))
+                x.Description, x.Packages, x.Pallets, x.WeightKg, x.LengthCm, x.WidthCm, x.HeightCm, x.IsStackable ?? true, x.UnitType, x.RecordedVolumeCbm, x.OperationsCargo))
             .ToArray();
 
         var containers = (request.Containers ?? Array.Empty<RateContainerRequest>())
@@ -2018,6 +2033,7 @@ public static class RateEndpoints
             operationsReview.Status = "REVISION_REQUIRED";
             operationsReview.DecisionReason = PricingOperationsReviewRequest.PreparedMarker(operationsReview.PreparedRevisionNumber.Value);
             operationsReview.ClearLease();
+            operationsReview.ClearRevisionUpdate();
             operationsReview.WorkStatus = operationsReview.HasUndecidedFields() ? null : "AwaitingCommercial";
             operationsReview.WorkVersion++;
             operationsReview.Version++;
@@ -2640,6 +2656,9 @@ public static class RateEndpoints
 
         if (result.IsSuccess && status == RateStatus.AcceptedByClient)
         {
+            if (operationsRevision.Revision is int acceptedRevision)
+                await Dhole.Pricing.Api.Services.OperationsRevisionRecoveryWorker.PublishAcceptanceAsync(
+                    httpContext.RequestServices, rateId, acceptedRevision, cancellationToken);
             var emailQueued = await openingsNotificationService.QueueAsync(
                 rateId, RateAcceptanceActor.Pricing, cancellationToken, acceptanceObservations);
             if (!emailQueued)

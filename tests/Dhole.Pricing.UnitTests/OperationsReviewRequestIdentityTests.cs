@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Dhole.Pricing.Domain.Rates.Entities;
 
 namespace Dhole.Pricing.UnitTests;
@@ -21,6 +22,127 @@ public sealed class OperationsReviewRequestIdentityTests
         QuoteId = Guid.NewGuid(), AcceptedOptionId = Guid.NewGuid(),
         RequestedBy = Guid.NewGuid(), Reason = "Operational cost change"
     };
+
+    [TestMethod]
+    [DataRow(8, 9, false)]
+    [DataRow(9, 8, false)]
+    [DataRow(9, 9, true)]
+    public void APreparedRevisionOnlyUnlocksDifferencesBasedOnAnAcceptedReference(
+        int baseline, int accepted, bool editable)
+    {
+        var review = Original();
+        var requestedAt = review.RequestedAtUtc;
+        review.Status = "REVISION_REQUIRED";
+        review.PreparedRevisionNumber = 9;
+        review.WorkStatus = "AwaitingCommercial";
+        review.LockToken = Guid.NewGuid();
+        review.DecisionReason = PricingOperationsReviewRequest.ApprovedMarker(9);
+        review.EvidenceJson = $$"""
+            {"commercialRevision":{{baseline}},"rows":[{"Field":"incoterm","Status":"CHANGED","Quoted":"FOB","Current":"EXW"}],
+            "pricingDecisions":[{"Field":"weightValue","outcome":"NO_PRICE_CHANGE_REQUIRED"}]}
+            """;
+        var evidence = review.EvidenceJson;
+
+        Assert.AreEqual(editable, review.ResetSupersededPreparation(accepted));
+        Assert.AreEqual(editable ? "PENDING_REVIEW" : "REVISION_REQUIRED", review.Status);
+        Assert.AreEqual(editable, review.PreparedRevisionNumber is null);
+        Assert.AreEqual(editable, review.LockToken is null);
+        Assert.AreEqual(requestedAt, review.RequestedAtUtc);
+        Assert.AreEqual(evidence, review.EvidenceJson);
+        Assert.IsFalse(review.ResetSupersededPreparation(accepted));
+    }
+
+    [TestMethod]
+    public void ApplyingAnAmendmentRequiresSavingASeparateCommercialRevision()
+    {
+        var review = Original();
+        review.PreparedRevisionNumber = 10;
+        review.EvidenceJson = """{"rows":[{"Field":"pickupAddress","Label":"Recolecta","Status":"CHANGED","Quoted":"","Current":"aaa"}]}""";
+        using var evidence = JsonDocument.Parse(review.EvidenceJson);
+        review.RecordApplication(evidence.RootElement.GetProperty("rows")[0], Guid.NewGuid(), DateTimeOffset.UtcNow);
+        Assert.IsTrue(review.RevisionNeedsUpdate());
+        Assert.IsFalse(review.HasUndecidedFields());
+        review.ClearRevisionUpdate();
+        Assert.IsFalse(review.RevisionNeedsUpdate());
+        Assert.IsFalse(review.HasUndecidedFields());
+        Assert.AreEqual(10, review.PreparedRevisionNumber);
+    }
+
+    [TestMethod]
+    public void AppliedDecisionsCanBeOverriddenWithoutDeletingTheirAudit()
+    {
+        var review = Original();
+        review.EvidenceJson = """{"rows":[{"Field":"incoterm","Label":"Incoterm","Status":"CHANGED","Quoted":"FOB","Current":"EXW"}]}""";
+        using var source = System.Text.Json.JsonDocument.Parse(review.EvidenceJson);
+        var row = source.RootElement.GetProperty("rows")[0];
+        var actor = Guid.NewGuid();
+        review.RecordApplication(row, actor, DateTimeOffset.UtcNow);
+        Assert.IsFalse(review.HasUndecidedFields());
+        review.RemoveApplications(["incoterm"]);
+        Assert.IsTrue(review.HasUndecidedFields());
+        review.RecordApplication(row, actor, DateTimeOffset.UtcNow);
+        Assert.IsFalse(review.HasUndecidedFields());
+        using var saved = System.Text.Json.JsonDocument.Parse(review.EvidenceJson!);
+        Assert.AreEqual(2, saved.RootElement.GetProperty("pricingDecisions").GetArrayLength());
+        Assert.AreEqual(actor, saved.RootElement.GetProperty("pricingDecisions")[0].GetProperty("DecidedBy").GetGuid());
+    }
+
+    [TestMethod]
+    public void OnlyCurrentValuesRequireADecisionAfterReconciliation()
+    {
+        var review = Original();
+        review.EvidenceJson = """
+            {
+              "rows":[
+                {"Field":"equipment-unit:one","Status":"CHANGED","ReferenceFingerprint":"old"},
+                {"Field":"equipment-unit:one","Status":"CHANGED","Label":"Peso individual","ReferenceFingerprint":"current"},
+                {"Field":"overweight:one","Status":"CHANGED","Label":"Sobrepeso","Quoted":"No","Current":"Sí"},
+                {"Field":"retired","Status":"CHANGED"},
+                {"Field":"retired","Status":"MATCH"}
+              ],
+              "pricingApplications":{"equipment-unit:one":{"ReferenceFingerprint":"current"}},
+              "pricingPendingNoApply":["overweight:one"],
+              "pricingDecisions":[
+                {"Field":"overweight:one","outcome":"NO_PRICE_CHANGE_REQUIRED","pricingDecisionVersion":4,
+                 "row":{"Field":"overweight:one","Quoted":"No","Current":"Sí"}},
+                {"Field":"overweight:one","outcome":"APPLY","pricingDecisionVersion":3}
+              ]
+            }
+            """;
+
+        var decisions = PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson);
+        CollectionAssert.AreEqual(new[] { "APPLY", "DOES_NOT_APPLY" }, decisions.Select(row => row.Outcome).ToArray());
+        Assert.IsFalse(review.HasUndecidedFields());
+
+        review.EvidenceJson = review.EvidenceJson.Replace(
+            """ "Label":"Sobrepeso","Quoted":"No","Current":"Sí" """.Trim(),
+            """ "Label":"Sobrepeso","Quoted":"No","Current":"No" """.Trim(), StringComparison.Ordinal);
+        decisions = PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson);
+        Assert.AreEqual("APPLY", decisions[0].Outcome);
+        Assert.IsNull(decisions[1].Outcome);
+        Assert.IsTrue(review.HasUndecidedFields());
+    }
+
+    [TestMethod]
+    public void PickupConsolidationIsScopedToTheExactCaseAndQuoteAndIsIdempotent()
+    {
+        var canonical = Original();
+        var pickup = Copy(canonical);
+        pickup.OperationsRequestId = Guid.NewGuid();
+        pickup.Reason = PricingOperationsReviewRequest.LegacyExwReason;
+        pickup.ServiceCode = "PICKUP";
+        var now = DateTimeOffset.UtcNow;
+        pickup.QuoteId = Guid.NewGuid();
+        Assert.IsFalse(pickup.TrySupersedePickupWith(canonical, now));
+        pickup.QuoteId = canonical.QuoteId;
+        Assert.IsTrue(pickup.TrySupersedePickupWith(canonical, now));
+        var version = pickup.Version;
+        Assert.IsTrue(pickup.TrySupersedePickupWith(canonical, now.AddMinutes(1)));
+        Assert.AreEqual(version, pickup.Version);
+        Assert.AreEqual(now, pickup.DecidedAtUtc);
+        Assert.AreEqual(PricingOperationsReviewRequest.LegacyExwReason, pickup.Reason);
+        Assert.IsFalse(pickup.IsOpen);
+    }
 
     [TestMethod]
     public void PreparedReviewLeavesOnlyUndecidedOrNewFieldsInTheWorkQueue()

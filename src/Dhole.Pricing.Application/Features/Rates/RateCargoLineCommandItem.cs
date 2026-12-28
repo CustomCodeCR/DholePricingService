@@ -1,3 +1,5 @@
+using Dhole.Pricing.Contracts.Rates.Request;
+
 namespace Dhole.Pricing.Application.Features.Rates;
 
 public sealed record RateCargoLineCommandItem(
@@ -9,5 +11,7 @@ public sealed record RateCargoLineCommandItem(
     decimal WidthCm,
     decimal HeightCm,
     bool IsStackable = true,
-    string? UnitType = null
+    string? UnitType = null,
+    decimal? RecordedVolumeCbm = null,
+    RateOperationsCargo? OperationsCargo = null
 );

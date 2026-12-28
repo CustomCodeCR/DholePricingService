@@ -59,25 +59,117 @@ public sealed class PricingOperationsReviewRequest
         var field = row.GetProperty("Field").GetString()!;
         fields[field] = ApplicationValues(JsonNode.Parse(row.GetRawText())!);
         if (evidence["pricingApplications"] is null) evidence["pricingApplications"] = fields;
+        if (PreparedRevisionNumber.HasValue) evidence["pricingRevisionNeedsUpdate"] = true;
+        EvidenceJson = evidence.ToJsonString();
+    }
+
+    public void RemoveApplications(IEnumerable<string> fields)
+    {
+        var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
+        if (evidence["pricingApplications"] is not JsonObject applications) return;
+        foreach (var field in fields)
+            if (applications.Remove(field) && PreparedRevisionNumber.HasValue)
+                evidence["pricingRevisionNeedsUpdate"] = true;
+        EvidenceJson = evidence.ToJsonString();
+    }
+
+    public void RecordApplication(JsonElement row, Guid reviewer, DateTimeOffset at)
+    {
+        if (HasApplication(row)) return;
+        SetApplication(row);
+        var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
+        var decisions = evidence["pricingDecisions"] as JsonArray;
+        if (decisions is null) evidence["pricingDecisions"] = decisions = new JsonArray();
+        decisions.Add(JsonSerializer.SerializeToNode(new
+        {
+            Field = row.GetProperty("Field").GetString(), Label = row.GetProperty("Label").GetString(),
+            Quoted = row.GetProperty("Quoted"), Current = row.GetProperty("Current"),
+            Change = row.TryGetProperty("Change", out var change) ? change : (JsonElement?)null,
+            outcome = "APPLY", DecidedBy = reviewer, DecidedAtUtc = at, pricingDecisionVersion = Version + 1
+        }));
+        EvidenceJson = evidence.ToJsonString();
+    }
+
+    public void RequireRevisionUpdateForRemovedApplications(PricingOperationsReviewRequest projection)
+    {
+        if (!PreparedRevisionNumber.HasValue || EvidenceJson is null || projection.EvidenceJson is null ||
+            JsonNode.Parse(EvidenceJson)?["pricingApplications"] is not JsonObject previous) return;
+        var evidence = JsonNode.Parse(projection.EvidenceJson)!.AsObject();
+        if (!previous.Any(item => evidence["pricingApplications"]?[item.Key] is null)) return;
+        evidence["pricingRevisionNeedsUpdate"] = true;
+        projection.EvidenceJson = evidence.ToJsonString();
+    }
+
+    public bool RevisionNeedsUpdate() => EvidenceJson is not null &&
+        JsonNode.Parse(EvidenceJson)?["pricingRevisionNeedsUpdate"]?.GetValue<bool>() == true;
+
+    public void ClearRevisionUpdate()
+    {
+        if (!RevisionNeedsUpdate()) return;
+        var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
+        evidence.Remove("pricingRevisionNeedsUpdate");
         EvidenceJson = evidence.ToJsonString();
     }
 
     public void SetPendingFieldDecision(string[]? fields)
     {
         var evidence = JsonNode.Parse(EvidenceJson!)!.AsObject();
-        if (fields is null) evidence.Remove("pricingPendingNoApply");
-        else evidence["pricingPendingNoApply"] = JsonSerializer.SerializeToNode(fields);
+        evidence.Remove("pricingPendingNoApply");
+        evidence.Remove("pricingPendingDecisionVersion");
+        if (fields is not null)
+        {
+            evidence["pricingPendingDecisionVersion"] = Version + 1;
+            if (fields.Length > 0) evidence["pricingPendingNoApply"] = JsonSerializer.SerializeToNode(fields);
+        }
         EvidenceJson = evidence.ToJsonString();
     }
 
-    public bool HasUndecidedFields()
+    public bool AwaitsFieldDecision(long version) => EvidenceJson is not null &&
+        JsonNode.Parse(EvidenceJson)?["pricingPendingDecisionVersion"]?.GetValue<long>() == version;
+
+    public static JsonElement[] ActiveDiscrepancies(JsonElement evidence) =>
+        evidence.TryGetProperty("rows", out var rows) && rows.ValueKind == JsonValueKind.Array
+            ? rows.EnumerateArray().Where(row => row.TryGetProperty("Field", out var field) &&
+                field.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(field.GetString()))
+                .GroupBy(row => row.GetProperty("Field").GetString(), StringComparer.Ordinal)
+                .Select(group => group.Last()).Where(row => row.TryGetProperty("Status", out var status) &&
+                    status.ValueKind == JsonValueKind.String && status.GetString() == "CHANGED").ToArray()
+            : [];
+
+    public sealed record DiscrepancyDecision(string Field, string Label, string? Outcome);
+
+    public static DiscrepancyDecision[] CurrentDecisions(string? evidenceJson)
     {
-        if (EvidenceJson is null) return false;
-        var evidence = JsonNode.Parse(EvidenceJson)!;
-        var applications = evidence["pricingApplications"] as JsonObject;
-        return evidence["rows"] is JsonArray rows &&
-            rows.OfType<JsonObject>().Any(row => row["Status"]?.GetValue<string>() == "CHANGED" &&
-                row["Field"]?.GetValue<string>() is { } field && applications?.ContainsKey(field) != true);
+        if (string.IsNullOrWhiteSpace(evidenceJson)) return [];
+        using var evidence = JsonDocument.Parse(evidenceJson);
+        if (evidence.RootElement.ValueKind != JsonValueKind.Object) return [];
+        var raw = JsonNode.Parse(evidenceJson)!;
+        var applications = raw["pricingApplications"] as JsonObject;
+        var history = (raw["pricingDecisions"] as JsonArray)?.OfType<JsonObject>().Reverse()
+            .OrderByDescending(item => item["pricingDecisionVersion"]?.GetValue<long>() ?? 0)
+            .ToLookup(item => item["Field"]?.GetValue<string>(), StringComparer.Ordinal);
+        return ActiveDiscrepancies(evidence.RootElement).Select(row =>
+        {
+            var field = row.GetProperty("Field").GetString()!;
+            var values = ApplicationValues(JsonNode.Parse(row.GetRawText())!);
+            var latest = history?[field].FirstOrDefault(item =>
+                item["outcome"]?.GetValue<string>() is "APPLY" or "NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION");
+            var outcome = latest?["outcome"]?.GetValue<string>() is ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION") &&
+                latest["row"] is JsonObject authorized && SameApplication(field, ApplicationValues(authorized), values)
+                ? "DOES_NOT_APPLY"
+                : applications?[field] is JsonObject applied && SameApplication(field, applied, values) ? "APPLY" : null;
+            var label = row.TryGetProperty("Label", out var name) ? name.GetString() : null;
+            return new DiscrepancyDecision(field, label ?? field, outcome);
+        }).ToArray();
+    }
+
+    public bool HasUndecidedFields() => CurrentDecisions(EvidenceJson).Any(row => row.Outcome is null);
+
+    public bool HasApplication(JsonElement row)
+    {
+        var applications = JsonNode.Parse(EvidenceJson!)?["pricingApplications"];
+        return applications?[row.GetProperty("Field").GetString()!] is JsonObject previous &&
+            SameApplication(row.GetProperty("Field").GetString()!, previous, ApplicationValues(JsonNode.Parse(row.GetRawText())!));
     }
 
     private static JsonObject ApplicationValues(JsonNode row) => new()
@@ -85,9 +177,69 @@ public sealed class PricingOperationsReviewRequest
         ["Quoted"] = row["Quoted"]?.DeepClone(),
         ["Current"] = row["Current"]?.DeepClone(),
         ["ReferenceFingerprint"] = row["ReferenceFingerprint"]?.DeepClone(),
+        ["CatalogChange"] = row["CatalogChange"]?.DeepClone(),
         ["CostValue"] = row["CostValue"]?.DeepClone(),
-        ["MeasurementValue"] = row["MeasurementValue"]?.DeepClone()
+        ["MeasurementValue"] = row["MeasurementValue"]?.DeepClone(),
+        ["AdditionalCost"] = row["AdditionalCost"]?.DeepClone(),
+        ["SourceCostId"] = row["SourceCostId"]?.DeepClone()
     };
+
+    private static bool SameApplication(string field, JsonNode previous, JsonNode current)
+    {
+        if (previous["CatalogChange"] is JsonNode oldCatalog && current["CatalogChange"] is JsonNode catalog)
+            return SameText(oldCatalog, catalog, "OriginalId") && SameText(oldCatalog, catalog, "RequestedId");
+        if (previous["ReferenceFingerprint"] is not null || current["ReferenceFingerprint"] is not null)
+            return JsonNode.DeepEquals(previous["ReferenceFingerprint"], current["ReferenceFingerprint"]);
+        if (field is "packageCount" or "volumeValue" or "weightValue" or "cargoChargeableKg" or "cargoChargeableCbm")
+        {
+            string? Quantity(JsonNode value, string key)
+            {
+                var parts = value[key]?.GetValue<string>().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+                if (parts is not { Length: 2 } || !decimal.TryParse(parts[0].Replace(',', '.'),
+                    System.Globalization.NumberStyles.AllowDecimalPoint, System.Globalization.CultureInfo.InvariantCulture, out var quantity))
+                    return value[key]?.GetValue<string>()?.Trim().ToUpperInvariant();
+                var unit = parts[1].ToUpperInvariant();
+                if (unit is "M3" or "M³") unit = "CBM";
+                if (unit is "BULTO") unit = "BULTOS";
+                if (unit is "LB" or "LBS") { quantity *= 0.45359237m; unit = "KG"; }
+                return Math.Round(quantity, 6).ToString("G29", System.Globalization.CultureInfo.InvariantCulture) + " " + unit;
+            }
+            return Quantity(previous, "Quoted") == Quantity(current, "Quoted") &&
+                (previous["MeasurementValue"] is not null && current["MeasurementValue"] is not null
+                    ? Math.Round(previous["MeasurementValue"]!.GetValue<decimal>(), 6) ==
+                      Math.Round(current["MeasurementValue"]!.GetValue<decimal>(), 6)
+                    : Quantity(previous, "Current") == Quantity(current, "Current"));
+        }
+        if (field.StartsWith("service:", StringComparison.Ordinal))
+            return (previous["Quoted"] is null) == (current["Quoted"] is null) &&
+                (previous["Current"] is null) == (current["Current"] is null);
+        if (previous["AdditionalCost"] is JsonNode oldExtra && current["AdditionalCost"] is JsonNode extra &&
+            (!new[] { "Description", "SupplierName", "Area", "CurrencyCode", "CostDetailType", "ChargeBasis" }
+                .All(key => SameText(oldExtra, extra, key)) ||
+                !SameAmount(oldExtra, extra, "Quantity") || !SameAmount(oldExtra, extra, "UnitCost")))
+            return false;
+        if ((previous["AdditionalCost"] is null) != (current["AdditionalCost"] is null) ||
+            previous["SourceCostId"] is not null && !SameText(previous, current, "SourceCostId")) return false;
+        if (previous["CostValue"] is JsonNode oldCost && current["CostValue"] is JsonNode cost)
+            return SameText(oldCost, cost, "CurrencyCode") && SameText(oldCost, cost, "QuotedCurrencyCode") &&
+                SameAmount(oldCost, cost, "Quoted") &&
+                SameAmount(oldCost, cost, "Actual");
+        string? Text(JsonNode value, string key)
+        {
+            var text = value[key]?.GetValue<string>()?.Trim();
+            return field.StartsWith("cost:", StringComparison.Ordinal)
+                ? text?.Split("; motivo: ", 2, StringSplitOptions.None)[0] : text;
+        }
+        return (previous["MeasurementValue"] is null || current["MeasurementValue"] is null ||
+                SameAmount(previous, current, "MeasurementValue")) &&
+            string.Equals(Text(previous, "Quoted"), Text(current, "Quoted"), StringComparison.OrdinalIgnoreCase) &&
+            string.Equals(Text(previous, "Current"), Text(current, "Current"), StringComparison.OrdinalIgnoreCase);
+
+        static bool SameText(JsonNode left, JsonNode right, string key) =>
+            string.Equals(left[key]?.GetValue<string>()?.Trim(), right[key]?.GetValue<string>()?.Trim(), StringComparison.OrdinalIgnoreCase);
+        static bool SameAmount(JsonNode left, JsonNode right, string key) =>
+            left[key]?.GetValue<decimal>() == right[key]?.GetValue<decimal>();
+    }
 
     public string? IncomingEvidence()
     {
@@ -96,7 +248,8 @@ public sealed class PricingOperationsReviewRequest
         var hasDecisions = node.Remove("pricingDecisions");
         var hasApplications = node.Remove("pricingApplications");
         var hasPending = node.Remove("pricingPendingNoApply");
-        return hasDecisions || hasApplications || hasPending ? node.ToJsonString() : EvidenceJson;
+        var hasPendingVersion = node.Remove("pricingPendingDecisionVersion");
+        return hasDecisions || hasApplications || hasPending || hasPendingVersion ? node.ToJsonString() : EvidenceJson;
     }
 
     public void PreservePricingDecisions(PricingOperationsReviewRequest incoming)
@@ -105,8 +258,9 @@ public sealed class PricingOperationsReviewRequest
         var old = JsonNode.Parse(EvidenceJson)!;
         var decisions = old["pricingDecisions"];
         var applications = old["pricingApplications"] as JsonObject;
-        if (decisions is null && applications is null) return;
         var node = JsonNode.Parse(incoming.EvidenceJson)!.AsObject();
+        foreach (var key in new[] { "pricingPendingNoApply", "pricingPendingDecisionVersion", "pricingRevisionNeedsUpdate" })
+            if (old[key] is JsonNode pending) node[key] = pending.DeepClone();
         if (decisions is not null) node["pricingDecisions"] = decisions.DeepClone();
         if (applications is not null && node["rows"] is JsonArray rows)
         {
@@ -115,11 +269,29 @@ public sealed class PricingOperationsReviewRequest
             {
                 var field = row["Field"]?.GetValue<string>();
                 if (field is not null && applications[field] is JsonNode previous &&
-                    JsonNode.DeepEquals(previous, ApplicationValues(row))) current[field] = previous.DeepClone();
+                    SameApplication(field, previous, ApplicationValues(row))) current[field] = previous.DeepClone();
             }
             if (current.Count > 0) node["pricingApplications"] = current;
         }
         incoming.EvidenceJson = node.ToJsonString();
+    }
+
+    public bool TrySupersedePickupWith(PricingOperationsReviewRequest canonical, DateTimeOffset now)
+    {
+        if (OperationsRequestId == canonical.OperationsRequestId || CaseId != canonical.CaseId ||
+            CompanyId != canonical.CompanyId || Idtra != canonical.Idtra || QuoteId != canonical.QuoteId ||
+            AcceptedOptionId != canonical.AcceptedOptionId || !canonical.IsOpen || canonical.ServiceCode != "QUOTE_DISCREPANCY")
+            return false;
+        if (Status == "SUPERSEDED") return DecisionReason == $"Consolidada en la solicitud {canonical.Id:D}.";
+        if (!CanRecoverLegacyExw) return false;
+        Status = "SUPERSEDED";
+        DecisionReason = $"Consolidada en la solicitud {canonical.Id:D}.";
+        DecidedAtUtc = now;
+        ClearLease();
+        WorkStatus = null;
+        WorkVersion++;
+        Version++;
+        return true;
     }
 
     public bool IsOpen => Status is "PENDING_REVIEW" or "REVISION_REQUIRED";
@@ -240,6 +412,30 @@ public sealed class PricingOperationsReviewRequest
         if (string.IsNullOrWhiteSpace(EvidenceJson)) return 0;
         using var doc = JsonDocument.Parse(EvidenceJson);
         return doc.RootElement.TryGetProperty("amendmentVersion", out var version) && version.TryGetInt64(out var number) ? number : 0;
+    }
+
+    public bool ResetSupersededPreparation(int acceptedRevision)
+    {
+        if (Status != "REVISION_REQUIRED" || PreparedRevisionNumber is not int prepared ||
+            acceptedRevision < prepared || WorkStatus is "AwaitingOperations" or "CorrectionRequested" ||
+            string.IsNullOrWhiteSpace(EvidenceJson)) return false;
+        using var doc = JsonDocument.Parse(EvidenceJson);
+        if (!doc.RootElement.TryGetProperty("commercialRevision", out var baseline) ||
+            !baseline.TryGetInt32(out var revision) || revision < prepared || revision > acceptedRevision ||
+            !doc.RootElement.TryGetProperty("rows", out var rows) || rows.ValueKind != JsonValueKind.Array ||
+            !rows.EnumerateArray().Any(row => row.TryGetProperty("Status", out var status) && status.GetString() == "CHANGED"))
+            return false;
+
+        Status = "PENDING_REVIEW";
+        PreparedRevisionNumber = null;
+        DecisionReason = null;
+        DecidedAtUtc = null;
+        DecidedBy = null;
+        ClearLease();
+        WorkStatus = null;
+        WorkVersion++;
+        Version++;
+        return true;
     }
 
     public DateTimeOffset? EvidenceAmendedAtUtc()

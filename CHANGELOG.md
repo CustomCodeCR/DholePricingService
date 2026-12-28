@@ -1,3 +1,115 @@
+## [4.11.9] - 2026-12-28
+
+- Coordina la versión con la verificación de producción de Operations.
+
+## [4.11.8] - 2026-12-27
+
+- Recupera conciliaciones aceptadas y aplica el filtro de trabajo pendiente en la consulta de la bandeja.
+
+## [4.11.7] - 2026-12-27
+
+- Recupera conciliaciones de revisiones preparadas y aceptadas aunque la solicitud volviera a revisión.
+
+## [4.11.6] - 2026-12-27
+
+- Reintenta la conciliación de revisiones comercialmente aceptadas mediante Outbox.
+
+## [4.11.5] - 2026-12-27
+
+- Valida decisiones confirmadas por valor e identifica las diferencias activas pendientes al guardar.
+
+## [4.11.4] - 2026-12-27
+
+- Persiste pesos e identidad por equipo aun cuando no existan líneas de mercancía, y conserva las decisiones en la recuperación.
+
+## [4.11.3] - 2026-12-27
+
+- Recibe envíos versionados de Operations, conserva las decisiones comerciales y notifica cada envío.
+
+## [4.11.2] - 2026-12-27
+
+- Verifica la delegación única del envío consolidado de Operations con motivo general opcional.
+
+## [4.11.1] - 2026-12-27
+
+- Coordina la versión de staging con la corrección de validación de costos de Operations y el envío comercial explícito.
+
+## [4.11.0] - 2026-12-27
+
+- Registra la recepción y notificación consolidada y retira solicitudes automáticas históricas con evidencia de origen y sin trabajo comercial.
+
+## [4.10.20] - 2026-12-27
+
+- Reenvía las revisiones comerciales aprobadas elegibles para recuperación con las reglas vigentes de conciliación.
+
+## [4.10.19] - 2026-12-27
+
+- Publica la categoría comercial y distingue Recolecta y Entrega del tipo genérico de transporte terrestre cuando consta su clasificación en el catálogo.
+
+## [4.10.18] - 2026-12-27
+
+- Incluye el proveedor de cargos cotizados de agente y distingue las monedas en la evidencia de conciliación.
+
+## [4.10.17] - 2026-12-27
+
+- Conserva el estado resuelto de las diferencias cuando la confirmación operativa llega antes de la solicitud original.
+
+## [4.10.16] - 2026-12-27
+
+- Permite decidir diferencias con una revisión preparada y valida el guardado y la reaprobación de las decisiones nuevas.
+
+## [4.10.15] - 2026-12-27
+
+- Permite continuar la evaluación de diferencias pendientes sobre una revisión comercial aceptada, preservando las decisiones registradas.
+
+## [4.10.14] - 2026-12-27
+
+- Admite los estados terminales de conciliación en PostgreSQL y reintenta las confirmaciones históricas.
+
+## [4.10.13] - 2026-12-26
+
+- Verifica la aprobación definitiva de la revisión y recupera su conciliación mediante Outbox.
+
+## [4.10.12] - 2026-12-26
+
+- Conserva la revisión vinculada durante las enmiendas y reintenta su conciliación mediante Outbox.
+
+## [4.10.11] - 2026-12-26
+
+- Recupera solicitudes con evidencia de una revisión comercial aceptada y republica la conciliación por Outbox.
+
+## [4.10.10] - 2026-12-26
+
+- Recupera conciliaciones aceptadas y habilita las diferencias nuevas sobre una revisión comercial ya vigente.
+
+## [4.10.8] - 2026-12-26
+
+## [4.10.9] - 2026-12-26
+
+- Publica la revisión comercial aceptada y recupera conciliaciones verificables. Conserva las mercancías y sus vínculos operativos.
+
+- Reintenta de forma idempotente la conciliación de la revisión aceptada de RENAPA y conserva la solicitud activa hasta la confirmación de Operations.
+
+## [4.10.7] - 2026-12-26
+
+- Compara valores comerciales normalizados y protege decisiones vigentes frente a confirmaciones tardías.
+
+## [4.10.6] - 2026-12-26
+
+- Conserva decisiones y huellas vigentes frente a confirmaciones tardías y formatos equivalentes de magnitudes.
+
+## [4.10.5] - 2026-12-26
+
+- Conserva reservas e historial durante enmiendas de conciliación y recupera aceptaciones vinculadas por el canal existente.
+
+## [4.10.4] - 2026-12-26
+
+- Conserva aplicaciones por valores de la discrepancia y republica aceptaciones documentadas de revisiones vinculadas.
+
+## [4.10.3] - 2026-12-26
+
+- Persiste el historial de decisiones por diferencia y retira de la bandeja las solicitudes devueltas, canceladas o consolidadas.
+
 ## [4.10.2] - 2026-12-26
 
 - Serializa decisiones por campo y vincula margen, envío y aceptación a la revisión comercial preparada.
@@ -30,9 +142,9 @@
 
 - Proyecta el alcance comercial contratado y sus evidencias en el snapshot aceptado de Pricing; sin modificar cotizaciones, importes ni reglas de venta.
 
-## [4.4.13] - 2026-12-23 (PATCH P0)
+## [4.4.13] - 2026-12-23 (PATCH P0; candidato)
 
-- Promoción selectiva del hotfix de reserva y aceptación QUO ↔ IDTRA; confirmación durable en ambos servicios, reintentos idempotentes y motivo de rechazo. CI y staging aprobados; prueba autenticada del caso FERHER pendiente. Excluye cambios independientes de dimensiones, Dynamics, F10 y migración relacional.
+- Confirma la reserva QUO ↔ IDTRA en ambos servicios, reintentos idempotentes y diagnóstico específico de conflictos. Caso real QUO-00000-001025 / IDTRA13107 pendiente de validación autenticada. Sin Dynamics, F10 ni migración relacional.
 
 ## [4.4.12] - 2026-12-23 (PATCH P0; candidato)
 
@@ -41,7 +153,6 @@
 ## [4.4.11] - 2026-12-23 (PATCH P0)
 
 - AIR/AirConsol excluyen validación marítima de carriers en creación y edición, con snapshot interno no aplicable compatible con PostgreSQL. Conserva agente, cargos, revisiones y reglas de otras modalidades. Pruebas de regresión y persistencia aislada; CI y staging pendientes.
-
 
 ## [4.4.10] - 2026-12-23 (candidato P0)
 

@@ -19,7 +19,7 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
         var result = PricingExtractionStreamPayloadReader.Read<Result>(envelope);
         if (result.PricingReviewId == Guid.Empty || result.Version < 2 ||
             (result.Outcome is null ? result.SavedRevision is null or < 2 :
-                result.Outcome is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED" or "RESOLVED_MODIFIED")) ||
+                result.Outcome is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED" or "RESOLVED_MODIFIED" or "APPLY")) ||
             string.IsNullOrWhiteSpace(result.Reason) || result.Reason.Length > 2000)
             throw new InvalidOperationException("Invalid Operations reconciliation acknowledgement.");
         var review = await db.OperationsReviewRequests.SingleOrDefaultAsync(x => x.Id == result.PricingReviewId
@@ -30,18 +30,22 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
         var acceptedRevision = result.SavedRevision.HasValue;
         var applies = acceptedRevision
             ? review.Status == "REVISION_REQUIRED" &&
-                (review.Version == result.Version || result.AmendmentVersion.HasValue &&
-                    review.Version > result.Version && review.PreparedRevisionNumber == result.SavedRevision)
-            : (review.Version == result.Version && review.WorkStatus == "AwaitingOperations") ||
-                (result.DirectFieldDecision && review.IsOpen && !review.PreparedRevisionNumber.HasValue &&
-                    review.WorkStatus != "AwaitingOperations" && result.AmendmentVersion > review.EvidenceAmendmentVersion() &&
+                review.PreparedRevisionNumber == result.SavedRevision &&
+                (review.Version == result.Version || result.AmendmentVersion.HasValue && review.Version > result.Version)
+            : (review.WorkStatus == "AwaitingOperations" &&
+                (review.Version == result.Version || (result.DirectFieldDecision && review.AwaitsFieldDecision(result.Version)))) ||
+                (result.DirectFieldDecision && review.IsOpen &&
+                    review.WorkStatus != "AwaitingOperations" && result.Version == review.Version &&
+                    result.AmendmentVersion > review.EvidenceAmendmentVersion() &&
                     result.EvidenceJson is not null);
         var newerEvidence = result.AmendmentVersion < review.EvidenceAmendmentVersion();
         var incoming = applies && !newerEvidence ? result.EvidenceJson : null;
         var next = incoming ?? review.EvidenceJson;
         if (next is not null)
         {
-            var projection = new Dhole.Pricing.Domain.Rates.Entities.PricingOperationsReviewRequest { EvidenceJson = next };
+            var projection = new Dhole.Pricing.Domain.Rates.Entities.PricingOperationsReviewRequest {
+                EvidenceJson = next, PreparedRevisionNumber = review.PreparedRevisionNumber
+            };
             review.PreserveRecoveredLegacyIdentity(projection);
             review.PreservePricingDecisions(projection);
             if (applies && !acceptedRevision) projection.SetPendingFieldDecision(null);
@@ -50,18 +54,44 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
             {
                 var previous = evidence["pricingDecisions"]?.AsArray();
                 var decisions = previous ?? new JsonArray();
-                if (!decisions.Any(x => x?["pricingDecisionVersion"]?.GetValue<long>() == result.Version))
+                foreach (var item in result.Resolutions)
+                {
+                    var resolution = JsonNode.Parse(item.GetRawText())!.AsObject();
+                    if (decisions.Any(x => x?["pricingDecisionVersion"]?.GetValue<long>() == result.Version &&
+                        JsonNode.DeepEquals(x?["Field"], resolution["Field"]) &&
+                        JsonNode.DeepEquals(x?["outcome"], resolution["outcome"]))) continue;
+                    resolution["pricingDecisionVersion"] = result.Version;
+                    decisions.Add(resolution);
+                }
+                if (previous is null) evidence["pricingDecisions"] = decisions;
+            }
+            projection.EvidenceJson = evidence.ToJsonString();
+            if (applies && result.Resolutions is { Length: > 0 })
+            {
+                if (result.Outcome == "APPLY")
                 {
                     foreach (var item in result.Resolutions)
                     {
-                        var resolution = JsonNode.Parse(item.GetRawText())!.AsObject();
-                        resolution["pricingDecisionVersion"] = result.Version;
-                        decisions.Add(resolution);
+                        if (!item.TryGetProperty("row", out var row)) continue;
+                        projection.SetApplication(row);
+                        if (!newerEvidence) continue;
+                        var field = row.GetProperty("Field").GetString()!;
+                        using var current = JsonDocument.Parse(projection.EvidenceJson!);
+                        if (!current.RootElement.TryGetProperty("rows", out var rows) ||
+                            !rows.EnumerateArray().Any(active => active.GetProperty("Field").GetString() == field &&
+                                projection.HasApplication(active)))
+                            projection.RemoveApplications([field]);
                     }
-                    if (previous is null) evidence["pricingDecisions"] = decisions;
+                }
+                else if (result.DirectFieldDecision)
+                {
+                    review.RequireRevisionUpdateForRemovedApplications(projection);
+                    projection.RemoveApplications(result.Resolutions
+                        .Where(item => !newerEvidence || item.TryGetProperty("row", out var row) && projection.HasApplication(row))
+                        .Select(item => item.GetProperty("Field").GetString()!));
                 }
             }
-            next = evidence.ToJsonString();
+            next = projection.EvidenceJson;
         }
         if (!applies)
         {
@@ -73,8 +103,22 @@ internal sealed class OperationsPricingReviewReconciledStreamHandler(ServiceDbCo
             await db.SaveChangesAsync(cancellationToken);
             return;
         }
-        review.EvidenceJson = next;
         var matched = result.Matched && !newerEvidence;
+        if (matched && result.SavedRevision is int revision)
+        {
+            var evidence = next is null ? new JsonObject() : JsonNode.Parse(next)!.AsObject();
+            evidence["resolvedRevisionNumber"] = revision;
+            next = evidence.ToJsonString();
+        }
+        review.EvidenceJson = next;
+        if (!acceptedRevision && !matched && result.DirectFieldDecision && review.PreparedRevisionNumber.HasValue)
+        {
+            review.WorkStatus = review.LockToken.HasValue ? "Working" : review.HasUndecidedFields() ? null : "AwaitingCommercial";
+            review.WorkVersion++;
+            review.Version++;
+            await db.SaveChangesAsync(cancellationToken);
+            return;
+        }
         review.Status = matched
             ? (result.SavedRevision.HasValue ? "RESOLVED_MODIFIED" : "NO_PRICE_CHANGE_REQUIRED")
             : (acceptedRevision && result.EvidenceJson is null ? "REVISION_REQUIRED" : "PENDING_REVIEW");

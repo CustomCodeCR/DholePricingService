@@ -69,6 +69,27 @@ internal static class RateCargoProfileFactory
             );
         }
 
+        var operational = lines.Where(line => line.OperationsCargo is not null).ToArray();
+        var fullLoad = shipmentMode is ShipmentMode.Fcl or ShipmentMode.Ftl;
+        if (operational.Select(line => line.OperationsCargo!.GoodsId).Distinct().Count() != operational.Length ||
+            operational.Any(line => line.OperationsCargo is { } cargo &&
+                (cargo.GoodsId == Guid.Empty || cargo.WeightUnit is not (null or "KG") ||
+                 (cargo.EquipmentOnly
+                    ? !fullLoad || cargo.Id != cargo.GoodsId || line.Packages != 0 || line.Pallets != 0 ||
+                        line.WeightKg != (cargo.GrossKg ?? 0m) || cargo.GrossKg is <= 0 ||
+                        line.LengthCm != 0 || line.WidthCm != 0 || line.HeightCm != 0
+                    : line.Packages + line.Pallets <= 0 || line.WeightKg <= 0 || fullLoad && cargo.GrossKg is not > 0) ||
+                 (fullLoad ? cargo.Id is null || cargo.Id == Guid.Empty || cargo.EquipmentTypeId is null ||
+                    cargo.EquipmentTypeId == Guid.Empty || cargo.VolumeCbm is < 0
+                    : cargo.Id is not null || cargo.EquipmentTypeId is not null))) ||
+            fullLoad && operational.Length > 0 && (operational.Length != lines.Count ||
+                operational.GroupBy(line => line.OperationsCargo!.Id).Any(group =>
+                    group.Sum(line => line.WeightKg) != (group.First().OperationsCargo!.GrossKg ?? 0m) ||
+                    group.Count() > 1 && group.Any(line => line.OperationsCargo!.EquipmentOnly) ||
+                    group.Select(line => (line.OperationsCargo!.EquipmentTypeId, line.OperationsCargo.GrossKg, line.OperationsCargo.VolumeCbm))
+                        .Distinct().Count() != 1)))
+            throw new InvalidOperationException("Los datos de mercancía no coinciden con su equipo de Operations.");
+
         var maximumHeightCm = ResolveMaximumHeightCm(shipmentMode, equipmentCode);
 
         var snapshots = new List<RateCargoLineDto>(lines.Count);
@@ -87,6 +108,7 @@ internal static class RateCargoProfileFactory
                 || line.LengthCm < 0m
                 || line.WidthCm < 0m
                 || line.HeightCm < 0m
+                || line.RecordedVolumeCbm is < 0m
             )
             {
                 throw new InvalidOperationException("Los valores de las líneas de carga no pueden ser negativos.");
@@ -112,10 +134,12 @@ internal static class RateCargoProfileFactory
                 ? line.HeightCm
                 : Math.Max(NonStackableBillableHeightCm, line.HeightCm);
 
-            var linePhysicalVolume =
+            var linePhysicalVolume = line.RecordedVolumeCbm ??
                 line.LengthCm * line.WidthCm * line.HeightCm * units / 1_000_000m;
-            var lineBillableVolume =
-                line.LengthCm * line.WidthCm * billableHeightCm * units / 1_000_000m;
+            var lineBillableVolume = fullLoad && line.RecordedVolumeCbm.HasValue ||
+                line.LengthCm <= 0 || line.WidthCm <= 0 || line.HeightCm <= 0
+                ? linePhysicalVolume
+                : line.LengthCm * line.WidthCm * billableHeightCm * units / 1_000_000m;
             var deadSpaceCbm = Math.Max(0m, lineBillableVolume - linePhysicalVolume);
 
             var unitType = line.UnitType is "Pallet" or "Loose" or "Box" or "Other"
@@ -139,7 +163,9 @@ internal static class RateCargoProfileFactory
                     isStackable,
                     Math.Round(lineBillableVolume, 6, MidpointRounding.AwayFromZero),
                     Math.Round(deadSpaceCbm, 6, MidpointRounding.AwayFromZero),
-                    unitType
+                    unitType,
+                    line.RecordedVolumeCbm,
+                    line.OperationsCargo
                 )
             );
         }

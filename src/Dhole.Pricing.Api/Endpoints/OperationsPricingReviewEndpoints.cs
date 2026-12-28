@@ -1,6 +1,7 @@
 using Dhole.Pricing.Persistence.Repositories;
 using System.Security.Claims;
 using Dhole.Pricing.Api.Authorization;
+using Dhole.Pricing.Api.Services;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Dhole.Pricing.Application.Features.Rates.SetRateStatus;
@@ -21,7 +22,7 @@ public static class OperationsPricingReviewEndpoints
 {
     public sealed record DecisionRequest(string Outcome, string? Reason, long ExpectedVersion, string[]? Fields = null, Guid? LeaseToken = null);
     public sealed record SavedRevisionRequest(Guid RateId, int RevisionNumber);
-    public sealed record WorkLeaseRequest(Guid? Token, bool RecoverOwnLease = false);
+    public sealed record WorkLeaseRequest(Guid? Token, bool RecoverOwnLease = false, long? ExpectedVersion = null);
     public sealed record WorkStatusRequest(Guid Token, string WorkStatus);
     private static readonly TimeSpan WorkLeaseDuration = TimeSpan.FromMinutes(2);
 
@@ -68,12 +69,17 @@ public static class OperationsPricingReviewEndpoints
                 query = query.Where(x => x.OperationsRequestId == requestId && x.CaseId == sourceCaseId &&
                     x.AcceptedOptionId == sourceRateId && x.ServiceCode == "QUOTE_DISCREPANCY");
             }
-            if (activeOnly == true) query = query.Where(x => x.Status == "PENDING_REVIEW" || x.Status == "REVISION_REQUIRED");
-            if (pendingWorkOnly == true) query = query.Where(x => !x.PreparedRevisionNumber.HasValue || x.WorkStatus != "AwaitingCommercial");
+            if (activeOnly == true || pendingWorkOnly == true)
+                query = query.Where(x => x.Status == "PENDING_REVIEW" || x.Status == "REVISION_REQUIRED");
+            if (pendingWorkOnly == true)
+            {
+                http.Response.Headers.CacheControl = "no-store";
+                query = query.Where(x => x.WorkStatus != "CorrectionRequested" && x.WorkStatus != "AwaitingOperations");
+            }
             if (!string.IsNullOrWhiteSpace(status))
             {
                 var normalized = status.Trim().ToUpperInvariant();
-                if (normalized is not ("PENDING_REVIEW" or "REVISION_REQUIRED" or "NO_PRICE_CHANGE_REQUIRED" or "RESOLVED_MODIFIED" or "REJECTED"))
+                if (normalized is not ("PENDING_REVIEW" or "REVISION_REQUIRED" or "NO_PRICE_CHANGE_REQUIRED" or "RESOLVED_MODIFIED" or "REJECTED" or "SUPERSEDED"))
                     return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_STATUS_INVALID" });
                 query = query.Where(x => x.Status == normalized);
             }
@@ -88,10 +94,24 @@ public static class OperationsPricingReviewEndpoints
                     quotedContext = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId)
                         .Select(r => new { r.ClientName, r.ExecutiveName, r.PolName, r.PoeName, r.PodName,
                             r.IncotermName, r.IncotermCode, r.ContainerTypeName, r.ContainerQuantity, r.ShipmentMode }).FirstOrDefault(),
-                    x.Reason, x.EvidenceJson, x.RequestedBy, x.Status, x.RequestedAtUtc, x.DecidedAtUtc, x.DecidedBy,
+                    containers = db.Set<RateContainerAllocation>().Where(c => c.RateHeaderId == x.AcceptedOptionId)
+                        .OrderBy(c => c.ContainerTypeName).ThenBy(c => c.Id)
+                        .Select(c => new { c.ContainerTypeName, c.Quantity }).ToArray(),
+                    x.Reason, x.EvidenceJson, fieldDecisions = PricingOperationsReviewRequest.CurrentDecisions(x.EvidenceJson), x.RequestedBy, x.Status, x.RequestedAtUtc, x.DecidedAtUtc, x.DecidedBy,
                     preferredPricingStep = PricingOperationsReviewRequest.PreferredPricingStepFor(x.ServiceCode, x.EvidenceJson),
                     x.DecisionReason, x.Version, x.PreparedRevisionNumber,
                     rateStatus = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId).Select(r => r.Status.ToString()).FirstOrDefault(),
+                    acceptedRateRevision = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId && !r.IsDeleted &&
+                        r.Status == RateStatus.AcceptedByClient && !r.PendingReapproval && !r.RequiredApproval && r.AcceptedAtUtc.HasValue)
+                        .Select(r => (int?)r.RevisionNumber).FirstOrDefault(),
+                    canContinuePreparedRevision = db.RateHeaders.Any(r => r.Id == x.AcceptedOptionId && !r.IsDeleted &&
+                        ((r.RevisionNumber == x.PreparedRevisionNumber && r.PendingReapproval && r.ReapprovalReason == "Solicitado por operativo" &&
+                          (r.Status == RateStatus.Open || r.Status == RateStatus.PendingApproval || r.Status == RateStatus.ApprovedByManagement)) ||
+                         (r.RevisionNumber >= x.PreparedRevisionNumber && r.Status == RateStatus.AcceptedByClient &&
+                          !r.PendingReapproval && !r.RequiredApproval && r.AcceptedAtUtc.HasValue))),
+                    preparedRevisionAccepted = db.RateHeaders.Any(r => r.Id == x.AcceptedOptionId &&
+                        r.RevisionNumber == x.PreparedRevisionNumber && !r.IsDeleted &&
+                        r.Status == RateStatus.AcceptedByClient && !r.PendingReapproval && !r.RequiredApproval && r.AcceptedAtUtc.HasValue),
                     x.LockedByUserId, x.LockedByName, x.LockExpiresAtUtc, x.WorkStatus, x.WorkVersion,
                     priority = x.Reason.StartsWith("Recotización integral requerida:") ? "Red" : "Yellow",
                     dueAtUtc = x.RequestedAtUtc.AddHours(x.Reason.StartsWith("Recotización integral requerida:") ? 24 : 48)
@@ -121,6 +141,14 @@ public static class OperationsPricingReviewEndpoints
                     message = review.LockedByUserId == actor
                         ? "Tiene una reserva de esta solicitud en otra pestaña. Pulse Recuperar reserva para continuar aquí."
                         : $"La solicitud está siendo atendida por {review.LockedByName ?? "otro usuario"}. Espere a que se libere la reserva." });
+            var resumedDecisions = false;
+            if (input.ExpectedVersion == review.Version && review.ServiceCode == "QUOTE_DISCREPANCY" && review.PreparedRevisionNumber.HasValue && review.HasUndecidedFields())
+            {
+                var acceptedRevision = await db.RateHeaders.AsNoTracking().Where(r => r.Id == review.AcceptedOptionId && !r.IsDeleted &&
+                    r.Status == RateStatus.AcceptedByClient && !r.PendingReapproval && !r.RequiredApproval)
+                    .Select(r => (int?)r.RevisionNumber).SingleOrDefaultAsync(ct);
+                if (acceptedRevision is int revision) resumedDecisions = review.ResetSupersededPreparation(revision);
+            }
             var name = (http.User.FindFirst(ClaimTypes.Name)?.Value ?? http.User.FindFirst("name")?.Value ??
                 http.User.FindFirst("preferred_username")?.Value ?? http.User.Identity?.Name ?? "Usuario de Pricing").Trim();
             review.LockedByUserId = actor;
@@ -138,6 +166,21 @@ public static class OperationsPricingReviewEndpoints
                         review.RequestedBy, review.RequestedAtUtc, expectedVersion = review.Version, requestedByPricing = actor },
                     correlationId: $"pricing-review-recovery:{review.OperationsRequestId:D}:{review.Version}:{review.WorkVersion}",
                     cancellationToken: ct);
+            if (review.ServiceCode == "QUOTE_DISCREPANCY" && !recoveryPending && review.EvidenceJson is not null)
+            {
+                var pickups = await db.OperationsReviewRequests.AsNoTracking().Where(x => x.CaseId == review.CaseId &&
+                    x.CompanyId == review.CompanyId && x.Idtra == review.Idtra && x.QuoteId == review.QuoteId &&
+                    x.AcceptedOptionId == review.AcceptedOptionId && x.Reason == PricingOperationsReviewRequest.LegacyExwReason &&
+                    x.ServiceCode != "QUOTE_DISCREPANCY" && x.Status == "PENDING_REVIEW").ToArrayAsync(ct);
+                foreach (var pickup in pickups.Where(x => x.CanRecoverLegacyExw))
+                    await integrationEvents.WriteAsync("pricing.operations-review.recovery-requested.v1",
+                        "pricing.operations-review.recovery-requested.v1",
+                        new { pricingReviewId = pickup.Id, pickup.OperationsRequestId, pickup.CaseId, pickup.CompanyId,
+                            pickup.ServiceId, pickup.ServiceCode, pickup.QuoteId, pickup.AcceptedOptionId,
+                            pickup.RequestedBy, pickup.RequestedAtUtc, expectedVersion = pickup.Version, requestedByPricing = actor },
+                        correlationId: $"pricing-review-recovery:{pickup.OperationsRequestId:D}:{pickup.Version}:{review.Id:D}:{review.WorkVersion}",
+                        cancellationToken: ct);
+            }
             if (review.ServiceCode == "QUOTE_DISCREPANCY" && !recoveryPending)
                 await integrationEvents.WriteAsync("pricing.operations-review.started.v1",
                     "pricing.operations-review.started.v1",
@@ -149,7 +192,7 @@ public static class OperationsPricingReviewEndpoints
             try { await db.SaveChangesAsync(ct); }
             catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE", message = "La solicitud cambió durante la operación. Actualice y reintente." }); }
             return Results.Ok(new { token = review.LockToken, ownerName = review.LockedByName,
-                expiresAtUtc = review.LockExpiresAtUtc, review.WorkStatus, review.Version, review.WorkVersion, recoveryPending });
+                expiresAtUtc = review.LockExpiresAtUtc, review.WorkStatus, review.Version, review.WorkVersion, recoveryPending, resumedDecisions });
         }).RequireScope("dhole.pricing.operations-reviews.claim");
 
         api.MapPost("/{reviewId:guid}/heartbeat", async (Guid reviewId, WorkLeaseRequest input,
@@ -210,10 +253,16 @@ public static class OperationsPricingReviewEndpoints
             var decision = input.Outcome?.Trim().ToUpperInvariant() ?? "";
             var apply = decision == "APPLY";
             var direct = decision == "DOES_NOT_APPLY";
+            var requestAction = decision is "RETURN_REQUEST" or "CANCEL_REQUEST";
+            var restore = false;
+            var eventFields = input.Fields;
+            if (decision == "RETURN_REQUEST") decision = "CORRECTION_REQUESTED";
+            if (decision == "CANCEL_REQUEST") decision = "REJECTED";
             if (direct) decision = "NO_PRICE_CHANGE_REQUIRED";
             var reason = direct ? "Pricing autorizó la diferencia sin cambio de tarifa." : input.Reason?.Trim();
             if ((!apply && decision is not ("NO_PRICE_CHANGE_REQUIRED" or "REVISION_REQUIRED" or "REJECTED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED")) ||
                 (!apply && (reason is null || reason.Length is < 10 or > 2000)) ||
+                (requestAction && input.Fields is { Length: > 0 }) ||
                 ((direct || apply) && input.Fields is not { Length: > 0 and <= 500 }) || input.ExpectedVersion < 1)
                 return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID" });
 
@@ -226,16 +275,29 @@ public static class OperationsPricingReviewEndpoints
             if (review.Version != input.ExpectedVersion)
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_VERSION_CONFLICT",
                     currentVersion = review.Version });
-            if (review.Status is "NO_PRICE_CHANGE_REQUIRED" or "RESOLVED_MODIFIED" or "REJECTED")
+            if (!review.IsOpen)
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_ALREADY_DECIDED" });
             if (review.CanRecoverLegacyExw && decision != "REJECTED")
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_EXW_RECOVERY_REQUIRED" });
             JsonElement[]? fieldEvidence = null;
             var isDiscrepancy = review.ServiceCode == "QUOTE_DISCREPANCY";
-            if (isDiscrepancy)
+            if (requestAction)
+            {
+                if ((!isDiscrepancy && decision != "REJECTED") || !CanUpdateRate(http.User) ||
+                    review.WorkStatus is "AwaitingOperations" or "CorrectionRequested" or "AwaitingCommercial" ||
+                    review.PreparedRevisionNumber.HasValue ||
+                    !review.OwnsLease(userId, input.LeaseToken ?? Guid.Empty, DateTimeOffset.UtcNow))
+                    return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
+                review.ClearLease();
+                review.WorkStatus = decision == "CORRECTION_REQUESTED" ? "CorrectionRequested" : null;
+                if (decision == "REJECTED") review.Status = "REJECTED";
+                review.WorkVersion++;
+            }
+            else if (isDiscrepancy)
             {
                 if ((!apply && decision is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION" or "CORRECTION_REQUESTED")) ||
-                    review.WorkStatus is "AwaitingOperations" or "CorrectionRequested" || review.PreparedRevisionNumber.HasValue ||
+                    review.WorkStatus is "AwaitingOperations" or "CorrectionRequested" ||
+                    (review.PreparedRevisionNumber.HasValue && !direct && !apply) ||
                     !CanUpdateRate(http.User) || !review.OwnsLease(userId, input.LeaseToken ?? Guid.Empty, DateTimeOffset.UtcNow))
                     return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
                 if (input.Fields is not { Length: > 0 and <= 500 } ||
@@ -244,22 +306,50 @@ public static class OperationsPricingReviewEndpoints
                     review.EvidenceJson is null)
                     return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
                 using var evidence = JsonDocument.Parse(review.EvidenceJson);
-                if (!evidence.RootElement.TryGetProperty("rows", out var rows) ||
-                    (decision == "PARTIAL_VALIDATION" && input.Fields.Length >= rows.GetArrayLength()) ||
-                    input.Fields.Any(field => !rows.EnumerateArray().Any(row => row.GetProperty("Field").GetString() == field &&
-                        row.GetProperty("Status").GetString() == "CHANGED")))
+                var rows = PricingOperationsReviewRequest.ActiveDiscrepancies(evidence.RootElement);
+                if (decision == "PARTIAL_VALIDATION" && input.Fields.Length >= rows.Length)
                     return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
+                var selectedRows = rows.Where(row => input.Fields.Contains(row.GetProperty("Field").GetString())).ToArray();
+                var activeFields = selectedRows.Select(row => row.GetProperty("Field").GetString()!).ToHashSet(StringComparer.Ordinal);
                 if (apply)
                 {
-                    foreach (var row in rows.EnumerateArray().Where(x => input.Fields.Contains(x.GetProperty("Field").GetString())))
-                        review.SetApplication(row);
+                    var authorized = PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson)
+                        .Where(row => row.Outcome == "DOES_NOT_APPLY").Select(row => row.Field).ToHashSet(StringComparer.Ordinal);
+                    var inactiveFields = input.Fields.Where(field => !activeFields.Contains(field)).ToArray();
+                    if (inactiveFields.Length > 0 && (review.PreparedRevisionNumber.HasValue ||
+                        !evidence.RootElement.TryGetProperty("pricingDecisions", out var decisions) ||
+                        inactiveFields.Any(field => decisions.EnumerateArray().Reverse().FirstOrDefault(item =>
+                            item.TryGetProperty("Field", out var key) && key.GetString() == field) is not { ValueKind: JsonValueKind.Object } latest ||
+                            latest.GetProperty("outcome").GetString() is not ("NO_PRICE_CHANGE_REQUIRED" or "PARTIAL_VALIDATION"))))
+                        return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
+                    eventFields = input.Fields.Where(field => !activeFields.Contains(field) || authorized.Contains(field)).ToArray();
+                    restore = eventFields.Length > 0;
+                    if (restore)
+                    {
+                        fieldEvidence = selectedRows.Where(row => authorized.Contains(row.GetProperty("Field").GetString()!))
+                            .Select(row => row.Clone()).ToArray();
+                        if (fieldEvidence.Sum(row => row.GetRawText().Length) > 240000)
+                            return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_SELECTION_TOO_LARGE",
+                                message = "La selección contiene demasiada evidencia. Valide las diferencias en grupos más pequeños." });
+                        review.SetPendingFieldDecision([]);
+                        review.WorkStatus = "AwaitingOperations";
+                        review.WorkVersion++;
+                        reason = "Pricing reincorporó la diferencia a la revisión comercial.";
+                    }
+                    else if (selectedRows.All(review.HasApplication))
+                        return Results.Ok(new { review.Id, review.OperationsRequestId, review.Status, review.Version,
+                            review.WorkStatus, review.WorkVersion, review.DecidedAtUtc, review.EvidenceJson,
+                            fieldDecisions = PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson) });
+                    foreach (var row in selectedRows.Where(row => !authorized.Contains(row.GetProperty("Field").GetString()!)))
+                        review.RecordApplication(row, userId, DateTimeOffset.UtcNow);
                 }
                 else
                 {
+                    if (selectedRows.Length != input.Fields.Length)
+                        return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_INVALID_FIELDS" });
                     if (direct)
                     {
-                        fieldEvidence = rows.EnumerateArray().Where(x => input.Fields.Contains(x.GetProperty("Field").GetString()))
-                            .Select(x => x.Clone()).ToArray();
+                        fieldEvidence = selectedRows.Select(row => row.Clone()).ToArray();
                         if (fieldEvidence.Sum(x => x.GetRawText().Length) > 240000)
                             return Results.BadRequest(new { code = "PRICING_OPERATIONS_REVIEW_SELECTION_TOO_LARGE",
                                 message = "La selección contiene demasiada evidencia. Valide las diferencias en grupos más pequeños." });
@@ -278,11 +368,14 @@ public static class OperationsPricingReviewEndpoints
                 if (!review.IsOpen) { review.ClearLease(); review.WorkStatus = null; review.WorkVersion++; }
             }
             review.Version++;
-            if (!apply)
+            if (!apply || restore)
             {
-                review.DecisionReason = reason;
-                review.DecidedAtUtc = DateTimeOffset.UtcNow;
-                review.DecidedBy = userId;
+                if (!review.PreparedRevisionNumber.HasValue)
+                {
+                    review.DecisionReason = reason;
+                    review.DecidedAtUtc = DateTimeOffset.UtcNow;
+                    review.DecidedBy = userId;
+                }
 
                 await integrationEvents.WriteAsync(
                     "pricing.operations-review.resolved.v1",
@@ -291,8 +384,8 @@ public static class OperationsPricingReviewEndpoints
                         pricingReviewId = review.Id,
                         review.OperationsRequestId, review.CaseId, review.CompanyId,
                         review.ServiceId, review.QuoteId, review.AcceptedOptionId,
-                        status = decision, review.DecidedBy, review.DecidedAtUtc, fields = input.Fields, directFieldDecision = direct, fieldEvidence,
-                        review.DecisionReason, review.Version, amendmentVersion = review.EvidenceAmendmentVersion()
+                        status = decision, DecidedBy = userId, DecidedAtUtc = DateTimeOffset.UtcNow, fields = eventFields, directFieldDecision = direct || restore, fieldEvidence, requestAction,
+                        DecisionReason = reason, review.Version, amendmentVersion = review.EvidenceAmendmentVersion()
                     },
                     correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
                     cancellationToken: ct);
@@ -308,7 +401,8 @@ public static class OperationsPricingReviewEndpoints
             return Results.Ok(new {
                 review.Id, review.OperationsRequestId,
                 review.Status, review.Version, review.WorkStatus, review.WorkVersion, review.DecidedAtUtc,
-                evidenceJson = apply || direct ? review.EvidenceJson : null
+                evidenceJson = apply || direct ? review.EvidenceJson : null,
+                fieldDecisions = apply || direct ? PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson) : null
             });
         });
         // Separate from commercial acceptance: send the persisted cost projection
@@ -346,9 +440,9 @@ public static class OperationsPricingReviewEndpoints
     internal static async Task<IResult> EnqueueSavedRevisionAsync(
         PricingOperationsReviewRequest review, SavedRevisionRequest input, Guid actor, ServiceDbContext db,
         IIntegrationEventOutboxWriter integrationEvents, IPricingConfigCatalogClient catalog, CancellationToken ct,
-        bool legacyRecovery = false)
+        bool replayAcceptedReference = false)
     {
-        if (!review.IsOpen || review.WorkStatus == "AwaitingOperations" || review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
+        if (!review.IsOpen || review.WorkStatus is "AwaitingOperations" or "CorrectionRequested" || review.ServiceCode != "QUOTE_DISCREPANCY" || review.AcceptedOptionId != input.RateId ||
             review.QuoteId is null || actor == Guid.Empty)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_NOT_ELIGIBLE" });
         var rate = await db.RateHeaders.AsNoTracking().Include(x => x.RateDetails)
@@ -358,7 +452,7 @@ public static class OperationsPricingReviewEndpoints
             x.RateHeaderId == input.RateId && x.RevisionNumber == input.RevisionNumber - 1, ct);
         if (rate is null || rate.RevisionNumber != input.RevisionNumber ||
             previous is null || (previous.CreatedBy != actor && previous.CreatedBy != review.DecidedBy) ||
-            previous.CreatedAtUtc < (review.PreparedRevisionNumber == input.RevisionNumber
+            previous.CreatedAtUtc < (replayAcceptedReference || review.PreparedRevisionNumber == input.RevisionNumber
                 ? review.RequestedAtUtc : review.EvidenceAmendedAtUtc() ?? review.RequestedAtUtc).UtcDateTime)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_SAVED_REVISION_NOT_VERIFIED" });
 
@@ -371,28 +465,39 @@ public static class OperationsPricingReviewEndpoints
 
         // Acceptance clears ReapprovalReason. The persisted preparation, not a stale
         // original AcceptedAtUtc or an HTTP save response, binds the approved revision.
-        if (review.PreparedRevisionNumber != input.RevisionNumber || rate.Status != RateStatus.AcceptedByClient ||
-            rate.PendingReapproval || rate.RequiredApproval || !rate.AcceptedAtUtc.HasValue)
+        var hasLegacyPreparation = review.PreparedRevisionNumber is null && review.DecidedBy == previous.CreatedBy &&
+            (review.DecisionReason == PricingOperationsReviewRequest.PreparedMarker(input.RevisionNumber) ||
+             review.DecisionReason == PricingOperationsReviewRequest.ApprovedMarker(input.RevisionNumber) ||
+             review.DecisionReason == $"Revisión {input.RevisionNumber} guardada; conciliación operativa pendiente.");
+        if ((!replayAcceptedReference && !hasLegacyPreparation && review.PreparedRevisionNumber != input.RevisionNumber) ||
+            rate.Status != RateStatus.AcceptedByClient || rate.PendingReapproval || rate.RequiredApproval ||
+            !rate.AcceptedAtUtc.HasValue)
             return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
+        // Older acceptances may have no ordering timestamp. The acceptance command
+        // persisted this exact revision's notification intent in the same transaction.
+        var acceptanceKey = $"opening-prepare:{rate.Id:N}:r{input.RevisionNumber}";
+        if ((rate.CommercialStatusChangedAtUtc ?? rate.AcceptedAtUtc.Value) < previous.CreatedAtUtc &&
+            !await db.OutboxMessages.AsNoTracking().AnyAsync(x =>
+                x.EventName == "pricing.opening.notification.prepare.v1" && x.CorrelationId == acceptanceKey &&
+                x.CreatedAtUtc >= previous.CreatedAtUtc, ct))
+            return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_REQUIRES_COMMERCIAL_REAPPROVAL" });
+        // Acceptance of this exact QUO revision is already persisted. Operations
+        // reconciles that reference even if the request now has undecided concepts.
         var marker = PricingOperationsReviewRequest.ApprovedMarker(input.RevisionNumber);
-        if (review.DecisionReason == marker)
-        {
-            var correlation = $"pricing-review:{review.OperationsRequestId:D}:{review.Version}";
-            if (await db.OutboxMessages.AsNoTracking().AnyAsync(x =>
-                x.EventName == "pricing.operations-review.revision-saved.v1" && x.CorrelationId == correlation, ct))
-                return Results.Ok(new { review.Id, review.CaseId, review.Status, review.PreparedRevisionNumber,
-                    awaitingApproval = false, duplicate = true });
-        }
-        else
-        {
-            review.Status = "REVISION_REQUIRED";
-            review.DecisionReason = marker;
-            review.DecidedAtUtc = DateTimeOffset.UtcNow;
-            review.DecidedBy = previous.CreatedBy;
-            review.WorkStatus = review.HasUndecidedFields() ? null : "AwaitingCommercial";
-            review.WorkVersion++;
-            review.Version++;
-        }
+        var amendmentVersion = review.EvidenceAmendmentVersion();
+        var correlation = $"pricing-review:{review.OperationsRequestId:D}:reconcile-r{input.RevisionNumber}{OperationsRevisionRecoveryWorker.ReconciliationGeneration}-a{amendmentVersion}";
+        if (await db.OutboxMessages.AsNoTracking().AnyAsync(x =>
+            x.EventName == "pricing.operations-review.revision-saved.v1" && x.CorrelationId == correlation, ct))
+            return Results.Ok(new { review.Id, review.CaseId, review.Status, review.PreparedRevisionNumber,
+                awaitingApproval = false, duplicate = true });
+        review.Status = "REVISION_REQUIRED";
+        review.PreparedRevisionNumber = input.RevisionNumber;
+        review.DecisionReason = marker;
+        review.DecidedAtUtc = DateTimeOffset.UtcNow;
+        review.DecidedBy = previous.CreatedBy;
+        review.WorkStatus = review.HasUndecidedFields() ? null : "AwaitingCommercial";
+        review.WorkVersion++;
+        review.Version++;
         // Catalog ID is authoritative; do not infer currency from the amount or name.
         // Send the verified alias with each line, not a global USD fallback.
         var currencies = await catalog.GetActiveByGroupAsync(PricingConstants.CatalogSlugs.Currencies, ct);
@@ -400,13 +505,16 @@ public static class OperationsPricingReviewEndpoints
         var costs = rate.RateDetails.Select(line => {
             var projection = commercial.For(line);
             var item = currencies.SingleOrDefault(x => x.Id == line.CurrencyId);
+            var catalogCode = item?.AdministrativeCode ?? item?.Code;
             var iso = item?.Value?.Trim().ToUpperInvariant();
             if (iso is not { Length: 3 } || !iso.All(c => c is >= 'A' and <= 'Z') ||
                 !(string.Equals(line.CurrencyCode, iso, StringComparison.OrdinalIgnoreCase) ||
-                  string.Equals(line.CurrencyCode, item?.Code, StringComparison.OrdinalIgnoreCase)))
+                  string.Equals(line.CurrencyCode, catalogCode, StringComparison.OrdinalIgnoreCase) ||
+                  Guid.TryParse(line.CurrencyCode, out var currencyId) && currencyId == line.CurrencyId))
                 iso = null;
             return new { lineId = line.Id, currencyCode = line.CurrencyCode,
-                currencyIso = iso, currencyCatalogCode = iso is null ? null : item?.Code,
+                currencyIso = iso, currencyCatalogCode = iso is null ? null : catalogCode,
+                currencyCatalogId = iso is null ? null : item?.Id,
                 chargeBasis = line.ChargeBasis.ToString(), costDetailType = line.CostDetailType.ToString(),
                 quantity = projection.Quantity, unitCost = projection.UnitCost,
                 costAmount = projection.CostSubtotal };
@@ -429,8 +537,9 @@ public static class OperationsPricingReviewEndpoints
             new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId,
                 review.CompanyId, review.ServiceId, review.QuoteId, review.AcceptedOptionId,
                 status = review.Status, review.DecidedBy, review.DecidedAtUtc, review.DecisionReason,
-                review.Version, amendmentVersion = review.EvidenceAmendmentVersion(), commerciallyAccepted = true, savedRevision = rate.RevisionNumber, costs, savedSnapshotJson },
-            correlationId: $"pricing-review:{review.OperationsRequestId:D}:{review.Version}",
+                review.Version, amendmentVersion, commerciallyAccepted = true,
+                replayAcceptedReference, reconciliationSchemaVersion = 4, savedRevision = rate.RevisionNumber, costs, savedSnapshotJson },
+            correlationId: correlation,
             cancellationToken: ct);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) { return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_CONCURRENT_CHANGE" }); }
@@ -448,12 +557,12 @@ public static class OperationsPricingReviewEndpoints
         if (rate is null || !rate.PendingReapproval) return (true, null);
         var active = db.OperationsReviewRequests.AsNoTracking().Where(x => x.AcceptedOptionId == rateId &&
             x.ServiceCode == "QUOTE_DISCREPANCY" && (x.Status == "REVISION_REQUIRED" || x.Status == "PENDING_REVIEW"));
-        var prepared = await active.Where(x => x.PreparedRevisionNumber.HasValue).OrderByDescending(x => x.PreparedRevisionNumber)
-            .Select(x => new { x.PreparedRevisionNumber, x.Status }).FirstOrDefaultAsync(ct);
-        if (prepared is null && rate.ReapprovalReason != "Solicitado por operativo") return (true, null);
+        var prepared = await active.Where(x => x.PreparedRevisionNumber == rate.RevisionNumber && x.Status == "REVISION_REQUIRED")
+            .ToArrayAsync(ct);
+        if (prepared.Length == 0 && rate.ReapprovalReason != "Solicitado por operativo") return (true, null);
         if (target == RateStatus.AcceptedByClient && rate.Status is not (RateStatus.Sent or RateStatus.RequestedByClient or RateStatus.Expired))
             return (false, null);
-        return (prepared?.Status == "REVISION_REQUIRED" && prepared.PreparedRevisionNumber == rate.RevisionNumber, rate.RevisionNumber);
+        return (prepared.Length > 0 && prepared.All(review => !review.HasUndecidedFields() && !review.RevisionNeedsUpdate()), rate.RevisionNumber);
     }
 
     private static bool CanUpdateRate(ClaimsPrincipal principal) =>

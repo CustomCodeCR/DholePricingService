@@ -2,6 +2,8 @@ using System.Text.Json;
 using CustomCodeFramework.Redis.Streams.Abstractions;
 using CustomCodeFramework.Redis.Streams.Messages;
 using Dhole.Pricing.Domain.Rates.Entities;
+using Dhole.Pricing.Application.Abstractions.Messaging;
+using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Persistence.DbContexts;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,8 +14,8 @@ namespace Dhole.Pricing.Worker.Streams;
 /// quotation price/cost changes. Idempotency is the Operations request UUID.
 /// </summary>
 internal sealed class OperationsPricingReviewRequestedStreamHandler(
-    ServiceDbContext db,
-    ILogger<OperationsPricingReviewRequestedStreamHandler> logger)
+    ServiceDbContext db, IIntegrationEventOutboxWriter outbox,
+    IPricingNotificationRecipientProvider recipientProvider, ILogger<OperationsPricingReviewRequestedStreamHandler> logger)
     : IRedisStreamMessageHandler
 {
     public string MessageType => "operations.pricing-review.requested.v1";
@@ -23,7 +25,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
         Guid ServiceId, string ServiceCode, string Reason, Guid RequestedBy,
         Guid? QuoteId, Guid? AcceptedOptionId, DateTimeOffset? RequestedAtUtc, string? EvidenceJson = null,
         Guid? LegacyServiceId = null, string? LegacyServiceCode = null, long? RecoveryPricingVersion = null,
-        int? PreferredPricingStep = null);
+        int? PreferredPricingStep = null, Guid? SupersededPickupRequestId = null, bool ManualSubmission = false, bool RespondsToCorrection = false, bool PreserveWork = false);
 
     internal static bool ResolvedInOperations(string? evidence)
     {
@@ -105,6 +107,21 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             throw new InvalidOperationException("Only a linked quote discrepancy can be amended.");
         var previous = await db.OperationsReviewRequests
             .SingleOrDefaultAsync(x => x.OperationsRequestId == message.ReviewRequestId, cancellationToken);
+        if (message.SupersededPickupRequestId is Guid pickupId)
+        {
+            if (previous is null || !previous.MatchesRequest(review, includeReason: false) || !previous.IsOpen ||
+                previous.ServiceCode != "QUOTE_DISCREPANCY" || pickupId == previous.OperationsRequestId)
+                throw new InvalidOperationException("Invalid canonical EXW consolidation identity.");
+            var pickup = await db.OperationsReviewRequests.SingleOrDefaultAsync(x =>
+                x.OperationsRequestId == pickupId && x.CompanyId == review.CompanyId && x.CaseId == review.CaseId &&
+                x.QuoteId == review.QuoteId && x.AcceptedOptionId == review.AcceptedOptionId && x.Idtra == review.Idtra, cancellationToken);
+            if (pickup is null) throw new InvalidOperationException("Legacy pickup review has not arrived.");
+            var version = pickup.Version;
+            if (!pickup.TrySupersedePickupWith(previous, DateTimeOffset.UtcNow))
+                throw new InvalidOperationException("Legacy pickup contains independent commercial decisions.");
+            if (pickup.Version != version) await db.SaveChangesAsync(cancellationToken);
+            return;
+        }
         if (previous is not null)
         {
             if (previous.IsRecoveredLegacyReplay(review)) return;
@@ -120,10 +137,21 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             var persistedVersion = previous.EvidenceAmendmentVersion();
             if (!previous.MatchesRequest(review, includeReason: amendmentVersion == 0 && persistedVersion == 0))
                 throw new InvalidOperationException("Conflicting Operations commercial review request identity.");
-            // Ignore old deliveries and apply a newer explicit amendment exactly once.
-            if (amendmentVersion < persistedVersion) return;
+            // Historical requests cannot be reopened by delayed amendments.
+            if ((!previous.IsOpen && !(previous.Status == "REJECTED" && message.ManualSubmission && amendmentVersion > persistedVersion)) ||
+                amendmentVersion < persistedVersion)
+            {
+                if (message.ManualSubmission && amendmentVersion <= persistedVersion)
+                {
+                    await NotifySubmissionAsync(previous, amendmentVersion, cancellationToken);
+                    await db.SaveChangesAsync(cancellationToken);
+                }
+                return;
+            }
             if (amendmentVersion > persistedVersion)
             {
+                var preserveWork = message.ManualSubmission || message.PreserveWork;
+                var awaitingDecision = previous.WorkStatus == "AwaitingOperations" && previous.IsOpen;
                 previous.Reason = review.Reason;
                 previous.PreservePricingDecisions(review);
                 previous.EvidenceJson = review.EvidenceJson;
@@ -138,9 +166,12 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 else if (previous.PreparedRevisionNumber is null)
                 {
                     previous.Status = "PENDING_REVIEW";
-                    previous.DecidedBy = null;
-                    previous.DecidedAtUtc = null;
-                    previous.DecisionReason = null;
+                    if (!preserveWork || message.RespondsToCorrection)
+                    {
+                        previous.DecidedBy = null;
+                        previous.DecidedAtUtc = null;
+                        previous.DecisionReason = null;
+                    }
                 }
                 else
                 {
@@ -148,11 +179,20 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                     if (previous.DecisionReason != PricingOperationsReviewRequest.ApprovedMarker(previous.PreparedRevisionNumber.Value))
                         previous.DecisionReason = PricingOperationsReviewRequest.PreparedMarker(previous.PreparedRevisionNumber.Value);
                 }
-                previous.ClearLease();
-                previous.WorkStatus = previous.PreparedRevisionNumber.HasValue && !previous.HasUndecidedFields()
-                    ? "AwaitingCommercial" : null;
+                if (!previous.IsOpen ||
+                    previous.WorkStatus == "CorrectionRequested" && (!preserveWork || message.RespondsToCorrection) ||
+                    previous.PreparedRevisionNumber.HasValue && !awaitingDecision && !preserveWork)
+                {
+                    previous.ClearLease();
+                    previous.WorkStatus = previous.PreparedRevisionNumber.HasValue && !previous.HasUndecidedFields()
+                        ? "AwaitingCommercial" : null;
+                    if (previous.EvidenceJson is not null) previous.SetPendingFieldDecision(null);
+                }
+                else if (awaitingDecision) previous.WorkStatus = "AwaitingOperations";
                 previous.WorkVersion++;
                 previous.Version++;
+                if (message.ManualSubmission)
+                    await NotifySubmissionAsync(previous, amendmentVersion, cancellationToken);
                 // Existing DbContext enqueues the Pricing realtime collection invalidation atomically.
                 await db.SaveChangesAsync(cancellationToken);
                 return;
@@ -186,7 +226,22 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 cancellationToken))
             throw new InvalidOperationException("Pricing cannot resolve accepted option for review.");
 
+        // The closing amendment can arrive before the initial request.
+        if (ResolvedInOperations(review.EvidenceJson))
+        {
+            review.Status = "NO_PRICE_CHANGE_REQUIRED";
+            review.DecisionReason = review.Reason;
+            review.DecidedAtUtc = review.EvidenceAmendedAtUtc();
+        }
         db.OperationsReviewRequests.Add(review);
+        if (review.ServiceCode == "QUOTE_DISCREPANCY" && review.IsOpen)
+            await outbox.WriteAsync("pricing.operations-review.received.v1", "pricing.operations-review.received.v1",
+                new { pricingReviewId = review.Id, review.OperationsRequestId, review.CaseId, review.CompanyId,
+                    review.ServiceId, review.QuoteId, review.AcceptedOptionId, status = "RECEIVED", review.Version,
+                    decidedBy = review.RequestedBy },
+                correlationId: $"pricing-review:{review.OperationsRequestId:D}:received", cancellationToken: cancellationToken);
+        if (message.ManualSubmission && review.ServiceCode == "QUOTE_DISCREPANCY")
+            await NotifySubmissionAsync(review, amendmentVersion, cancellationToken);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -205,5 +260,24 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
         logger.LogInformation(
             "Operations Pricing review request {RequestId} persisted for {Idtra}",
             message.ReviewRequestId, message.Idtra);
+    }
+
+    private async Task NotifySubmissionAsync(PricingOperationsReviewRequest review, long amendmentVersion, CancellationToken cancellationToken)
+    {
+        var correlation = $"pricing-review:{review.OperationsRequestId:D}:notification";
+        if (amendmentVersion > 0) correlation += $":a{amendmentVersion}";
+        if (await db.OutboxMessages.AnyAsync(x => x.EventName == "notifications.notification.requested" &&
+            x.CorrelationId == correlation, cancellationToken)) return;
+        var recipients = (await recipientProvider.GetPricingRecipientsAsync(cancellationToken))
+            .Where(recipient => recipient.UserId != Guid.Empty).DistinctBy(recipient => recipient.UserId)
+            .Select(recipient => new { userId = recipient.UserId, address = recipient.UserId.ToString("D"),
+                displayName = recipient.DisplayName ?? recipient.UserName }).ToArray();
+        if (recipients.Length > 0)
+            await outbox.WriteAsync("notifications.notification.requested", "notifications.notification.requested",
+                new { notificationType = "pricing.operations-review.received", channel = "System",
+                    entityType = "PricingOperationsReview", entityId = review.Id.ToString("D"), recipients,
+                    subject = $"Solicitud de modificación · {review.Idtra}", body = "Operations envió cambios para revisión.",
+                    payload = new { reviewId = review.Id, route = $"/pricing/operations-reviews?reviewId={review.Id:D}" } },
+                correlationId: correlation, cancellationToken: cancellationToken);
     }
 }
