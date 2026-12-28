@@ -26,7 +26,7 @@ public sealed class OperationsRevisionRecoveryWorker(
     }
 
     private const string RevisionSavedEvent = "pricing.operations-review.revision-saved.v1";
-    internal const string ReconciliationGeneration = "-7467";
+    internal const string ReconciliationGeneration = "-7468";
 
     private sealed record PublishedAcceptance(Guid PricingReviewId, Guid OperationsRequestId, Guid CaseId,
         Guid CompanyId, Guid? QuoteId, Guid? AcceptedOptionId, int SavedRevision, bool CommerciallyAccepted, Guid? DecidedBy);
@@ -90,12 +90,14 @@ public sealed class OperationsRevisionRecoveryWorker(
             let lostPreparation = review.Status == "PENDING_REVIEW" && review.PreparedRevisionNumber == null &&
                 db.OutboxMessages.Any(message => message.EventName == RevisionSavedEvent && message.CorrelationId != null &&
                     message.CorrelationId.StartsWith("pricing-review:" + review.OperationsRequestId.ToString() + ":"))
-            where (review.Status == "REVISION_REQUIRED" || residual || lostPreparation) && review.ServiceCode == "QUOTE_DISCREPANCY" &&
+            let prepared = review.PreparedRevisionNumber == rate.RevisionNumber
+            where (review.Status == "REVISION_REQUIRED" || residual || lostPreparation ||
+                    review.Status == "PENDING_REVIEW" && prepared) && review.ServiceCode == "QUOTE_DISCREPANCY" &&
                 review.WorkStatus != "AwaitingOperations" && review.WorkStatus != "CorrectionRequested" &&
                 (review.DecidedBy.HasValue || lostPreparation) &&
                 ((rate.Status == RateStatus.AcceptedByClient &&
                     !rate.PendingReapproval && !rate.RequiredApproval && rate.AcceptedAtUtc.HasValue &&
-                    (residual || lostPreparation || review.PreparedRevisionNumber == rate.RevisionNumber ||
+                    (residual || lostPreparation || prepared ||
                      review.PreparedRevisionNumber == null &&
                         (review.DecisionReason == "Revisión " + rate.RevisionNumber.ToString() + " guardada; pendiente de envío y reaprobación." ||
                          review.DecisionReason == "Revisión " + rate.RevisionNumber.ToString() + " reaprobada; conciliación operativa pendiente." ||

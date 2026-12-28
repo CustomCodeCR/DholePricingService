@@ -1,3 +1,7 @@
+## [4.11.7] - 2026-12-27
+
+- Recupera conciliaciones de revisiones preparadas y aceptadas aunque la solicitud volviera a revisión.
+
 ## [4.11.6] - 2026-12-27
 
 - Reintenta la conciliación de revisiones comercialmente aceptadas mediante Outbox.
