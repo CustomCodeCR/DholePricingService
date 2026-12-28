@@ -8,6 +8,21 @@ namespace Dhole.Pricing.UnitTests;
 public sealed class RateCargoProfileFactoryTests
 {
     [TestMethod]
+    public void RecalculateUsesRecordedVolumeAndCommercialBasis()
+    {
+        var maritime = RateCargoMeasurements.Calculate(ShipmentMode.Lcl, new(1.350m, null, null, null),
+            1.280m, 1.480m, 600m, 500m);
+        var ground = RateCargoMeasurements.Calculate(ShipmentMode.Ltl, new(1.350m, null, null, null),
+            1.280m, 1.480m, 660m, 330m);
+        var air = RateCargoMeasurements.Calculate(ShipmentMode.Air, new(1.350m, null, null, null),
+            1.280m, 1.480m, 100m, 500m);
+        Assert.AreEqual(1.350m, maritime.PhysicalVolumeCbm);
+        Assert.AreEqual(1.550m, maritime.ChargeableVolumeCbm);
+        Assert.AreEqual(2m, ground.ChargeableVolumeCbm);
+        Assert.AreEqual(225m, air.ChargeableWeightKg);
+    }
+
+    [TestMethod]
     [DataRow(ShipmentMode.Lcl)]
     [DataRow(ShipmentMode.Ltl)]
     [DataRow(ShipmentMode.Air)]

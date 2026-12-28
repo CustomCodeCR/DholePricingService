@@ -1816,6 +1816,7 @@ public static class RateEndpoints
     )
     {
         PricingOperationsReviewRequest? operationsReview = null;
+        var applyOperationsCargo = false;
         // Operations amendments use a distinct request identity and a live work lease.
         // Existing ordinary quote editing remains compatible.
         if (httpContext.Request.Headers.TryGetValue("X-Operations-Review-Id", out var reviewHeader))
@@ -1831,8 +1832,8 @@ public static class RateEndpoints
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_LEASE_REQUIRED" });
             if (request.ExpectedRevisionNumber is null)
                 return Results.BadRequest(new { code = "Pricing.ModificationExpectedRevisionRequired" });
-            var pending = PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson)
-                .Where(row => row.Outcome is null).Select(row => new { row.Field, row.Label }).ToArray();
+            var decisions = PricingOperationsReviewRequest.CurrentDecisions(review.EvidenceJson);
+            var pending = decisions.Where(row => row.Outcome is null).Select(row => new { row.Field, row.Label }).ToArray();
             if (pending.Length > 0)
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_DECISIONS_PENDING",
                     message = $"Diferencias pendientes ({pending.Length}): {string.Join(", ", pending.Select(row => row.Label))}.",
@@ -1841,6 +1842,9 @@ public static class RateEndpoints
                 return Results.Conflict(new { code = "PRICING_OPERATIONS_REVIEW_VERSION_CONFLICT",
                     message = "La solicitud cambió. Revise las diferencias vigentes antes de guardar.", currentVersion = review.Version });
             operationsReview = review;
+            applyOperationsCargo = decisions.Any(row => row.Outcome == "APPLY" && row.Field is
+                "shipmentType" or "transportType" or "volumeValue" or "weightValue" or "packageCount" or "cargoDimensions" or
+                "cargoLengthCm" or "cargoWidthCm" or "cargoHeightCm" or "cargoStackability" or "cargoChargeableCbm" or "cargoChargeableKg");
         }
         // A past validity date is expired even if a background status worker has
         // not yet changed Sent to Expired. Never trust the client-side edit button.
@@ -2112,6 +2116,7 @@ public static class RateEndpoints
                 LclGroupAgentId = request.LclGroupAgentId,
                 SourceImportFclRateId = request.SourceImportFclRateId,
                 UpdateReason = operationsReview is null ? request.UpdateReason : "Solicitado por operativo",
+                IsOperationsAmendment = applyOperationsCargo,
                 ReplaceExtraDetails = request.ReplaceExtraDetails,
                 ExpectedRevisionNumber = request.ExpectedRevisionNumber,
                 ModificationRequestId = request.ModificationRequestId,

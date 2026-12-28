@@ -29,7 +29,7 @@ public sealed record RateCargoMeasurements(RateCargoOverrides Overrides, decimal
         var billableWeight = overrides.ChargeableWeightKg ?? (air
             ? Math.Max(weight, volume * 1_000_000m / overrides.AirFactor!.Value) : weight);
         var billableVolume = overrides.ChargeableVolumeCbm ?? (air ? volume :
-            Math.Max(overrides.PhysicalVolumeCbm ?? reservedVolume, billableWeight / kgPerCbm));
+            Math.Max(volume + Math.Max(0m, reservedVolume - physicalVolume), billableWeight / kgPerCbm));
         return new(overrides, volume, billableVolume, weight, billableWeight);
     }
 
