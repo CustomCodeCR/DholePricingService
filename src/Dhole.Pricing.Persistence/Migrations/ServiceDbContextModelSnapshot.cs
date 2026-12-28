@@ -2189,6 +2189,23 @@ namespace Dhole.Pricing.Persistence.Migrations
                         .HasDefaultValue(0L)
                         .HasColumnName("work_version");
 
+                    b.Property<DateTimeOffset?>("SubmittedAtUtc")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("submitted_at_utc");
+
+                    b.Property<Guid?>("SubmittedBy")
+                        .IsConcurrencyToken()
+                        .HasColumnType("uuid")
+                        .HasColumnName("submitted_by");
+
+                    b.Property<string>("SubmittedByName")
+                        .HasColumnType("text")
+                        .HasColumnName("submitted_by_name");
+
+                    b.Property<string>("SubmittedByTeam")
+                        .HasColumnType("text")
+                        .HasColumnName("submitted_by_team");
+
                     b.HasKey("Id")
                         .HasName("p_k_operations_review_requests");
 

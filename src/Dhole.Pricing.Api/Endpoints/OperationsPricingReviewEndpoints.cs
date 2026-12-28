@@ -98,6 +98,7 @@ public static class OperationsPricingReviewEndpoints
                         .OrderBy(c => c.ContainerTypeName).ThenBy(c => c.Id)
                         .Select(c => new { c.ContainerTypeName, c.Quantity }).ToArray(),
                     x.Reason, x.EvidenceJson, fieldDecisions = PricingOperationsReviewRequest.CurrentDecisions(x.EvidenceJson), x.RequestedBy, x.Status, x.RequestedAtUtc, x.DecidedAtUtc, x.DecidedBy,
+                    x.SubmittedBy, x.SubmittedByName, x.SubmittedByTeam, x.SubmittedAtUtc,
                     preferredPricingStep = PricingOperationsReviewRequest.PreferredPricingStepFor(x.ServiceCode, x.EvidenceJson),
                     x.DecisionReason, x.Version, x.PreparedRevisionNumber,
                     rateStatus = db.RateHeaders.Where(r => r.Id == x.AcceptedOptionId).Select(r => r.Status.ToString()).FirstOrDefault(),
