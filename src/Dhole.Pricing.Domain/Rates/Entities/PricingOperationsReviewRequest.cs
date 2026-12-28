@@ -22,6 +22,26 @@ public sealed class PricingOperationsReviewRequest
     public string? EvidenceJson { get; set; }
     public string Status { get; set; } = "PENDING_REVIEW";
     public Guid RequestedBy { get; set; }
+    public Guid? SubmittedBy { get; set; }
+    public string? SubmittedByName { get; set; }
+    public string? SubmittedByTeam { get; set; }
+    public DateTimeOffset? SubmittedAtUtc { get; set; }
+
+    public bool RecordRequester(Guid? userId, string? name, string? team, DateTimeOffset? sentAt)
+    {
+        if (userId is null && name is null && team is null && sentAt is null) return false;
+        if (userId is null || userId == Guid.Empty || sentAt is null || sentAt == DateTimeOffset.MinValue ||
+            name?.Length > 255)
+            throw new ArgumentException("Invalid Operations requester snapshot.");
+        if (SubmittedBy.HasValue) return false;
+
+        SubmittedBy = userId;
+        SubmittedByName = name;
+        SubmittedByTeam = team;
+        SubmittedAtUtc = sentAt;
+        return true;
+    }
+
     public DateTimeOffset RequestedAtUtc { get; set; } = DateTimeOffset.UtcNow;
     public Guid? DecidedBy { get; set; }
     public DateTimeOffset? DecidedAtUtc { get; set; }
