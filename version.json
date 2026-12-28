@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "4.12.0",
-  "ecosystemVersion": "7.47.0",
-  "releaseId": "DH-20261228-COMMERCIAL-REQUEST-REQUESTER-7470",
+  "version": "4.12.1",
+  "ecosystemVersion": "7.47.1",
+  "releaseId": "DH-20261228-LCL-COMMERCIAL-VOLUME-7471",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261228-COMMERCIAL-REQUEST-REQUESTER-7470"
+  "businessReleaseId": "DH-20261228-LCL-COMMERCIAL-VOLUME-7471"
 }

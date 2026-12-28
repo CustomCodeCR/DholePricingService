@@ -867,7 +867,20 @@ public sealed class UpdateRateCommandHandler(
                 };
             }
             var refreshBilling = command.IsOperationsAmendment && (physicalChanged || overrides != previous?.Overrides);
-            cargoProfile = cargoProfile.WithMeasurements(command.ShipmentMode, overrides);
+            if (command.IsOperationsAmendment && command.ShipmentMode == ShipmentMode.Lcl &&
+                command.OperationsLclVolume is { } operational && overrides?.AirFactor is null)
+            {
+                var measures = operational.Calculate(rate.TotalWeightKg, cargoProfile.KgPerCbm);
+                cargoProfile = cargoProfile with
+                {
+                    TotalVolumeCbm = measures.PhysicalVolumeCbm,
+                    TotalWeightKg = measures.PhysicalWeightKg,
+                    ChargeableVolumeCbm = measures.ChargeableVolumeCbm,
+                    CargoLinesJson = measures.Store(cargoProfile.CargoLinesJson)
+                };
+                refreshBilling = true;
+            }
+            else cargoProfile = cargoProfile.WithMeasurements(command.ShipmentMode, overrides);
             rate.ConfigureCargoValue(command.CargoValue ?? rate.CargoValue);
             rate.ConfigureStorageDays(command.StorageDays);
             rate.ConfigureShipment(

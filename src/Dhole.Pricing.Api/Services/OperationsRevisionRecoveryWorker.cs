@@ -3,13 +3,13 @@ using Dhole.Pricing.Api.Endpoints;
 using Dhole.Pricing.Application.Abstractions.Messaging;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Persistence.DbContexts;
+using Dhole.Pricing.Domain.Rates;
 using Dhole.Pricing.Domain.Rates.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace Dhole.Pricing.Api.Services;
 
-/// <summary>Upgrade previously saved and acknowledged-but-unmatched revisions to
-/// the new reconciliation payload. Never create or edit a quotation here.</summary>
+/// <summary>Recover saved Operations revisions and correct unapproved LCL drafts.</summary>
 public sealed class OperationsRevisionRecoveryWorker(
     IServiceScopeFactory scopeFactory, ILogger<OperationsRevisionRecoveryWorker> logger) : BackgroundService
 {
@@ -17,7 +17,11 @@ public sealed class OperationsRevisionRecoveryWorker(
     {
         while (!stoppingToken.IsCancellationRequested)
         {
-            try { await RecoverAsync(stoppingToken); }
+            try
+            {
+                await RecoverAsync(stoppingToken);
+                await ReconcileLclDraftsAsync(stoppingToken);
+            }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception error) { logger.LogWarning(error, "Operations saved-revision recovery failed."); }
             try { await Task.Delay(TimeSpan.FromMinutes(1), stoppingToken); }
@@ -73,6 +77,59 @@ public sealed class OperationsRevisionRecoveryWorker(
         {
             services.GetRequiredService<ILogger<OperationsRevisionRecoveryWorker>>()
                 .LogWarning(error, "The accepted Operations revision {RateId}/{Revision} remains available for recovery.", rateId, revision);
+        }
+    }
+
+    private async Task ReconcileLclDraftsAsync(CancellationToken ct)
+    {
+        await using var scope = scopeFactory.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ServiceDbContext>();
+        var now = DateTimeOffset.UtcNow;
+        var candidates = await (
+            from review in db.OperationsReviewRequests.AsNoTracking()
+            join rate in db.RateHeaders.AsNoTracking() on review.AcceptedOptionId equals (Guid?)rate.Id
+            where review.Status == "REVISION_REQUIRED" && review.ServiceCode == "QUOTE_DISCREPANCY" &&
+                  review.PreparedRevisionNumber == rate.RevisionNumber &&
+                  (review.LockExpiresAtUtc == null || review.LockExpiresAtUtc <= now) &&
+                  review.WorkStatus != "AwaitingOperations" && review.WorkStatus != "CorrectionRequested" &&
+                  !rate.IsDeleted && rate.ShipmentMode == ShipmentMode.Lcl && rate.PendingReapproval &&
+                  rate.ReapprovalReason == "Solicitado por operativo" &&
+                  (rate.Status == RateStatus.Open || rate.Status == RateStatus.PendingApproval)
+            select review.Id).ToArrayAsync(ct);
+        foreach (var id in candidates)
+        {
+            try
+            {
+                await using var attempt = scopeFactory.CreateAsyncScope();
+                var context = attempt.ServiceProvider.GetRequiredService<ServiceDbContext>();
+                var review = await context.OperationsReviewRequests.SingleOrDefaultAsync(row => row.Id == id, ct);
+                if (review is not { Status: "REVISION_REQUIRED", AcceptedOptionId: Guid rateId, PreparedRevisionNumber: int revision } ||
+                    review.LockExpiresAtUtc > DateTimeOffset.UtcNow || review.WorkStatus is "AwaitingOperations" or "CorrectionRequested" ||
+                    OperationsLclVolume.Read(review.EvidenceJson) is not { } evidence) continue;
+                var rate = await context.RateHeaders.Include(row => row.RateDetails)
+                    .SingleOrDefaultAsync(row => row.Id == rateId && !row.IsDeleted && row.RevisionNumber == revision &&
+                        row.ShipmentMode == ShipmentMode.Lcl && row.PendingReapproval && row.ReapprovalReason == "Solicitado por operativo" &&
+                        (row.Status == RateStatus.Open || row.Status == RateStatus.PendingApproval), ct);
+                if (rate is null || rate.GetCargoMeasurements()?.Overrides.AirFactor is not null ||
+                    await context.OperationsReviewRequests.AnyAsync(row => row.Id != id && row.AcceptedOptionId == rateId &&
+                        row.PreparedRevisionNumber == revision && (row.Status == "REVISION_REQUIRED" || row.Status == "PENDING_REVIEW"), ct)) continue;
+                var measures = evidence.Calculate(rate.TotalWeightKg, rate.KgPerCbm);
+                if (measures == rate.GetCargoMeasurements()) continue;
+                rate.ConfigureShipment(rate.ShipmentMode, rate.TotalPackages, rate.TotalPallets,
+                    measures.PhysicalWeightKg, measures.PhysicalVolumeCbm, rate.KgPerCbm,
+                    measures.Store(rate.GetCargoLinesJson()), updatedBy: null, chargeableVolumeCbm: measures.ChargeableVolumeCbm);
+                rate.RefreshAmendmentCargoQuantities();
+                rate.SetAmounts(null);
+                rate.MarkExpired(DateTime.UtcNow, null);
+                review.Version++;
+                review.WorkVersion++;
+                await context.SaveChangesAsync(ct);
+                logger.LogInformation("Reconciled LCL draft for Pricing review {ReviewId}, revision {Revision}.", id, revision);
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                logger.LogWarning(error, "LCL draft recovery remains pending for Pricing review {ReviewId}.", id);
+            }
         }
     }
 
