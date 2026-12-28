@@ -554,7 +554,8 @@ public static class OperationsPricingReviewEndpoints
     {
         if (target is not (RateStatus.Sent or RateStatus.AcceptedByClient)) return (true, null);
         var rate = await db.RateHeaders.AsNoTracking().Where(x => x.Id == rateId && !x.IsDeleted)
-            .Select(x => new { x.Status, x.PendingReapproval, x.ReapprovalReason, x.RevisionNumber }).SingleOrDefaultAsync(ct);
+            .Select(x => new { x.Status, x.PendingReapproval, x.ReapprovalReason, x.RevisionNumber, x.ShipmentMode,
+                x.TotalWeightKg, x.KgPerCbm, x.CargoLinesJson }).SingleOrDefaultAsync(ct);
         if (rate is null || !rate.PendingReapproval) return (true, null);
         var active = db.OperationsReviewRequests.AsNoTracking().Where(x => x.AcceptedOptionId == rateId &&
             x.ServiceCode == "QUOTE_DISCREPANCY" && (x.Status == "REVISION_REQUIRED" || x.Status == "PENDING_REVIEW"));
@@ -563,7 +564,11 @@ public static class OperationsPricingReviewEndpoints
         if (prepared.Length == 0 && rate.ReapprovalReason != "Solicitado por operativo") return (true, null);
         if (target == RateStatus.AcceptedByClient && rate.Status is not (RateStatus.Sent or RateStatus.RequestedByClient or RateStatus.Expired))
             return (false, null);
-        return (prepared.Length > 0 && prepared.All(review => !review.HasUndecidedFields() && !review.RevisionNeedsUpdate()), rate.RevisionNumber);
+        var measures = RateCargoMeasurements.Read(rate.CargoLinesJson).Measurements;
+        return (prepared.Length > 0 && prepared.All(review => !review.HasUndecidedFields() && !review.RevisionNeedsUpdate() &&
+            (rate.ShipmentMode != ShipmentMode.Lcl || measures?.Overrides.AirFactor is not null ||
+             OperationsLclVolume.Read(review.EvidenceJson) is not { } cargo ||
+             cargo.Calculate(rate.TotalWeightKg, rate.KgPerCbm) == measures)), rate.RevisionNumber);
     }
 
     private static bool CanUpdateRate(ClaimsPrincipal principal) =>

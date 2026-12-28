@@ -130,6 +130,7 @@ public sealed record UpdateRateCommand(
     // el usuario puede necesitar una ventana futura definida por la nueva oferta.
     public DateTime ValidFrom { get; } = RequestedValidFrom.Date;
     public Dhole.Pricing.Domain.Rates.RateCargoOverrides? CargoMeasurements { get; init; }
+    public Dhole.Pricing.Domain.Rates.OperationsLclVolume? OperationsLclVolume { get; init; }
     public bool IsOperationsAmendment { get; init; }
     public Guid? CargoTeamId { get; init; }
 }
