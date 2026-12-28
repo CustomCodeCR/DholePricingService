@@ -139,7 +139,7 @@ internal static class RateCargoProfileFactory
             var lineBillableVolume = fullLoad && line.RecordedVolumeCbm.HasValue ||
                 line.LengthCm <= 0 || line.WidthCm <= 0 || line.HeightCm <= 0
                 ? linePhysicalVolume
-                : line.LengthCm * line.WidthCm * billableHeightCm * units / 1_000_000m;
+                : linePhysicalVolume * billableHeightCm / line.HeightCm;
             var deadSpaceCbm = Math.Max(0m, lineBillableVolume - linePhysicalVolume);
 
             var unitType = line.UnitType is "Pallet" or "Loose" or "Box" or "Other"

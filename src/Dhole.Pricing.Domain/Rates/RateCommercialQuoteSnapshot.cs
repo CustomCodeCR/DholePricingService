@@ -386,7 +386,7 @@ public sealed class RateCommercialQuoteSnapshot
             || (Regex.IsMatch(rate.PolName ?? string.Empty, @"\([A-Z]{3}\)")
                 && Regex.IsMatch(rate.PoeName ?? string.Empty, @"\([A-Z]{3}\)")));
 
-    private static decimal? CalculateLegacyMiamiBillableCft(RateHeader rate, decimal? manualVolume = null)
+    internal static decimal? CalculateLegacyMiamiBillableCft(RateHeader rate, decimal? manualVolume = null)
     {
         if (rate.ShipmentMode != ShipmentMode.Lcl) return null;
         var pol = (rate.PolCode ?? string.Empty).Trim().ToUpperInvariant();
@@ -401,6 +401,7 @@ public sealed class RateCommercialQuoteSnapshot
 
         if (manualVolume.HasValue) return manualVolume.Value * CftPerCbm;
         var volume = Math.Max(rate.TotalVolumeCbm, 0m);
+        var physical = volume;
         if (!string.IsNullOrWhiteSpace(rate.GetCargoLinesJson()))
         {
             try
@@ -413,10 +414,10 @@ public sealed class RateCommercialQuoteSnapshot
                     {
                         if (cargo.ValueKind != JsonValueKind.Object) continue;
                         var billable = ReadDecimal(cargo, "billableVolumeCbm");
-                        var physical = ReadDecimal(cargo, "volumeCbm");
-                        total += Math.Max(billable > 0m ? billable : physical, 0m);
+                        var rowVolume = ReadDecimal(cargo, "volumeCbm");
+                        total += Math.Max(billable - rowVolume, 0m);
                     }
-                    if (total > 0m) volume = total;
+                    volume = physical + total;
                 }
             }
             catch (JsonException) { /* Keep persisted header volume for historical JSON. */ }

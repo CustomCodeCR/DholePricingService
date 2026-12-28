@@ -2009,6 +2009,29 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
         }
     }
 
+    public void RefreshAmendmentCargoQuantities()
+    {
+        SynchronizeFreightQuantities();
+        var measurements = GetCargoMeasurements();
+        var miami = RateCommercialQuoteSnapshot.CalculateLegacyMiamiBillableCft(this, measurements?.Overrides.ChargeableVolumeCbm);
+        foreach (var detail in _rateDetails.Where(d => d.ChargeBasis is ChargeBasis.PerCft or ChargeBasis.PerChargeableCft))
+        {
+            if (detail.ChargeBasis == ChargeBasis.PerCft)
+                detail.SetQuantity(ResolvePickupChargeQuantity(detail.Name, detail.ChargeBasis, detail.Quantity));
+            else if (miami.HasValue && detail.CostDetailType == CostDetailType.Freight)
+                detail.SetQuantity(miami.Value);
+            else if (measurements?.Overrides.ChargeableVolumeCbm.HasValue == true)
+                detail.SetQuantity(ResolveChargeQuantity(detail.ChargeBasis));
+            else
+                detail.SetQuantity(Math.Max(0.001m, (ShipmentMode is ShipmentMode.Lcl or ShipmentMode.Ltl
+                    ? Math.Max(1m, measurements?.ChargeableVolumeCbm ?? ChargeableQuantity)
+                    : measurements?.ChargeableVolumeCbm ?? TotalVolumeCbm) * 35.31466672148859m));
+        }
+        if (ShipmentMode is ShipmentMode.Fcl or ShipmentMode.Ftl)
+            foreach (var detail in _rateDetails.Where(d => d.ChargeBasis == ChargeBasis.PerChargeableCbm))
+                detail.SetQuantity(ResolveChargeQuantity(ChargeBasis.PerCbm));
+    }
+
     private void SynchronizeFreightQuantities()
     {
         foreach (var detail in _rateDetails)
