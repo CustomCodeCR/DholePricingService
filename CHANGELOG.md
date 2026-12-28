@@ -1,3 +1,7 @@
+## [4.11.10] - 2026-12-28
+
+- Recalcula medidas y cantidades de cobro al preparar una revisión solicitada por Operations.
+
 ## [4.11.9] - 2026-12-28
 
 - Coordina la versión con la verificación de producción de Operations.

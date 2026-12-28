@@ -8,6 +8,7 @@ using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Application.Auditing;
 using Dhole.Pricing.Application.Services;
 using Dhole.Pricing.Application.Features.Costs.GetCostsForSelect;
+using Dhole.Pricing.Contracts.Rates.Response;
 using Dhole.Pricing.Domain.Costs.Enums;
 using Dhole.Pricing.Domain.Rates;
 using Dhole.Pricing.Domain.Rates.Entities;
@@ -840,7 +841,33 @@ public sealed class UpdateRateCommandHandler(
                 effectiveDeclaredWeightKg,
                 command.TotalVolumeCbm,
                 command.ContainerTypeCode
-            ).WithMeasurements(command.ShipmentMode, command.CargoMeasurements ?? rate.GetCargoMeasurements()?.Overrides);
+            );
+            var previous = rate.GetCargoMeasurements();
+            var overrides = command.CargoMeasurements ?? previous?.Overrides;
+            static object BillingInputs(RateCargoLineDto line) =>
+                new { line.Packages, line.Pallets, line.WeightKg, line.LengthCm, line.WidthCm, line.HeightCm,
+                    line.RecordedVolumeCbm, line.IsStackable };
+            var physicalChanged = command.IsOperationsAmendment &&
+                (rate.ShipmentMode != command.ShipmentMode || rate.KgPerCbm != cargoProfile.KgPerCbm ||
+                 rate.TotalPackages != cargoProfile.TotalPackages || rate.TotalPallets != cargoProfile.TotalPallets ||
+                 rate.TotalWeightKg != (overrides?.PhysicalWeightKg ?? cargoProfile.TotalWeightKg) ||
+                 rate.TotalVolumeCbm != (overrides?.PhysicalVolumeCbm ?? cargoProfile.TotalVolumeCbm) ||
+                 overrides?.AirFactor != previous?.Overrides.AirFactor ||
+                 !RateCargoProfileFactory.Deserialize(rate.GetCargoLinesJson()).Select(BillingInputs)
+                    .SequenceEqual(RateCargoProfileFactory.Deserialize(cargoProfile.CargoLinesJson).Select(BillingInputs)));
+            if (physicalChanged && RateCargoMeasurements.Applies(command.ShipmentMode))
+            {
+                overrides ??= new(null, null, null, null);
+                overrides = overrides with
+                {
+                    ChargeableVolumeCbm = overrides.ChargeableVolumeCbm == previous?.Overrides.ChargeableVolumeCbm
+                        ? null : overrides.ChargeableVolumeCbm,
+                    ChargeableWeightKg = overrides.ChargeableWeightKg == previous?.Overrides.ChargeableWeightKg
+                        ? null : overrides.ChargeableWeightKg
+                };
+            }
+            var refreshBilling = command.IsOperationsAmendment && (physicalChanged || overrides != previous?.Overrides);
+            cargoProfile = cargoProfile.WithMeasurements(command.ShipmentMode, overrides);
             rate.ConfigureCargoValue(command.CargoValue ?? rate.CargoValue);
             rate.ConfigureStorageDays(command.StorageDays);
             rate.ConfigureShipment(
@@ -931,6 +958,7 @@ public sealed class UpdateRateCommandHandler(
             // Changing carrier, POE, Incoterm or services only proposes new costs
             // for explicit confirmation. Existing RateDetail IDs and financial
             // amounts are authoritative; CreateRate still performs catalog sync.
+            if (refreshBilling) rate.RefreshAmendmentCargoQuantities();
             rate.SetAmounts(command.UpdatedBy);
 
             if (rate.RequiredApproval && command.CanApproveLowMargin)
