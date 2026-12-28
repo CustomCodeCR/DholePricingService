@@ -1,3 +1,7 @@
+## [4.12.0] - 2026-12-28
+
+- Persiste y expone la identidad del solicitante de Operations en la bandeja de Pricing y en el detalle de la solicitud.
+
 ## [4.11.10] - 2026-12-28
 
 - Recalcula medidas y cantidades de cobro al preparar una revisión solicitada por Operations.

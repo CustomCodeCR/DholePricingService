@@ -25,7 +25,8 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
         Guid ServiceId, string ServiceCode, string Reason, Guid RequestedBy,
         Guid? QuoteId, Guid? AcceptedOptionId, DateTimeOffset? RequestedAtUtc, string? EvidenceJson = null,
         Guid? LegacyServiceId = null, string? LegacyServiceCode = null, long? RecoveryPricingVersion = null,
-        int? PreferredPricingStep = null, Guid? SupersededPickupRequestId = null, bool ManualSubmission = false, bool RespondsToCorrection = false, bool PreserveWork = false);
+        int? PreferredPricingStep = null, Guid? SupersededPickupRequestId = null, bool ManualSubmission = false, bool RespondsToCorrection = false, bool PreserveWork = false,
+        Guid? SubmittedBy = null, string? SubmittedByName = null, string? SubmittedByTeam = null, DateTimeOffset? SubmittedAtUtc = null);
 
     internal static bool ResolvedInOperations(string? evidence)
     {
@@ -101,6 +102,7 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             Reason = message.Reason.Trim(), EvidenceJson = message.EvidenceJson, RequestedBy = message.RequestedBy,
             RequestedAtUtc = message.RequestedAtUtc ?? DateTimeOffset.UtcNow
         };
+        review.RecordRequester(message.SubmittedBy, message.SubmittedByName, message.SubmittedByTeam, message.SubmittedAtUtc);
         var amendmentVersion = review.EvidenceAmendmentVersion();
         if (amendmentVersion > 0 && (review.ServiceCode != "QUOTE_DISCREPANCY" || review.ServiceId != review.OperationsRequestId ||
             review.QuoteId is null || review.AcceptedOptionId is null))
@@ -137,6 +139,8 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
             var persistedVersion = previous.EvidenceAmendmentVersion();
             if (!previous.MatchesRequest(review, includeReason: amendmentVersion == 0 && persistedVersion == 0))
                 throw new InvalidOperationException("Conflicting Operations commercial review request identity.");
+            var requesterAdded = previous.RecordRequester(review.SubmittedBy, review.SubmittedByName,
+                review.SubmittedByTeam, review.SubmittedAtUtc);
             // Historical requests cannot be reopened by delayed amendments.
             if ((!previous.IsOpen && !(previous.Status == "REJECTED" && message.ManualSubmission && amendmentVersion > persistedVersion)) ||
                 amendmentVersion < persistedVersion)
@@ -144,8 +148,9 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                 if (message.ManualSubmission && amendmentVersion <= persistedVersion)
                 {
                     await NotifySubmissionAsync(previous, amendmentVersion, cancellationToken);
-                    await db.SaveChangesAsync(cancellationToken);
                 }
+                if (requesterAdded || message.ManualSubmission && amendmentVersion <= persistedVersion)
+                    await db.SaveChangesAsync(cancellationToken);
                 return;
             }
             if (amendmentVersion > persistedVersion)
@@ -213,9 +218,11 @@ internal sealed class OperationsPricingReviewRequestedStreamHandler(
                         persisted.EvidenceJson = review.EvidenceJson;
                         persisted.Version++;
                         await db.SaveChangesAsync(cancellationToken);
+                        return;
                     }
                 }
             }
+            if (requesterAdded) await db.SaveChangesAsync(cancellationToken);
             return;
         }
 

@@ -102,6 +102,7 @@ public static class WorkerServiceCollectionExtensions
         services.AddCustomCodeRedisStreamHandler<AgentOceanFreightRatesExtractedStreamHandler>();
         services.AddCustomCodeRedisStreamHandler<OperationsPricingReviewRequestedStreamHandler>();
         services.AddCustomCodeRedisStreamHandler<OperationsAutomaticReviewRecoveryStreamHandler>();
+        services.AddCustomCodeRedisStreamHandler<OperationsReviewRequesterBackfillStreamHandler>();
         services.AddCustomCodeRedisStreamHandler<OperationsPricingReviewReconciledStreamHandler>();
         services.AddCustomCodeRedisStreamHandler<OperationsQuoteLinkRequestedStreamHandler>();
         services.AddCustomCodeRedisStreamHandler<OperationsQuoteBindingConfirmedStreamHandler>();
