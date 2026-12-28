@@ -1,3 +1,7 @@
+## [4.11.10] - 2026-12-28
+
+- Recalcula medidas y cantidades de cobro al preparar una revisión solicitada por Operations.
+
 ## [4.11.8] - 2026-12-27
 
 - Recupera conciliaciones aceptadas y aplica el filtro de trabajo pendiente en la consulta de la bandeja.
