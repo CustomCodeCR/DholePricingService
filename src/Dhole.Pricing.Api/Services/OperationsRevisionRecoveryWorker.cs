@@ -26,7 +26,7 @@ public sealed class OperationsRevisionRecoveryWorker(
     }
 
     private const string RevisionSavedEvent = "pricing.operations-review.revision-saved.v1";
-    internal const string ReconciliationGeneration = "-7468";
+    internal const string ReconciliationGeneration = "-7469";
 
     private sealed record PublishedAcceptance(Guid PricingReviewId, Guid OperationsRequestId, Guid CaseId,
         Guid CompanyId, Guid? QuoteId, Guid? AcceptedOptionId, int SavedRevision, bool CommerciallyAccepted, Guid? DecidedBy);
@@ -54,7 +54,8 @@ public sealed class OperationsRevisionRecoveryWorker(
             var db = services.GetRequiredService<ServiceDbContext>();
             var reviews = await db.OperationsReviewRequests.AsNoTracking().Where(row =>
                 row.ServiceCode == "QUOTE_DISCREPANCY" && row.AcceptedOptionId == rateId &&
-                row.Status == "REVISION_REQUIRED" && row.PreparedRevisionNumber == revision && row.DecidedBy.HasValue)
+                (row.Status == "REVISION_REQUIRED" || row.Status == "PENDING_REVIEW") &&
+                row.PreparedRevisionNumber == revision && row.DecidedBy.HasValue)
                 .Select(row => row.Id).ToArrayAsync(ct);
             foreach (var id in reviews)
             {
