@@ -2121,6 +2121,7 @@ public static class RateEndpoints
                 ExpectedRevisionNumber = request.ExpectedRevisionNumber,
                 ModificationRequestId = request.ModificationRequestId,
                 CargoTeamId = Guid.TryParse(httpContext.User.FindFirst("team_id")?.Value, out var cargoTeamId) ? cargoTeamId : null,
+                OperationsLclVolume = operationsReview is null ? null : OperationsLclVolume.Read(operationsReview.EvidenceJson),
                 CargoMeasurements = request.CargoMeasurements is { } measures
                     ? new(measures.PhysicalVolumeCbm, measures.ChargeableVolumeCbm, measures.PhysicalWeightKg,
                         measures.ChargeableWeightKg, measures.AirFactor) : null,

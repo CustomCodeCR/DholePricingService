@@ -60,6 +60,31 @@ public sealed class RateCommercialQuoteSnapshotTests
     }
 
     [TestMethod]
+    public void ReconciledLclDraftUsesConfirmedVolumeInCommercialCosts()
+    {
+        var rate = CreateRate();
+        const string historicalLines = """[{"volumeCbm":1.280}]""";
+        rate.ConfigureShipment(ShipmentMode.Lcl, 1, 1, 560m, 1.280m, 500m, historicalLines, null);
+        var line = rate.AddRateDetail(rate.Id, null, "Flete internacional", CostDetailType.Freight,
+            CostType.Variable, ChargeBasis.PerChargeableCbm, rate.CurrencyId, "USD", "USD", 100m, 140m, null, 1.280m, null);
+        var evidence = OperationsLclVolume.Read("""
+            {"rows":[{"Field":"volumeValue","Status":"CHANGED","Quoted":"1.28 CBM","Current":"1.35 CBM",
+            "MeasurementValue":1.350,"CargoVolumes":{"PhysicalCbm":1.350,"ChargeableCbm":1.280,"PhysicalWeightKg":560,"ReservedExtraCbm":0}}],
+            "pricingApplications":{"volumeValue":{"Quoted":"1.28 CBM","Current":"1.35 CBM","MeasurementValue":1.350}}}
+            """);
+        Assert.IsNotNull(evidence);
+        var measures = evidence!.Calculate(rate.TotalWeightKg, rate.KgPerCbm);
+        rate.ConfigureShipment(rate.ShipmentMode, rate.TotalPackages, rate.TotalPallets, measures.PhysicalWeightKg,
+            measures.PhysicalVolumeCbm, rate.KgPerCbm, measures.Store(rate.GetCargoLinesJson()), null);
+        rate.RefreshAmendmentCargoQuantities();
+        rate.SetAmounts(null);
+
+        Assert.AreEqual(1.350m, rate.GetCargoMeasurements()!.ChargeableVolumeCbm);
+        Assert.AreEqual(1.350m, line.Quantity);
+        Assert.AreEqual(135m, RateCommercialQuoteSnapshot.Create(rate).For(line).CostSubtotal);
+    }
+
+    [TestMethod]
     public void HblFreightUsesPersistedQuoteSaleAndBusinessIsoOnly()
     {
         var rate = CreateRate();
