@@ -7,7 +7,7 @@ namespace Dhole.Pricing.Application.Features.Rates.SetRateStatus;
 public static class IdtraReservationStatusPolicy
 {
     public static bool CanReserve(RateStatus? status) => status is
-        RateStatus.PendingApproval or RateStatus.ApprovedByManagement or
+        RateStatus.Draft or RateStatus.PendingApproval or RateStatus.ApprovedByManagement or
         RateStatus.Open or RateStatus.Sent or RateStatus.RequestedByClient or RateStatus.Expired;
 
     public static bool CanReplace(string? current, string expected) =>

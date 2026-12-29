@@ -834,18 +834,6 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
         SourceTariffRevisionNumber = sourceTariffRevisionNumber;
     }
 
-    public void PrepareTariffApplication(Guid? updatedBy)
-    {
-        ChangeCommercialStatus(RateStatus.Open);
-        RequiredApproval = false;
-        IdtraNumber = null;
-        ClosedReason = null;
-        ClosedAtUtc = null;
-        ClosedBy = null;
-        MarkAsUpdated(DateTime.UtcNow, updatedBy?.ToString());
-        AddDomainEvent(new RateHeaderUpdatedDomainEvent(Id, updatedBy));
-    }
-
     public void ConfigureExecutive(string? executiveName)
     {
         // El ejecutivo comercial es editable por Pricing hasta nuevo aviso.
@@ -1411,7 +1399,7 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
         MarkAsUpdated(DateTime.UtcNow, updatedBy?.ToString());
     }
 
-    public void SetAmounts(Guid? updatedBy)
+    public void SetAmounts(Guid? updatedBy, bool asDraft = false)
     {
         TotalCostAmount = 0m;
         TotalSaleAmount = 0m;
@@ -1485,12 +1473,12 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
         else if (MarginPercentage >= MinimumMarginPercentage)
         {
             RequiredApproval = false;
-            ChangeCommercialStatus(RateStatus.Open);
+            ChangeCommercialStatus(asDraft ? RateStatus.Draft : RateStatus.Open);
         }
         else
         {
             RequiredApproval = true;
-            ChangeCommercialStatus(RateStatus.PendingApproval);
+            ChangeCommercialStatus(asDraft ? RateStatus.Draft : RateStatus.PendingApproval);
         }
 
         MarkAsUpdated(DateTime.UtcNow, updatedBy?.ToString());

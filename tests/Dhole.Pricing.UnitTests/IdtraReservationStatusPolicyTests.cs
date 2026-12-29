@@ -9,6 +9,7 @@ public sealed class IdtraReservationStatusPolicyTests
     [TestMethod]
     public void NewlySavedQuotesCanReserveBeforeApproval()
     {
+        Assert.IsTrue(IdtraReservationStatusPolicy.CanReserve(RateStatus.Draft));
         Assert.IsTrue(IdtraReservationStatusPolicy.CanReserve(RateStatus.PendingApproval));
         Assert.IsTrue(IdtraReservationStatusPolicy.CanReserve(RateStatus.ApprovedByManagement));
         Assert.IsTrue(IdtraReservationStatusPolicy.CanReserve(RateStatus.Open));

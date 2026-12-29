@@ -198,6 +198,21 @@ public static class PricingErrors
         "No fue posible obtener el tipo de cambio de Hacienda. Puede ingresar manualmente un tipo de cambio aplicado mayor que cero para continuar."
     );
 
+    public static readonly Error RateDuplicateValidityRequired = new(
+        "Pricing.RateDuplicateValidityRequired",
+        "Indique fechas válidas de inicio y fin de vigencia para la copia."
+    );
+
+    public static readonly Error RateDuplicateMasterRequired = new(
+        "Pricing.RateDuplicateMasterRequired",
+        "Aplicar a cliente requiere un tarifario maestro."
+    );
+
+    public static readonly Error RateDuplicateClientRequired = new(
+        "Pricing.RateDuplicateClientRequired",
+        "Seleccione el cliente de la nueva cotización."
+    );
+
     public static readonly Error RateInvalidValidityRange = new(
         "Pricing.RateInvalidValidityRange",
         "La fecha final de vigencia no puede ser menor a la fecha inicial."

@@ -1,3 +1,7 @@
+## [4.12.2] - 2026-12-29
+
+- Duplica tarifas y alternativas en borrador, conserva sus costos y valida la nueva vigencia por separado.
+
 ## [4.12.1] - 2026-12-28
 
 - Recalcula el volumen cobrable, cantidades y costos de revisiones LCL con las medidas confirmadas por Operations. Recupera los borradores pendientes de aprobación.
