@@ -2215,10 +2215,7 @@ public static class RateEndpoints
         Guid? clientAccountId = null;
         Guid? clientLeadId = null;
 
-        // Preserve backwards-compatible unlinked duplication, but require the
-        // exact CRM identity to be verified for all linked tariff applications.
-        if (request.ApplyTariff &&
-            (request.ClientAccountId.HasValue || request.ClientLeadId.HasValue))
+        if (request.ClientAccountId.HasValue || request.ClientLeadId.HasValue)
         {
             if (request.ClientAccountId.HasValue == request.ClientLeadId.HasValue ||
                 request.ClientAccountId == Guid.Empty || request.ClientLeadId == Guid.Empty)
@@ -2239,7 +2236,8 @@ public static class RateEndpoints
                 });
 
             clientName = client.DisplayName;
-            executiveName = client.ExecutiveName;
+            if (request.ApplyTariff || string.IsNullOrWhiteSpace(executiveName))
+                executiveName = client.ExecutiveName;
             clientAccountId = kind == "account" ? client.Id : null;
             clientLeadId = kind == "lead" ? client.Id : null;
         }
@@ -2260,14 +2258,64 @@ public static class RateEndpoints
                 ClientLeadId = clientLeadId
             };
 
-        var result = await DispatchWithTransactionalRateCodeAsync(
-            db,
-            httpContext,
-            retryDispatcher => retryDispatcher.DispatchAsync(duplicateCommand, cancellationToken)
-        );
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var scope = httpContext.RequestServices
+                .GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+            var scopedDb = scope.ServiceProvider.GetRequiredService<ServiceDbContext>();
+            var dispatcher = scope.ServiceProvider.GetRequiredService<ICommandDispatcher>();
+            var members = await scopedDb.Database.SqlQuery<RateDuplicationMember>($"""
+                SELECT a.rate_id AS "RateId", a.suffix AS "Suffix", a.haulage_mode AS "HaulageMode",
+                       a.route_key AS "RouteKey", a.poe_id AS "PoeId", a.pod_id AS "PodId",
+                       a.carrier_id AS "CarrierId"
+                FROM pricing.rate_quote_alternatives a
+                WHERE a.parent_rate_id = (
+                    SELECT parent_rate_id FROM pricing.rate_quote_alternatives WHERE rate_id = {rateId}
+                )
+                """)
+                .Where(member => scopedDb.RateHeaders.Any(rate => rate.Id == member.RateId && !rate.IsDeleted))
+                .OrderBy(member => member.Suffix.Length).ThenBy(member => member.Suffix)
+                .ToListAsync(cancellationToken);
 
-        return EndpointResults.FromResult(result, httpContext);
+            if (members.Count < 2 || !members.Any(member => member.RateId == rateId))
+            {
+                var result = await dispatcher.DispatchAsync(duplicateCommand, cancellationToken);
+                return EndpointResults.FromResult(result, httpContext);
+            }
+
+            await using var reservation = await scope.ServiceProvider.GetRequiredService<IRateCodeGenerator>()
+                .ReserveAsync(cancellationToken);
+            Guid? parentId = null;
+            foreach (var member in members)
+            {
+                var quote = QuoteAlternativeNumbering.SubQuoteNumber(reservation.Code, member.Suffix);
+                var result = await dispatcher.DispatchAsync(duplicateCommand with
+                {
+                    Id = member.RateId,
+                    ReservedGroupRateCode = quote,
+                }, cancellationToken);
+                if (result.IsFailure)
+                    return EndpointResults.FromResult(result, httpContext);
+
+                parentId ??= result.Value;
+                await scopedDb.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO pricing.rate_quote_alternatives
+                        (rate_id, parent_rate_id, base_quote, alternative_quote, suffix,
+                         poe_id, pod_id, carrier_id, haulage_mode, route_key, status)
+                    VALUES ({result.Value}, {parentId.Value}, {reservation.Code}, {quote}, {member.Suffix},
+                            {member.PoeId}, {member.PodId}, {member.CarrierId}, {member.HaulageMode},
+                            {member.RouteKey}, 'Draft')
+                    """, cancellationToken);
+            }
+
+            await reservation.CommitAsync(cancellationToken);
+            return EndpointResults.FromResult(CustomCodeFramework.Core.Results.Result.Success(parentId!.Value), httpContext);
+        });
     }
+
+    private sealed record RateDuplicationMember(
+        Guid RateId, string Suffix, string HaulageMode, string RouteKey, Guid PoeId, Guid? PodId, Guid CarrierId);
 
     private static async Task<IResult> ApproveRateMarginAsync(
         Guid rateId,

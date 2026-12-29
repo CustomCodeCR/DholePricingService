@@ -14,4 +14,5 @@ public enum RateStatus
     Expired = 9,
     Cancelled = 10,
     QUOVinculada = 11,
+    Draft = 12,
 }

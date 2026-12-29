@@ -15,6 +15,7 @@ public sealed record DuplicateRateCommand(
     bool IdenticalCopy = false
 ) : ICommand<Result<Guid>>
 {
+    public string? ReservedGroupRateCode { get; init; }
     public Guid? ClientAccountId { get; init; }
     public Guid? ClientLeadId { get; init; }
 }
