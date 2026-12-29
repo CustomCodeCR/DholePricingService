@@ -23,17 +23,17 @@ internal sealed class OperationsQuoteBindingConfirmedStreamHandler(
     public string MessageType => "operations.quote-binding.confirmed.v1";
     private sealed record Link(Guid CaseId, string Idtra);
     private sealed record Snapshot(Guid RateId, Guid CompanyId, Guid AccountId, Guid ActorId,
-        long Version, bool Complete, bool AllowAutoEnqueue, Link[] Links);
+        long Version, bool Complete, bool AllowAutoEnqueue, Link[] Links, bool Individual = false);
 
     public async Task HandleAsync(RedisStreamEnvelope envelope, CancellationToken cancellationToken = default)
     {
         var input = PricingExtractionStreamPayloadReader.Read<Snapshot>(envelope);
         if (input.RateId == Guid.Empty || input.AccountId == Guid.Empty || input.CompanyId == Guid.Empty ||
             input.ActorId == Guid.Empty || input.Version <= 0 || input.Links is null ||
-            (input.Complete && input.Links.Length > 30) || input.Links.Any(l => l.CaseId == Guid.Empty || string.IsNullOrWhiteSpace(l.Idtra)))
+            input.Links.Any(l => l.CaseId == Guid.Empty || string.IsNullOrWhiteSpace(l.Idtra)))
             throw new InvalidOperationException("Invalid Operations binding confirmation.");
         // Preserve Operations' exact identifiers; only the Dynamics payload builder canonicalizes.
-        var ids = input.Complete && input.Links.Length > 0
+        var ids = input.Links.Length > 0
             ? string.Join(", ", input.Links.Select(l => l.Idtra.Trim()))
             : null;
         if (ids is not null && IdtraNumberNormalizer.Parse(ids).Length != input.Links.Length)
@@ -48,12 +48,12 @@ internal sealed class OperationsQuoteBindingConfirmedStreamHandler(
             if (rate is null || rate.ClientAccountId != input.AccountId)
                 throw new InvalidOperationException("Operations binding does not match Pricing identity.");
             var before = PricingAuditSnapshots.From(rate);
-            var confirmedIds = input.Complete ? ids : null;
+            var confirmedIds = ids;
             // A delayed old snapshot must not restore a just-replaced/unlinked override.
-            if (rate.OperationalIdtraOverride && (input.Links.Length != (rate.OperationalIdtraCaseId.HasValue ? 1 : 0) ||
+            if (!input.Individual && rate.OperationalIdtraOverride && (input.Links.Length != (rate.OperationalIdtraCaseId.HasValue ? 1 : 0) ||
                 input.Links.Any(l => l.CaseId != rate.OperationalIdtraCaseId)))
                 confirmedIds = null;
-            if (!rate.ApplyConfirmedOperationsBinding(input.Version, confirmedIds, input.ActorId))
+            if (!rate.ApplyConfirmedOperationsBinding(input.Version, confirmedIds, input.ActorId, input.Individual))
             { await tx.CommitAsync(cancellationToken); return; }
             var after = PricingAuditSnapshots.From(rate);
             await audit.PublishAsync(new PricingAuditEvent(
@@ -64,7 +64,7 @@ internal sealed class OperationsQuoteBindingConfirmedStreamHandler(
             // Only a pristine, never claimed job can be corrected in place.
             // A completed/attempted job retains its payload, ledger key and evidence;
             // a changed binding then requires a separately reconciled UPSERT.
-            if (confirmedIds is not null && rate.Status == RateStatus.AcceptedByClient)
+            if (!input.Individual && input.Complete && confirmedIds is not null && rate.Status == RateStatus.AcceptedByClient)
             {
                 var pristine = await db.DynamicsQuoteSyncJobs.AsNoTracking().SingleOrDefaultAsync(
                     j => j.RateId == rate.Id && j.RevisionNumber == rate.RevisionNumber &&
@@ -79,7 +79,7 @@ internal sealed class OperationsQuoteBindingConfirmedStreamHandler(
                         .ExecuteUpdateAsync(set => set.SetProperty(j => j.PayloadJson, updatedPayload), cancellationToken);
                 }
             }
-            if (input.AllowAutoEnqueue && confirmedIds is not null && rate.Status == RateStatus.AcceptedByClient &&
+            if (!input.Individual && input.AllowAutoEnqueue && confirmedIds is not null && rate.Status == RateStatus.AcceptedByClient &&
                 !await db.DynamicsQuoteSyncJobs.AnyAsync(j => j.RateId == rate.Id, cancellationToken))
             {
                 var payload = JsonSerializer.SerializeToNode(after, new JsonSerializerOptions(JsonSerializerDefaults.Web))!.AsObject();

@@ -983,21 +983,39 @@ public static class RateEndpoints
     }
 
     private static async Task<IResult> SearchOperationsQuotesAsync(
-        string? search, Guid? accountId, ServiceDbContext db, CancellationToken cancellationToken)
+        string? search, Guid? accountId, string? modality, ServiceDbContext db, CancellationToken cancellationToken)
     {
         var term = search?.Trim().ToUpperInvariant();
-        if (term is null || term.Length < 3 || term.Length > 100)
+        if (term is null || term.Length < 3 || term.Length > 100 ||
+            (modality is not null && (!accountId.HasValue || accountId == Guid.Empty || modality.Length > 30)))
             return Results.BadRequest(new { code = "OPERATIONS_QUOTE_SEARCH_REQUIRED" });
-        var query = OperationsAcceptedQuotes(db)
-            .Where(x => x.QuoNumber!.ToUpper().Contains(term));
-        if (accountId.HasValue) query = query.Where(x => x.ClientAccountId == accountId.Value);
-        var rows = await query.OrderByDescending(x => x.AcceptedAtUtc).ThenBy(x => x.Id)
-            .Take(50).Select(x => new {
-                x.Id, x.RateCode, x.QuoNumber, x.ClientName, x.ClientAccountId, x.IdtraNumber,
-                x.PolName, x.PoeName, x.PodName, x.PolCode, x.PoeCode, shipmentMode = x.ShipmentMode.ToString(),
-                status = "AcceptedByClient"
-            }).ToArrayAsync(cancellationToken);
-        return Results.Ok(new { items = rows });
+        var internalId = Guid.TryParse(term, out var id);
+        term = System.Text.RegularExpressions.Regex.Replace(term, @"\s+REV\s*\d+$", "");
+        var accepted = OperationsAcceptedQuotes(db);
+        var matching = accepted.Where(x => internalId ? x.Id == id : x.QuoNumber!.ToUpper().Contains(term));
+        var forCustomer = accountId.HasValue ? matching.Where(x => x.ClientAccountId == accountId.Value) : matching;
+        var ordered = forCustomer.OrderByDescending(x => x.AcceptedAtUtc).ThenBy(x => x.Id);
+        // Filter before the result limit, including legacy air LCL identified by persisted freight and route evidence.
+        var withDetails = ordered.Include(x => x.RateDetails);
+        var candidates = await (modality is null ? withDetails.Take(50) : withDetails)
+            .ToArrayAsync(cancellationToken);
+        var eligible = modality is null ? candidates : candidates.Where(x =>
+            AcceptedQuoteSnapshot.MatchesOperationalModality(x, modality)).Take(50).ToArray();
+        string? reason = null;
+        if (modality is not null && eligible.Length == 0)
+        {
+            reason = candidates.Length > 0 ? "QUOTE_MODALITY_MISMATCH" :
+                await matching.AnyAsync(cancellationToken) ? "QUOTE_CUSTOMER_MISMATCH" :
+                await db.RateHeaders.AsNoTracking().AnyAsync(x => !x.IsDeleted && x.ClientAccountId == accountId &&
+                    (internalId ? x.Id == id : x.QuoNumber != null && x.QuoNumber.ToUpper().Contains(term)), cancellationToken)
+                    ? "QUOTE_NOT_ACCEPTED" : "QUOTE_NOT_FOUND";
+        }
+        return Results.Ok(new { reason, items = eligible.Select(x => new {
+            x.Id, x.RateCode, x.QuoNumber, x.ClientName, x.ClientAccountId,
+            x.IdtraNumber, x.ConfirmedOperationsIdtras, operationalModality = AcceptedQuoteSnapshot.OperationalModality(x),
+            x.PolName, x.PoeName, x.PodName, x.PolCode, x.PoeCode, shipmentMode = x.ShipmentMode.ToString(),
+            status = "AcceptedByClient"
+        }) });
     }
 
     private sealed record OperationsConsolidation(Guid Id, int Number, string Name, bool IsActive,
@@ -2700,7 +2718,8 @@ public static class RateEndpoints
                 acceptedQuoteGroupId,
                 SaleWithdrawalAuthorized: await SaleWithdrawalAuthorization.IsAuthorizedAsync(httpContext, status),
                 ExpectedOperationalIdtraCaseId: request.ExpectedOperationalIdtraCaseId,
-                ExpectedRevisionNumber: operationsRevision.Revision ?? request.ExpectedRevisionNumber
+                ExpectedRevisionNumber: operationsRevision.Revision ?? request.ExpectedRevisionNumber,
+                OperationsRevision: operationsRevision.Revision.HasValue
             ),
             cancellationToken
         );

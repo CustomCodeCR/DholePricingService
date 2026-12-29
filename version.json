@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "4.12.2",
-  "ecosystemVersion": "7.47.26",
-  "releaseId": "DH-20261229-PRICING-RATE-DUPLICATION-74726",
+  "version": "4.12.3",
+  "ecosystemVersion": "7.47.32",
+  "releaseId": "DH-20261229-QUO-IDTRA-74732",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261229-PRICING-RATE-DUPLICATION-74726"
+  "businessReleaseId": "DH-20261229-QUO-IDTRA-74732"
 }

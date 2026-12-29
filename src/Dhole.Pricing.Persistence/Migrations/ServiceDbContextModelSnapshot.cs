@@ -2841,8 +2841,7 @@ namespace Dhole.Pricing.Persistence.Migrations
                         .HasDefaultValue(0L);
 
                     b.Property<string>("ConfirmedOperationsIdtras")
-                        .HasMaxLength(2000)
-                        .HasColumnType("character varying(2000)")
+                        .HasColumnType("text")
                         .HasColumnName("confirmed_operations_idtras");
 
                     b.Property<bool>("OperationalIdtraOverride")

@@ -8,6 +8,7 @@ using Dhole.Pricing.Application.Abstractions.Messaging;
 using Dhole.Pricing.Application.Abstractions.Cache;
 using Dhole.Pricing.Application.Auditing;
 using Dhole.Pricing.Application.Features.Rates.SetRateStatus;
+using Dhole.Pricing.Domain.Rates;
 using Dhole.Pricing.Domain.Rates.Enums;
 using Dhole.Pricing.Persistence.DbContexts;
 using Microsoft.EntityFrameworkCore;
@@ -22,7 +23,12 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
 {
     public string MessageType => "operations.quote-link.requested.v1";
     private sealed record Request(Guid RequestId, Guid CaseId, Guid AccountId, Guid CompanyId,
-        Guid RateId, Guid RequestedBy, string Idtra, string ModalityCode, string[] ExistingIdtras, string? ExpectedPreviousIdtra = null, bool OperationalChange = false, Guid? ExpectedPreviousCaseId = null, bool Unlink = false);
+        Guid RateId, Guid RequestedBy, string Idtra, string ModalityCode, string[] ExistingIdtras, string? ExpectedPreviousIdtra = null, bool OperationalChange = false, Guid? ExpectedPreviousCaseId = null, bool Unlink = false, bool Individual = false, bool Reconcile = false);
+
+    private static bool HasLegacyReference(string? references, string number) =>
+        references?.Split(',').Any(value =>
+            System.Text.RegularExpressions.Regex.IsMatch(value.Trim(),
+                $@"^(?:IDTRA)?(?:999\.)?0*{number}$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)) == true;
 
     public async Task HandleAsync(RedisStreamEnvelope envelope, CancellationToken cancellationToken = default)
     {
@@ -50,14 +56,32 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
             var selected = await db.Database.SqlQueryRaw<Guid>("SELECT parent_rate_id AS \"Value\" FROM pricing.rate_quote_alternatives WHERE rate_id = {0} AND status = 'Selected'", request.RateId).ToArrayAsync(cancellationToken);
             var accepted = rate is { Status: RateStatus.AcceptedByClient, AcceptedAtUtc: not null };
             var reservable = IdtraReservationStatusPolicy.CanReserve(rate?.Status);
-            var reason = rate is null || (!request.OperationalChange && !accepted && !reservable) ||
+            var reason = rate is null || (!request.OperationalChange && !accepted && !reservable) || (request.Individual && !accepted && !request.Unlink) ||
                 string.IsNullOrWhiteSpace(rate.QuoNumber) ||
                 (rate.Status == RateStatus.AcceptedByClient && rate.AcceptedAtUtc is null) ? "QUOTE_NOT_ACCEPTED" :
                 rate.ClientAccountId != request.AccountId ? "QUOTE_CUSTOMER_MISMATCH" :
                 !AcceptedQuoteSnapshot.MatchesOperationalModality(rate, request.ModalityCode) ? "QUOTE_MODALITY_MISMATCH" :
                 memberships.Length > 0 && selected.Length != 1 ? "QUOTE_OPTION_NOT_SELECTED" : null;
+            if (reason is null && request.Reconcile)
+            {
+                var id = IdtraNumberNormalizer.Parse(request.Idtra).Single();
+                var digits = id[IdtraNumberNormalizer.Prefix.Length..].TrimStart('0');
+                var legacy = await db.RateHeaders.AsNoTracking().Where(x => !x.IsDeleted &&
+                    (x.Status == RateStatus.AcceptedByClient || x.Id == request.RateId) &&
+                    ((x.IdtraNumber != null && x.IdtraNumber.Contains(digits)) ||
+                     (x.OperationalIdtraNumber != null && x.OperationalIdtraNumber.Contains(digits))))
+                    .Select(x => new { x.Id, x.IdtraNumber, x.OperationalIdtraNumber }).ToArrayAsync(cancellationToken);
+                var evidence = legacy.Where(x => HasLegacyReference(x.IdtraNumber, digits) ||
+                    HasLegacyReference(x.OperationalIdtraNumber, digits)).Select(x => x.Id).ToArray();
+                if (!evidence.Contains(request.RateId))
+                    reason = "IDTRA_REFERENCE_NOT_REGISTERED";
+                else if (evidence.Length > 1)
+                    reason = "IDTRA_REFERENCE_AMBIGUOUS";
+            }
             string[] ids = [];
-            if (reason is null && request.OperationalChange)
+            if (reason is null && request.Individual)
+                ids = target;
+            else if (reason is null && request.OperationalChange)
             {
                 if (rate!.OperationalIdtraOverride && rate.OperationalIdtraCaseId != request.ExpectedPreviousCaseId ||
                     request.Unlink && request.ExpectedPreviousCaseId != request.CaseId)
@@ -93,19 +117,22 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
             else
             {
                 var before = PricingAuditSnapshots.From(rate!);
-                if (request.OperationalChange)
-                    rate!.SetOperationalIdtra(request.Unlink ? null : request.CaseId, request.Unlink ? null : request.Idtra, request.RequestedBy);
-                else
-                    rate!.SetIdtraNumber(string.Join(", ", ids), request.RequestedBy);
+                if (!request.Individual)
+                {
+                    if (request.OperationalChange)
+                        rate!.SetOperationalIdtra(request.Unlink ? null : request.CaseId, request.Unlink ? null : request.Idtra, request.RequestedBy);
+                    else
+                        rate!.SetIdtraNumber(string.Join(", ", ids), request.RequestedBy);
+                }
                 await audit.PublishAsync(new PricingAuditEvent(
                     EventType: PricingAuditEventTypes.RateHeaderUpdated, Action: PricingAuditActions.Updated,
-                    EntityType: PricingAuditEntityTypes.RateHeader, EntityId: rate.Id,
+                    EntityType: PricingAuditEntityTypes.RateHeader, EntityId: rate!.Id,
                     ActorUserId: request.RequestedBy, Before: before, After: PricingAuditSnapshots.From(rate),
-                    Payload: new { rate.Id, rate.IdtraNumber, request.CaseId, request.RequestId, request.ExpectedPreviousIdtra, request.ExpectedPreviousCaseId, request.OperationalChange, request.Unlink, rate.OperationalIdtraCaseId, rate.OperationalIdtraNumber, Source = request.ExpectedPreviousIdtra is null ? "ManualOperationsQuoteLink" : "ManualOperationsQuoteReplacement" }), cancellationToken);
+                    Payload: new { rate!.Id, rate.IdtraNumber, request.CaseId, request.RequestId, request.ExpectedPreviousIdtra, request.ExpectedPreviousCaseId, request.OperationalChange, request.Unlink, rate.OperationalIdtraCaseId, rate.OperationalIdtraNumber, Source = request.ExpectedPreviousIdtra is null ? "ManualOperationsQuoteLink" : "ManualOperationsQuoteReplacement" }), cancellationToken);
                 var parent = selected.Length == 1 ? selected[0] : rate.Id;
                 if (request.Unlink)
                     await outbox.WriteAsync("pricing.quote-link.unlinked.v1", "pricing.quote-link.unlinked.v1",
-                        new { caseId = request.CaseId, quoteLinkRequestId = request.RequestId, rateId = request.RateId }, correlation, cancellationToken);
+                        new { caseId = request.CaseId, quoteLinkRequestId = request.RequestId, rateId = request.RateId, individual = request.Individual }, correlation, cancellationToken);
                 else if (accepted)
                 {
                     var countries = await AcceptedQuoteSnapshot.ResolveRoadCountriesAsync(rate, catalog, cancellationToken);
