@@ -1,3 +1,7 @@
+## [4.12.3] - 2026-12-29
+
+- Valida y proyecta múltiples IDTRAs confirmados por Operations, conserva referencias legacy y limita las revisiones operativas a su expediente.
+
 ## [4.12.2] - 2026-12-29
 
 - Duplica tarifas y alternativas en borrador, conserva sus costos y valida la nueva vigencia por separado.

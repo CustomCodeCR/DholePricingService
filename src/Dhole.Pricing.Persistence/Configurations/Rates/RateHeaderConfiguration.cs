@@ -29,7 +29,7 @@ internal sealed class RateHeaderConfiguration : EntityTypeConfigurationBase<Rate
         builder.Property(x => x.IdtraNumber).HasMaxLength(2000).IsRequired(false).IsConcurrencyToken();
         builder.Ignore(x => x.EffectiveOperationalIdtra);
         builder.Property(x => x.OperationsBindingVersion).HasDefaultValue(0L).IsConcurrencyToken();
-        builder.Property(x => x.ConfirmedOperationsIdtras).HasMaxLength(2000);
+        builder.Property(x => x.ConfirmedOperationsIdtras).HasColumnType("text");
         builder.Property(x => x.OperationalIdtraOverride).HasDefaultValue(false).IsConcurrencyToken();
         builder.Property(x => x.OperationalIdtraCaseId).IsConcurrencyToken();
         builder.Property(x => x.OperationalIdtraNumber).HasMaxLength(100);

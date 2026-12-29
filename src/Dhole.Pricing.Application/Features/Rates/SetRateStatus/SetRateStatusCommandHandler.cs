@@ -192,27 +192,31 @@ public sealed class SetRateStatusCommandHandler(
                 new { rateId = rate.Id, revision = rate.RevisionNumber, actorId = command.UpdatedBy,
                     observations = command.AcceptanceObservations, existingIdtras = assignedIdtra },
                 correlationId: $"opening-prepare:{rate.Id:N}:r{rate.RevisionNumber}", cancellationToken: cancellationToken);
-            var countries = await AcceptedQuoteSnapshot.ResolveRoadCountriesAsync(rate, catalog, cancellationToken);
-            var costs = await AcceptedQuoteSnapshot.LoadCostReferencesAsync(rate, costRepository, cancellationToken);
-            if (!string.IsNullOrWhiteSpace(assignedIdtra))
+            // Prepared Operations revisions already have a case-scoped delivery.
+            if (!command.OperationsRevision)
             {
-                if (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(assignedIdtra, out var idtras))
-                    logger.LogWarning("Accepted rate {RateId} has an unresolved historical IDTRA; automatic allocation suppressed.", rate.Id);
-                foreach (var idtra in idtras)
-                    await integrationEvents.WriteAsync("pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
+                var countries = await AcceptedQuoteSnapshot.ResolveRoadCountriesAsync(rate, catalog, cancellationToken);
+                var costs = await AcceptedQuoteSnapshot.LoadCostReferencesAsync(rate, costRepository, cancellationToken);
+                if (!string.IsNullOrWhiteSpace(assignedIdtra))
+                {
+                    if (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(assignedIdtra, out var idtras))
+                        logger.LogWarning("Accepted rate {RateId} has an unresolved historical IDTRA; automatic allocation suppressed.", rate.Id);
+                    foreach (var idtra in idtras)
+                        await integrationEvents.WriteAsync("pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
+                            AcceptedQuoteSnapshot.Build(rate, command.QuoteGroupId ?? rate.Id, command.UpdatedBy,
+                                historicalIdtra: idtra, historicalIdtras: idtras, originCountryCode: countries.Origin, destinationCountryCode: countries.Destination, costReferences: costs),
+                            correlationId: $"quote-accepted:{rate.Id:D}:{rate.RevisionNumber}:{idtra}",
+                            cancellationToken: cancellationToken);
+                }
+                else if (!rate.OperationalIdtraOverride)
+                {
+                    await integrationEvents.WriteAsync(
+                        "pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
                         AcceptedQuoteSnapshot.Build(rate, command.QuoteGroupId ?? rate.Id, command.UpdatedBy,
-                            historicalIdtra: idtra, historicalIdtras: idtras, originCountryCode: countries.Origin, destinationCountryCode: countries.Destination, costReferences: costs),
-                        correlationId: $"quote-accepted:{rate.Id:D}:{rate.RevisionNumber}:{idtra}",
+                            originCountryCode: countries.Origin, destinationCountryCode: countries.Destination, costReferences: costs),
+                        correlationId: $"quote-accepted:{rate.Id:D}:{rate.RevisionNumber}",
                         cancellationToken: cancellationToken);
-            }
-            else if (!rate.OperationalIdtraOverride)
-            {
-                await integrationEvents.WriteAsync(
-                    "pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
-                    AcceptedQuoteSnapshot.Build(rate, command.QuoteGroupId ?? rate.Id, command.UpdatedBy,
-                        originCountryCode: countries.Origin, destinationCountryCode: countries.Destination, costReferences: costs),
-                    correlationId: $"quote-accepted:{rate.Id:D}:{rate.RevisionNumber}",
-                    cancellationToken: cancellationToken);
+                }
             }
         }
 
