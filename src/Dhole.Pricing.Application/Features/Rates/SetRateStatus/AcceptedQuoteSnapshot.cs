@@ -115,7 +115,7 @@ public static class AcceptedQuoteSnapshot
             ? "AIR" : "MARITIME";
     }
 
-    public static bool MatchesOperationalModality(RateHeader rate, string operationMode)
+    public static string OperationalModality(RateHeader rate)
     {
         var mode = rate.ShipmentMode.ToString();
         var consolidation = OwnConsolidationReference.Read(rate.RateDetails.Select(detail => detail.Notes));
@@ -125,9 +125,13 @@ public static class AcceptedQuoteSnapshot
         var freight = rate.RateDetails.Where(item => item.CostDetailType.ToString() == "Freight")
             .Select(item => (item.ChargeBasis.ToString(), item.Quantity));
         var transport = AcceptedTransport(mode, rate.PolName, rate.PoeName, ownMaritime, freight, rate.PolCode, rate.PoeCode);
-        var expected = transport == "AIR" ? "AIR" : mode.ToUpperInvariant();
+        return transport == "AIR" ? "AIR" : mode.ToUpperInvariant();
+    }
+
+    public static bool MatchesOperationalModality(RateHeader rate, string operationMode)
+    {
         var actual = operationMode.Trim().ToUpperInvariant();
-        return expected == (actual == "AIRCONSOL" ? "AIR" : actual);
+        return OperationalModality(rate) == (actual == "AIRCONSOL" ? "AIR" : actual);
     }
 
     public static async Task<IReadOnlyDictionary<Guid, Cost>?> LoadCostReferencesAsync(

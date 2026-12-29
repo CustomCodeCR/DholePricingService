@@ -364,10 +364,16 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
 
     // Never overwrite the historical Dynamics reference. This projection is only
     // written by ordered, confirmed Operations snapshots.
-    public bool ApplyConfirmedOperationsBinding(long version, string? idtras, Guid actor)
+    public bool ApplyConfirmedOperationsBinding(long version, string? idtras, Guid actor, bool individual = false)
     {
         if (version <= OperationsBindingVersion) return false;
         OperationsBindingVersion = version;
+        if (individual)
+        {
+            OperationalIdtraOverride = string.IsNullOrWhiteSpace(idtras);
+            OperationalIdtraCaseId = null;
+            OperationalIdtraNumber = null;
+        }
         // The projection stores Operations identifiers, not the Dynamics lookup format.
         if (!string.IsNullOrWhiteSpace(idtras)) _ = IdtraNumberNormalizer.Parse(idtras);
         ConfirmedOperationsIdtras = string.IsNullOrWhiteSpace(idtras) ? null : idtras.Trim();
