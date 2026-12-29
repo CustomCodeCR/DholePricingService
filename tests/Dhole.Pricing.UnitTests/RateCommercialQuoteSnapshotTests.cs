@@ -286,6 +286,18 @@ public sealed class RateCommercialQuoteSnapshotTests
     }
 
     [TestMethod]
+    public void NewDraftAmounts_KeepInitialRevisionAndEvaluateMargin()
+    {
+        var rate = CreateRate();
+        rate.SetAmounts(null, asDraft: true);
+
+        Assert.AreEqual(RateStatus.Draft, rate.Status);
+        Assert.AreEqual(1, rate.RevisionNumber);
+        Assert.IsTrue(rate.RequiredApproval);
+        Assert.IsNull(rate.IdtraNumber);
+    }
+
+    [TestMethod]
     public void DuplicatedUnlinkedQuote_DoesNotInventCrmIdentity()
     {
         var source = CreateRate();
