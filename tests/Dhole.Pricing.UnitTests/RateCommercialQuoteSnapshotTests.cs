@@ -412,6 +412,25 @@ public sealed class RateCommercialQuoteSnapshotTests
         Assert.IsFalse(rate.IsAllInPresentationEffective());
     }
 
+    [TestMethod]
+    public void ConfirmedOperationalProjectionKeepsAllIdentitiesAndRejectsStaleUpdates()
+    {
+        var rate = CreateRate();
+        var actor = Guid.NewGuid();
+        rate.SetIdtraNumber("IDTRA12964", actor);
+        rate.SetOperationalIdtra(Guid.NewGuid(), "IDTRA12964", actor);
+        var idtras = string.Join(", ", Enumerable.Range(12964, 250).Select(number => $"IDTRA{number}"));
+        Assert.IsTrue(rate.ApplyConfirmedOperationsBinding(12, idtras, actor, individual: true));
+        Assert.AreEqual(idtras, rate.ConfirmedOperationsIdtras);
+        Assert.IsFalse(rate.OperationalIdtraOverride);
+        Assert.AreEqual("IDTRA999.12964", rate.IdtraNumber);
+        Assert.IsFalse(rate.ApplyConfirmedOperationsBinding(11, null, actor));
+        Assert.AreEqual(idtras, rate.ConfirmedOperationsIdtras);
+        Assert.IsTrue(rate.ApplyConfirmedOperationsBinding(13, null, actor, individual: true));
+        Assert.IsNull(rate.ConfirmedOperationsIdtras);
+        Assert.IsTrue(rate.OperationalIdtraOverride);
+    }
+
     private static RateHeader CreateRate(string? podCode = null, string? podName = null, string poeCode = "DST", string poeName = "Destino") => RateHeader.Create(
         rateCode: "QUO-TEST1-PARITY", sourceImportFclRateId: null,
         agentId: Guid.NewGuid(), agentName: "Agente", agentCode: "AG",
