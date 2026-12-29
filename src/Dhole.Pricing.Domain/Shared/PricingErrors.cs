@@ -200,7 +200,7 @@ public static class PricingErrors
 
     public static readonly Error RateDuplicateValidityRequired = new(
         "Pricing.RateDuplicateValidityRequired",
-        "Indique las fechas inicial y final de vigencia de la copia."
+        "Indique fechas válidas de inicio y fin de vigencia para la copia."
     );
 
     public static readonly Error RateDuplicateMasterRequired = new(
