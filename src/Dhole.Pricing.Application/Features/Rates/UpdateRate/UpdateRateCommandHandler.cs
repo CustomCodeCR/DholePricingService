@@ -57,10 +57,16 @@ public sealed class UpdateRateCommandHandler(
             return Result.Failure(PricingErrors.RateHeaderNotFound);
         }
 
-        if (string.IsNullOrWhiteSpace(command.UpdateReason))
-        {
+        var wasDraft = rate.Status == RateStatus.Draft;
+        if (command.SaveAsDraft && !wasDraft)
+            return Result.Failure(PricingErrors.RateRevisionChanged);
+
+        if (wasDraft && command.ExpectedRevisionNumber is null)
+            return Result.Failure(PricingErrors.RateUpdateValidationFailed("Indique la revisión actual del borrador."));
+
+        var updateReason = command.UpdateReason?.Trim();
+        if (string.IsNullOrWhiteSpace(updateReason))
             return Result.Failure(PricingErrors.RateUpdateReasonIsRequired);
-        }
 
         // Una tarifa cerrada es inmutable porque representa una decisión comercial final.
         // Una tarifa vencida sí se puede editar para renovar su vigencia; al recalcularla
@@ -656,6 +662,19 @@ public sealed class UpdateRateCommandHandler(
         // La vigencia comercial de la QUO se recibe del wizard: ValidFrom es la
         // fecha de carga/embarque, no la vigencia de la tarifa importada asociada.
         // El flete fuente se verifica como referencia, sin reescribir las fechas.
+        if (wasDraft && !command.SaveAsDraft)
+        {
+            if (string.IsNullOrWhiteSpace(command.ClientName))
+                return Result.Failure(PricingErrors.RateUpdateValidationFailed("Seleccione el cliente de la cotización."));
+            if (!incotermId.HasValue)
+                return Result.Failure(PricingErrors.RateUpdateValidationFailed("Seleccione el Incoterm de la cotización."));
+            if (validFrom == default || validTo == default || validTo < validFrom)
+                return Result.Failure(PricingErrors.RateInvalidValidityRange);
+            var today = TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "America/Costa_Rica").Date;
+            if (validTo.Date < today)
+                return Result.Failure(PricingErrors.RateUpdateValidationFailed("Actualice la fecha de vigencia de la cotización."));
+        }
+
         var sourceImportId = command.SourceImportFclRateId ?? rate.SourceImportFclRateId;
         if (command.ShipmentMode == ShipmentMode.Fcl && sourceImportId.HasValue)
         {
@@ -972,9 +991,13 @@ public sealed class UpdateRateCommandHandler(
             // for explicit confirmation. Existing RateDetail IDs and financial
             // amounts are authoritative; CreateRate still performs catalog sync.
             if (refreshBilling) rate.RefreshAmendmentCargoQuantities();
-            rate.SetAmounts(command.UpdatedBy);
+            rate.SetAmounts(command.UpdatedBy, asDraft: command.SaveAsDraft);
 
-            if (rate.RequiredApproval && command.CanApproveLowMargin)
+            if (wasDraft && !command.SaveAsDraft && rate.TotalSaleAmount <= 0m)
+                return Result.Failure(PricingErrors.RateUpdateValidationFailed(
+                    "Agregue líneas de costos y ventas con un total de venta mayor que cero."));
+
+            if (!wasDraft && rate.RequiredApproval && command.CanApproveLowMargin)
             {
                 automaticApprovalBefore = PricingAuditSnapshots.From(rate);
                 rate.SetApprovalMargin(
@@ -1020,9 +1043,9 @@ public sealed class UpdateRateCommandHandler(
         );
 
         if (commercialStatusBeforeUpdate == RateStatus.AcceptedByClient)
-            rate.BeginRevision(command.UpdatedBy, command.UpdateReason);
+            rate.BeginRevision(command.UpdatedBy, updateReason);
         else
-            rate.AdvanceRevision(command.UpdatedBy, command.UpdateReason);
+            rate.AdvanceRevision(command.UpdatedBy, updateReason);
 
         await audit.PublishAsync(
             new PricingAuditEvent(
@@ -1048,7 +1071,7 @@ public sealed class UpdateRateCommandHandler(
                     rate.RequiredApproval,
                     Status = rate.Status.ToString(),
                     AutomaticallyApprovedLowMargin = automaticallyApprovedLowMargin,
-                    UpdateReason = command.UpdateReason.Trim(),
+                    UpdateReason = updateReason,
                 }
             ),
             cancellationToken

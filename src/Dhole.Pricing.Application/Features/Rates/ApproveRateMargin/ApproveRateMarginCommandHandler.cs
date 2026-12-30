@@ -12,6 +12,7 @@ namespace Dhole.Pricing.Application.Features.Rates.ApproveRateMargin;
 
 public sealed class ApproveRateMarginCommandHandler(
     IRateHeaderRepository rateHeaders,
+    IRateRevisionRepository rateRevisions,
     IPricingAuditService audit,
     IRateHeaderCacheService cache,
     IUnitOfWork unitOfWork
@@ -41,7 +42,11 @@ public sealed class ApproveRateMarginCommandHandler(
 
         try
         {
-            rate.SetApprovalMargin(command.ApprovedBy, isApproved: true);
+            var finalizedDraft = rate.RevisionNumber > 1 &&
+                (await rateRevisions.GetByRateHeaderIdAsync(rate.Id, cancellationToken))
+                    .Any(revision => revision.RevisionNumber == rate.RevisionNumber - 1
+                        && revision.Status == nameof(RateStatus.Draft));
+            rate.SetApprovalMargin(command.ApprovedBy, isApproved: true, openAfterAutomaticApproval: finalizedDraft);
         }
         catch (InvalidOperationException)
         {

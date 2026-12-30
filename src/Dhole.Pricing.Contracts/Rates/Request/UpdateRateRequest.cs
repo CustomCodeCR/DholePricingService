@@ -84,6 +84,7 @@ public sealed record UpdateRateRequest(
     public bool ReplaceExtraDetails { get; init; }
     public Guid? LclGroupAgentId { get; init; }
     public int? ExpectedRevisionNumber { get; init; }
+    public bool SaveAsDraft { get; init; }
     public long? ExpectedOperationsReviewVersion { get; init; }
     public Guid? ModificationRequestId { get; init; }
     public Dhole.Pricing.Contracts.Rates.RateCargoOverrideDto? CargoMeasurements { get; init; }
