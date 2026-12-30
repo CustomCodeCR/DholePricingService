@@ -104,6 +104,8 @@ public sealed class OperationsQuoteSearchPostgresTests
                    ({selected.Id}, {parent.Id}, 'Selected')
             """);
         selected.BeginRevision(account, "Nueva revisión de la opción seleccionada");
+        if (selected.Status == RateStatus.PendingApproval)
+            selected.SetCommercialStatus(RateStatus.RequestedByClient, null, account);
         selected.SetCommercialStatus(RateStatus.AcceptedByClient, null, account, allowDirectClientDecision: true);
         await db.SaveChangesAsync();
 
