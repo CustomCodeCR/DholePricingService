@@ -7,6 +7,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Dhole.Pricing.IntegrationTests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="CustomCodeFramework.Core" Version="0.2.0" />
     <PackageReference Include="CustomCodeFramework.Messaging" Version="0.2.0" />
     <PackageReference Include="CustomCodeFramework.Messaging.Outbox" Version="0.2.0" />

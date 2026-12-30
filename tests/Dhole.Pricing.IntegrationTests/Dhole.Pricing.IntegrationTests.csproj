@@ -20,6 +20,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Dhole.Pricing.Workers\Dhole.Pricing.Workers.csproj" />
     <ProjectReference Include="..\..\src\Dhole.Pricing.Api\Dhole.Pricing.Api.csproj" />
     <ProjectReference Include="..\..\src\Dhole.Pricing.Infrastructure\Dhole.Pricing.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\Dhole.Pricing.Persistence\Dhole.Pricing.Persistence.csproj" />
