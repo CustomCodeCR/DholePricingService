@@ -99,6 +99,7 @@ public sealed record RateDto(
     public Guid? OperationalIdtraCaseId { get; init; }
     public string? OperationalIdtraNumber { get; init; }
     public string? ConfirmedOperationsIdtras { get; init; }
+    public Guid? OperationsLinkAccountId { get; init; }
     public string? OperationsLinkReason { get; init; }
     public string? OperationsLinkModality { get; init; }
     public long OperationsBindingVersion { get; init; }

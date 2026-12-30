@@ -1,3 +1,4 @@
+using Dhole.Pricing.Infrastructure.Crm;
 using System.Net;
 using System.Net.Http.Json;
 using System.Security.Claims;
@@ -34,13 +35,36 @@ public sealed class OperationsQuoteSearchPostgresTests
         }
     }
 
+    private sealed class CrmIdentity(Guid account, Guid alias) : HttpMessageHandler
+    {
+        public bool Unavailable { get; set; }
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (Unavailable) return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(request.RequestUri!.Query);
+            var reference = Guid.Parse(query["referenceId"].ToString());
+            var lead = Guid.Parse(query["leadId"].ToString());
+            var canonical = reference == alias || lead == alias ? account : reference;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new { accountId = canonical, aliases = canonical == account ? new[] { alias } : [] })
+            });
+        }
+    }
+
     [TestMethod]
     public async Task ResolvesCommercialNumberRevisionAndEligibilityWithoutExposingOtherAccounts()
     {
         var connection = Environment.GetEnvironmentVariable("DHOLE_TEST_PRICING_POSTGRES");
         if (string.IsNullOrWhiteSpace(connection)) Assert.Inconclusive("Set DHOLE_TEST_PRICING_POSTGRES to a dedicated test database.");
 
+        var account = Guid.NewGuid();
+        var lead = Guid.NewGuid();
+        var crm = new CrmIdentity(account, lead);
         var builder = WebApplication.CreateBuilder();
+        builder.Configuration["Crm:OperationsAcceptance:ProjectionKey"] = "test";
+        builder.Services.AddSingleton(new OperationsAccountIdentityClient(
+            new HttpClient(crm) { BaseAddress = new Uri("http://crm.test") }, builder.Configuration));
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Services.AddDbContext<ServiceDbContext>(options => options.UseNpgsql(connection));
         builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, TestAuth>("test", _ => { });
@@ -51,7 +75,6 @@ public sealed class OperationsQuoteSearchPostgresTests
         app.UseAuthorization();
         RateEndpoints.MapOperationsQuoteSearch(app.MapGroup("/api/pricing/operations-quotes").RequireAuthorization());
 
-        var account = Guid.NewGuid();
         var date = DateTime.UtcNow.Date.AddDays(-10);
         RateHeader CreateRate(string number, Guid customer, ShipmentMode mode = ShipmentMode.Fcl)
         {
@@ -61,7 +84,8 @@ public sealed class OperationsQuoteSearchPostgresTests
                 Guid.NewGuid(), "Contenedor", "40HC", Guid.NewGuid(), "FOB", "FOB", Guid.NewGuid(),
                 "Dólar", "USD", 0, date, date.AddDays(1), 1, "DEQUIPOS (fixture)", "IDTRA999.12964",
                 number, null, null, null, null, RateType.Spot, null);
-            rate.ConfigureClientAccount(customer);
+            if (customer == lead) rate.ConfigureClientLead(customer);
+            else rate.ConfigureClientAccount(customer);
             rate.ConfigureShipment(mode, 1, 1, 100m, 1m, 167m, null, null);
             return rate;
         }
@@ -75,7 +99,7 @@ public sealed class OperationsQuoteSearchPostgresTests
                 rate_id uuid PRIMARY KEY, parent_rate_id uuid NOT NULL, status text NOT NULL
             )
             """);
-        var quote = CreateRate("QUO-00000-000727", account);
+        var quote = CreateRate("QUO-00000-000727", lead);
         var otherSeries = CreateRate("QUO-00001-000727", account);
         var excludedPartial = CreateRate("QUO-00000-072727", account);
         var missingDate = CreateRate("QUO-00000-000731", account);
@@ -83,12 +107,13 @@ public sealed class OperationsQuoteSearchPostgresTests
         var parent = CreateRate("QUO-00000-000733-A", account);
         var selected = CreateRate("QUO-00000-000733-B", account);
         var wrongCustomer = CreateRate("QUO-00000-000734", Guid.NewGuid());
+        var homonym = CreateRate("QUO-00000-000736", Guid.NewGuid());
         var air = CreateRate("QUO-00000-000735", account, ShipmentMode.AirConsol);
         for (var revision = 1; revision < 10; revision++)
             quote.AdvanceRevision(null);
         missingDate.AdvanceRevision(null);
-        db.RateHeaders.AddRange(quote, otherSeries, excludedPartial, missingDate, unselected, parent, selected, wrongCustomer, air);
-        foreach (var rate in new[] { quote, otherSeries, excludedPartial, missingDate, unselected, selected, air })
+        db.RateHeaders.AddRange(quote, otherSeries, excludedPartial, missingDate, unselected, parent, selected, wrongCustomer, homonym, air);
+        foreach (var rate in new[] { quote, otherSeries, excludedPartial, missingDate, unselected, selected, homonym, air })
         {
             db.Entry(rate).Property(row => row.Status).CurrentValue = RateStatus.AcceptedByClient;
             db.Entry(rate).Property(row => row.AcceptedAtUtc).CurrentValue = rate == missingDate ? null : date;
@@ -135,6 +160,7 @@ public sealed class OperationsQuoteSearchPostgresTests
             Assert.AreEqual(term.Length <= 6 ? 2 : 1, Items(result).GetArrayLength());
             var row = Items(result)[0];
             Assert.AreEqual(quote.Id, row.GetProperty("id").GetGuid());
+            Assert.AreEqual(account, row.GetProperty("clientAccountId").GetGuid());
             Assert.AreEqual(10, row.GetProperty("revisionNumber").GetInt32());
             Assert.AreEqual("IDTRA999.12964", row.GetProperty("idtraNumber").GetString());
             Console.WriteLine($"GET {Path(term)} HTTP 200: {result.GetRawText()}");
@@ -148,7 +174,17 @@ public sealed class OperationsQuoteSearchPostgresTests
         Assert.AreEqual("QUOTE_NOT_AVAILABLE_FOR_ACCOUNT", Reason(protectedResult));
         Assert.AreEqual(0, Items(protectedResult).GetArrayLength());
         Assert.AreEqual("QUOTE_NOT_AVAILABLE_FOR_ACCOUNT", Reason(await Search(Guid.NewGuid().ToString())));
-        Assert.AreEqual("QUOTE_CUSTOMER_MISMATCH", Reason(await Search(quote.Id.ToString(), customer: Guid.NewGuid())));
+        Assert.AreEqual("QUOTE_NOT_AVAILABLE_FOR_ACCOUNT", Reason(await Search(quote.Id.ToString(), customer: Guid.NewGuid())));
+        Assert.AreEqual("QUOTE_NOT_AVAILABLE_FOR_ACCOUNT", Reason(await Search(homonym.Id.ToString())));
+        Assert.AreEqual(quote.Id, Items(await Search(quote.Id.ToString(), customer: lead))[0].GetProperty("id").GetGuid());
+        crm.Unavailable = true;
+        using (var offline = await client.GetAsync(Path("727")))
+        {
+            Assert.AreEqual(HttpStatusCode.ServiceUnavailable, offline.StatusCode);
+            Assert.AreEqual("CRM_IDENTITY_UNAVAILABLE",
+                (await offline.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+        }
+        crm.Unavailable = false;
         Assert.AreEqual("QUOTE_MODALITY_MISMATCH", Reason(await Search("727", "LCL")));
         Assert.AreEqual(air.Id, Items(await Search(air.Id.ToString(), "AIR"))[0].GetProperty("id").GetGuid());
 

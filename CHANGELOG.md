@@ -1,3 +1,7 @@
+## [4.12.5] - 2026-12-29
+
+- Resuelve la identidad CRM de las cotizaciones y expedientes antes de buscar o confirmar vínculos QUO–IDTRA.
+
 ## [4.12.4] - 2026-12-29
 
 - Localiza la QUO comercial por número o UUID y distingue elegibilidad, cliente, modalidad y alternativa.
