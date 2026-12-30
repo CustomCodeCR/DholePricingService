@@ -1,3 +1,4 @@
+using Dhole.Pricing.Infrastructure.Crm;
 using System.Data;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -18,7 +19,7 @@ namespace Dhole.Pricing.Worker.Streams;
 /// are persisted atomically. Previous delivery attempts are never overwritten.</summary>
 internal sealed class OperationsQuoteBindingConfirmedStreamHandler(
     ServiceDbContext db, IPricingAuditService audit, IRateHeaderCacheService cache,
-    ILogger<OperationsQuoteBindingConfirmedStreamHandler> logger) : IRedisStreamMessageHandler
+    ILogger<OperationsQuoteBindingConfirmedStreamHandler> logger, OperationsAccountIdentityClient crm) : IRedisStreamMessageHandler
 {
     public string MessageType => "operations.quote-binding.confirmed.v1";
     private sealed record Link(Guid CaseId, string Idtra);
@@ -45,8 +46,18 @@ internal sealed class OperationsQuoteBindingConfirmedStreamHandler(
             await db.Database.SqlQueryRaw<Guid>("SELECT id AS \"Value\" FROM pricing.\"RateHeaders\" WHERE id = {0} FOR UPDATE", input.RateId).ToArrayAsync(cancellationToken);
             var rate = await db.RateHeaders.Include(x => x.RateContainers).Include(x => x.RateDetails)
                 .Include(x => x.RateServices).AsSplitQuery().SingleOrDefaultAsync(x => x.Id == input.RateId && !x.IsDeleted, cancellationToken);
-            if (rate is null || rate.ClientAccountId != input.AccountId)
-                throw new InvalidOperationException("Operations binding does not match Pricing identity.");
+            if (rate is null)
+                throw new InvalidOperationException("Operations binding does not match a Pricing quote.");
+            if (input.Individual || rate.ClientAccountId != input.AccountId)
+            {
+                var pricing = await crm.ResolveAsync(rate.ClientAccountId, rate.ClientLeadId, cancellationToken);
+                var operations = rate.ClientAccountId == input.AccountId && !rate.ClientLeadId.HasValue
+                    ? pricing : await crm.ResolveAsync(input.AccountId, null, cancellationToken);
+                if (!pricing.Available || !operations.Available)
+                    throw new HttpRequestException("CRM identity resolution is temporarily unavailable.");
+                if (pricing.Reason is not null || operations.Reason is not null || pricing.AccountId != operations.AccountId)
+                    throw new InvalidOperationException("Operations binding does not match canonical Pricing identity.");
+            }
             var before = PricingAuditSnapshots.From(rate);
             var confirmedIds = ids;
             // A delayed old snapshot must not restore a just-replaced/unlinked override.
