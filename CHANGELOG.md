@@ -1,3 +1,7 @@
+## [4.12.7] - 2026-12-30
+
+- Recalcula volumen cobrable y costos LCL a partir de la evidencia operativa, incluso en borradores existentes.
+
 ## [4.12.6] - 2026-12-30
 
 - Reemite confirmaciones QUO–IDTRA con identidad comercial y evidencia verificada.
