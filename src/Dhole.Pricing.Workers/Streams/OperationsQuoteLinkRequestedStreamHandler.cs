@@ -56,10 +56,11 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
             var selected = await db.Database.SqlQueryRaw<Guid>("SELECT parent_rate_id AS \"Value\" FROM pricing.rate_quote_alternatives WHERE rate_id = {0} AND status = 'Selected'", request.RateId).ToArrayAsync(cancellationToken);
             var accepted = rate is { Status: RateStatus.AcceptedByClient, AcceptedAtUtc: not null };
             var reservable = IdtraReservationStatusPolicy.CanReserve(rate?.Status);
-            var reason = rate is null || (!request.OperationalChange && !accepted && !reservable) || (request.Individual && !accepted && !request.Unlink) ||
-                string.IsNullOrWhiteSpace(rate.QuoNumber) ||
-                (rate.Status == RateStatus.AcceptedByClient && rate.AcceptedAtUtc is null) ? "QUOTE_NOT_ACCEPTED" :
+            var reason = rate is null || string.IsNullOrWhiteSpace(rate.QuoNumber) ? "QUOTE_NOT_ACCEPTED" :
                 rate.ClientAccountId != request.AccountId ? "QUOTE_CUSTOMER_MISMATCH" :
+                rate.Status == RateStatus.AcceptedByClient && rate.AcceptedAtUtc is null ? "QUOTE_ACCEPTANCE_DATE_MISSING" :
+                (!request.OperationalChange && !accepted && !reservable) || (request.Individual && !accepted && !request.Unlink)
+                    ? "QUOTE_NOT_ACCEPTED" :
                 !AcceptedQuoteSnapshot.MatchesOperationalModality(rate, request.ModalityCode) ? "QUOTE_MODALITY_MISMATCH" :
                 memberships.Length > 0 && selected.Length != 1 ? "QUOTE_OPTION_NOT_SELECTED" : null;
             if (reason is null && request.Reconcile)

@@ -1,3 +1,7 @@
+## [4.12.4] - 2026-12-29
+
+- Localiza la QUO comercial por número o UUID y distingue elegibilidad, cliente, modalidad y alternativa.
+
 ## [4.12.3] - 2026-12-29
 
 - Valida y proyecta múltiples IDTRAs confirmados por Operations, conserva referencias legacy y limita las revisiones operativas a su expediente.
