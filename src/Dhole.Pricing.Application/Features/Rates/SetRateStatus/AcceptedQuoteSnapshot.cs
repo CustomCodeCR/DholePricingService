@@ -139,7 +139,7 @@ public static class AcceptedQuoteSnapshot
         costs is null ? null : await costs.GetOperationalReferencesAsync(
             rate.RateDetails.Select(x => x.CostId).OfType<Guid>().Distinct().ToArray(), ct);
 
-    public static object Build(RateHeader rate, Guid quoteId, Guid? acceptedActor, Guid? historicalActor = null, string? historicalIdtra = null, IReadOnlyList<string>? historicalIdtras = null, Guid? manualCaseId = null, Guid? quoteLinkRequestId = null, IReadOnlyList<Guid>? recoveredDocumentStorageIds = null, string? originCountryCode = null, string? destinationCountryCode = null, IReadOnlyDictionary<Guid, Cost>? costReferences = null)
+    public static object Build(RateHeader rate, Guid quoteId, Guid? acceptedActor, Guid? historicalActor = null, string? historicalIdtra = null, IReadOnlyList<string>? historicalIdtras = null, Guid? manualCaseId = null, Guid? quoteLinkRequestId = null, IReadOnlyList<Guid>? recoveredDocumentStorageIds = null, string? originCountryCode = null, string? destinationCountryCode = null, IReadOnlyDictionary<Guid, Cost>? costReferences = null, bool confirmationReplay = false)
     {
         var commercial = RateCommercialQuoteSnapshot.Create(rate);
         // Snapshot only persisted commercial evidence. No tariff or amount is recomputed here.
@@ -171,6 +171,7 @@ public static class AcceptedQuoteSnapshot
                     historicalIdtras = historicalIdtras,
                     manualCaseId,
                     quoteLinkRequestId,
+                    confirmationReplay,
                     quoteNumber = rate.QuoNumber,
                     commercialRevision = rate.RevisionNumber,
                     acceptedAtUtc = rate.AcceptedAtUtc,
