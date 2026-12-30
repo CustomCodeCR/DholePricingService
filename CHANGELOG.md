@@ -1,3 +1,7 @@
+## [4.12.9] - 2026-12-30
+
+- Expone el desglose financiero de la revisión vinculada con las proyecciones de Pricing.
+
 ## [4.12.8] - 2026-12-30
 
 - Finaliza borradores de cotización por el flujo existente, conserva las aprobaciones de margen y detecta revisiones concurrentes.
