@@ -1,3 +1,7 @@
+## [4.12.8] - 2026-12-30
+
+- Finaliza borradores de cotización por el flujo existente, conserva las aprobaciones de margen y detecta revisiones concurrentes.
+
 ## [4.12.7] - 2026-12-30
 
 - Recalcula volumen cobrable y costos LCL a partir de la evidencia operativa, incluso en borradores existentes.
