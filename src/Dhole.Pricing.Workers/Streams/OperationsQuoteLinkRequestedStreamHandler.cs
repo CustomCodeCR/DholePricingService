@@ -25,7 +25,7 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
 {
     public string MessageType => "operations.quote-link.requested.v1";
     private sealed record Request(Guid RequestId, Guid CaseId, Guid AccountId, Guid CompanyId,
-        Guid RateId, Guid RequestedBy, string Idtra, string ModalityCode, string[] ExistingIdtras, string? ExpectedPreviousIdtra = null, bool OperationalChange = false, Guid? ExpectedPreviousCaseId = null, bool Unlink = false, bool Individual = false, bool Reconcile = false);
+        Guid RateId, Guid RequestedBy, string Idtra, string ModalityCode, string[] ExistingIdtras, string? ExpectedPreviousIdtra = null, bool OperationalChange = false, Guid? ExpectedPreviousCaseId = null, bool Unlink = false, bool Individual = false, bool Reconcile = false, string? TraceId = null);
 
     private static bool HasLegacyReference(string? references, string number) =>
         references?.Split(',').Any(value =>
@@ -64,17 +64,16 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
                     ? "QUOTE_NOT_ACCEPTED" :
                 !AcceptedQuoteSnapshot.MatchesOperationalModality(rate, request.ModalityCode) ? "QUOTE_MODALITY_MISMATCH" :
                 memberships.Length > 0 && selected.Length != 1 ? "QUOTE_OPTION_NOT_SELECTED" : null;
+            OperationsAccountIdentityClient.Resolution? pricing = null;
+            OperationsAccountIdentityClient.Resolution? operations = null;
             if (reason is null)
             {
-                var pricing = await crm.ResolveAsync(rate!.ClientAccountId, rate.ClientLeadId, cancellationToken);
-                var operations = rate.ClientAccountId == request.AccountId && !rate.ClientLeadId.HasValue
+                pricing = await crm.ResolveAsync(rate!.ClientAccountId, rate.ClientLeadId, cancellationToken);
+                operations = rate.ClientAccountId == request.AccountId && !rate.ClientLeadId.HasValue
                     ? pricing : await crm.ResolveAsync(request.AccountId, null, cancellationToken);
                 reason = !pricing.Available || !operations.Available ? "CRM_IDENTITY_UNAVAILABLE" :
                     pricing.Reason ?? operations.Reason ??
                     (pricing.AccountId != operations.AccountId ? "QUOTE_CUSTOMER_MISMATCH" : null);
-                logger.LogInformation("Quote link {TraceId}: RateId {RateId}, CaseId {CaseId}, PricingAccountId {PricingAccountId}, OperationsAccountId {OperationsAccountId}, PricingCanonical {PricingCanonical}, OperationsCanonical {OperationsCanonical}, result {Reason}",
-                    Activity.Current?.TraceId.ToString() ?? correlation, request.RateId, request.CaseId, rate.ClientAccountId,
-                    request.AccountId, pricing.AccountId, operations.AccountId, reason ?? "ELIGIBLE");
             }
             if (reason is null && request.Reconcile)
             {
@@ -123,6 +122,9 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
                 if (!AcceptedQuoteSnapshot.TryReadHistoricalIdtras(csv, out ids) || ids.Length > 30)
                     reason = "QUOTE_IDTRA_LIST_CONFLICT";
             }
+            logger.LogInformation("Quote link {TraceId}: RateId {RateId}, CaseId {CaseId}, PricingAccountId {PricingAccountId}, OperationsAccountId {OperationsAccountId}, PricingCanonical {PricingCanonical}, OperationsCanonical {OperationsCanonical}, result {Reason}",
+                request.TraceId ?? Activity.Current?.TraceId.ToString() ?? correlation, request.RateId, request.CaseId,
+                rate?.ClientAccountId, request.AccountId, pricing?.AccountId, operations?.AccountId, reason ?? "ELIGIBLE");
             if (reason is not null)
             {
                 await outbox.WriteAsync("pricing.quote-link.rejected.v1", "pricing.quote-link.rejected.v1",
