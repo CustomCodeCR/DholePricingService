@@ -3,6 +3,7 @@ using Dhole.Pricing.Api.Endpoints;
 using Dhole.Pricing.Application.Abstractions.Messaging;
 using Dhole.Pricing.Application.Abstractions.Services;
 using Dhole.Pricing.Persistence.DbContexts;
+using Dhole.Pricing.Domain.Costs.Enums;
 using Dhole.Pricing.Domain.Rates;
 using Dhole.Pricing.Domain.Rates.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -88,7 +89,7 @@ public sealed class OperationsRevisionRecoveryWorker(
         var candidates = await (
             from review in db.OperationsReviewRequests.AsNoTracking()
             join rate in db.RateHeaders.AsNoTracking() on review.AcceptedOptionId equals (Guid?)rate.Id
-            where review.Status == "REVISION_REQUIRED" && review.ServiceCode == "QUOTE_DISCREPANCY" &&
+            where (review.Status == "REVISION_REQUIRED" || review.Status == "PENDING_REVIEW") && review.ServiceCode == "QUOTE_DISCREPANCY" &&
                   review.PreparedRevisionNumber == rate.RevisionNumber &&
                   (review.LockExpiresAtUtc == null || review.LockExpiresAtUtc <= now) &&
                   review.WorkStatus != "AwaitingOperations" && review.WorkStatus != "CorrectionRequested" &&
@@ -103,7 +104,7 @@ public sealed class OperationsRevisionRecoveryWorker(
                 await using var attempt = scopeFactory.CreateAsyncScope();
                 var context = attempt.ServiceProvider.GetRequiredService<ServiceDbContext>();
                 var review = await context.OperationsReviewRequests.SingleOrDefaultAsync(row => row.Id == id, ct);
-                if (review is not { Status: "REVISION_REQUIRED", AcceptedOptionId: Guid rateId, PreparedRevisionNumber: int revision } ||
+                if (review is not { Status: "REVISION_REQUIRED" or "PENDING_REVIEW", AcceptedOptionId: Guid rateId, PreparedRevisionNumber: int revision } ||
                     review.LockExpiresAtUtc > DateTimeOffset.UtcNow || review.WorkStatus is "AwaitingOperations" or "CorrectionRequested" ||
                     OperationsLclVolume.Read(review.EvidenceJson) is not { } evidence) continue;
                 var rate = await context.RateHeaders.Include(row => row.RateDetails)
@@ -114,13 +115,16 @@ public sealed class OperationsRevisionRecoveryWorker(
                     await context.OperationsReviewRequests.AnyAsync(row => row.Id != id && row.AcceptedOptionId == rateId &&
                         row.PreparedRevisionNumber == revision && (row.Status == "REVISION_REQUIRED" || row.Status == "PENDING_REVIEW"), ct)) continue;
                 var measures = evidence.Calculate(rate.TotalWeightKg, rate.KgPerCbm);
-                if (measures == rate.GetCargoMeasurements()) continue;
+                if (measures == rate.GetCargoMeasurements() &&
+                    rate.TotalVolumeCbm == Math.Round(measures.PhysicalVolumeCbm, 6, MidpointRounding.AwayFromZero) &&
+                    rate.TotalWeightKg == Math.Round(measures.PhysicalWeightKg, 4, MidpointRounding.AwayFromZero) &&
+                    rate.RateDetails.Where(line => line.ChargeBasis == ChargeBasis.PerChargeableCbm)
+                        .All(line => line.Quantity == Math.Round(rate.ResolveChargeQuantity(line.ChargeBasis), 6, MidpointRounding.AwayFromZero))) continue;
                 rate.ConfigureShipment(rate.ShipmentMode, rate.TotalPackages, rate.TotalPallets,
                     measures.PhysicalWeightKg, measures.PhysicalVolumeCbm, rate.KgPerCbm,
                     measures.Store(rate.GetCargoLinesJson()), updatedBy: null, chargeableVolumeCbm: measures.ChargeableVolumeCbm);
                 rate.RefreshAmendmentCargoQuantities();
                 rate.SetAmounts(null);
-                rate.MarkExpired(DateTime.UtcNow, null);
                 review.Version++;
                 review.WorkVersion++;
                 await context.SaveChangesAsync(ct);

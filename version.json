@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "4.12.6",
-  "ecosystemVersion": "7.47.38",
-  "releaseId": "DH-20261230-QUO-IDTRA-CONFIRMATION-74738",
+  "version": "4.12.7",
+  "ecosystemVersion": "7.47.39",
+  "releaseId": "DH-20261230-LCL-CHARGEABLE-VOLUME-74739",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261230-QUO-IDTRA-CONFIRMATION-74738"
+  "businessReleaseId": "DH-20261230-LCL-CHARGEABLE-VOLUME-74739"
 }
