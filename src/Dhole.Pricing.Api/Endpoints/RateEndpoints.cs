@@ -1,3 +1,4 @@
+using Dhole.Pricing.Infrastructure.Crm;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using Dhole.Pricing.Application.Abstractions.Reports;
@@ -992,10 +993,9 @@ public static class RateEndpoints
         db.RateHeaders.AsNoTracking().Where(rate => !rate.IsDeleted && rate.QuoNumber != null && rate.QuoNumber != "" &&
             !(rate.RateType == RateType.Tariff && rate.ClientName != null && rate.ClientName.ToLower().Contains("tarifario")));
 
-    private sealed record OperationsQuoteEvidence(Guid Id, Guid? AccountId, bool Accepted, bool Dated, bool Selected)
+    private sealed record OperationsQuoteEvidence(Guid Id, Guid? AccountId, Guid? LeadId, bool Accepted, bool Dated, bool Selected)
     {
-        public string? Reason => !AccountId.HasValue || AccountId == Guid.Empty ? "QUOTE_CUSTOMER_MISMATCH" :
-            !Accepted ? "QUOTE_NOT_ACCEPTED" : !Dated ? "QUOTE_ACCEPTANCE_DATE_MISSING" :
+        public string? Reason => !Accepted ? "QUOTE_NOT_ACCEPTED" : !Dated ? "QUOTE_ACCEPTANCE_DATE_MISSING" :
             !Selected ? "QUOTE_OPTION_NOT_SELECTED" : null;
     }
 
@@ -1005,13 +1005,13 @@ public static class RateEndpoints
         var unselected = db.Database.SqlQueryRaw<Guid>("""
             SELECT rate_id AS "Value" FROM pricing.rate_quote_alternatives WHERE status <> 'Selected'
             """);
-        return quotes.Select(rate => new OperationsQuoteEvidence(rate.Id, rate.ClientAccountId,
+        return quotes.Select(rate => new OperationsQuoteEvidence(rate.Id, rate.ClientAccountId, rate.ClientLeadId,
             rate.Status == RateStatus.AcceptedByClient, rate.AcceptedAtUtc.HasValue, !unselected.Contains(rate.Id)));
     }
 
     private static async Task<IResult> SearchOperationsQuotesAsync(
         string? search, Guid? accountId, string? modality, ServiceDbContext db, HttpContext http,
-        ILoggerFactory loggerFactory, CancellationToken cancellationToken)
+        OperationsAccountIdentityClient crm, ILoggerFactory loggerFactory, CancellationToken cancellationToken)
     {
         var term = search?.Trim().ToUpperInvariant();
         if (term is null || term.Length == 0 || term.Length > 100 ||
@@ -1041,35 +1041,67 @@ public static class RateEndpoints
             matching = quotes.Where(rate => Regex.IsMatch(rate.QuoNumber!.ToUpper().Trim(), pattern));
         }
 
+        var logger = loggerFactory.CreateLogger("Dhole.Pricing.OperationsQuoteSearch");
+        var traceId = System.Diagnostics.Activity.Current?.TraceId.ToString() ?? http.TraceIdentifier;
+        http.Response.Headers.CacheControl = "private, no-store";
+        OperationsAccountIdentityClient.Resolution? requested = null;
+        if (accountId.HasValue)
+        {
+            requested = await crm.ResolveAsync(accountId, null, cancellationToken);
+            if (requested.Reason is { } failure)
+            {
+                logger.LogWarning("Operations quote search {TraceId}: OperationsAccountId {OperationsAccountId}, resolution {Reason}",
+                    traceId, accountId, failure);
+                return Results.Json(new { reason = failure, code = failure, traceId, items = Array.Empty<object>() },
+                    statusCode: requested.Available ? 200 : 503);
+            }
+            var references = requested.Aliases.Append(requested.AccountId).ToArray();
+            matching = matching.Where(row =>
+                row.ClientAccountId.HasValue && references.Contains(row.ClientAccountId.Value) ||
+                row.ClientLeadId.HasValue && references.Contains(row.ClientLeadId.Value));
+        }
+
         var evidence = await OperationsQuoteEvidenceFor(db, matching).ToArrayAsync(cancellationToken);
-        var scoped = evidence.Where(row => !accountId.HasValue || row.AccountId == accountId).ToArray();
+        var resolutions = new Dictionary<(Guid?, Guid?), OperationsAccountIdentityClient.Resolution>();
+        var canonical = new Dictionary<Guid, Guid>();
+        var scoped = new List<OperationsQuoteEvidence>();
+        foreach (var row in evidence)
+        {
+            var key = (row.AccountId, row.LeadId);
+            if (!resolutions.TryGetValue(key, out var resolved))
+                resolutions[key] = resolved = await crm.ResolveAsync(row.AccountId, row.LeadId, cancellationToken);
+            logger.LogInformation("Operations quote search {TraceId}: RateId {RateId}, PricingAccountId {PricingAccountId}, OperationsAccountId {OperationsAccountId}, PricingCanonical {PricingCanonical}, OperationsCanonical {OperationsCanonical}, resolution {Reason}",
+                traceId, row.Id, row.AccountId, accountId, resolved.AccountId, requested?.AccountId, resolved.Reason);
+            if (!resolved.Available)
+                return Results.Json(new { code = resolved.Reason, traceId }, statusCode: 503);
+            if (resolved.Reason is not null || (requested is not null && resolved.AccountId != requested.AccountId))
+                continue;
+            canonical[row.Id] = resolved.AccountId;
+            scoped.Add(row);
+        }
         var ids = scoped.Where(row => row.Reason is null).Select(row => row.Id).ToArray();
         RateHeader[] candidates = ids.Length == 0 ? [] : await quotes.Where(rate => ids.Contains(rate.Id))
             .Include(rate => rate.RateDetails).ToArrayAsync(cancellationToken);
         var matchingModality = candidates.Where(rate => modality is null || AcceptedQuoteSnapshot.MatchesOperationalModality(rate, modality)).ToArray();
         var eligible = matchingModality.OrderByDescending(rate => rate.RevisionNumber).ThenByDescending(rate => rate.AcceptedAtUtc).ThenBy(rate => rate.Id)
-            .DistinctBy(rate => (rate.ClientAccountId, Regex.Replace(rate.QuoNumber!.Trim().ToUpperInvariant(), QuoteRevisionSuffix, "")))
+            .DistinctBy(rate => (canonical[rate.Id], Regex.Replace(rate.QuoNumber!.Trim().ToUpperInvariant(), QuoteRevisionSuffix, "")))
             .Take(50).ToArray();
 
         var internalReason = eligible.Length > 0 ? null : candidates.Length > 0 ? "QUOTE_MODALITY_MISMATCH" :
             scoped.Any(row => row.Accepted && row.Dated && !row.Selected) ? "QUOTE_OPTION_NOT_SELECTED" :
             scoped.Any(row => row.Accepted && !row.Dated) ? "QUOTE_ACCEPTANCE_DATE_MISSING" :
-            scoped.Length > 0 ? scoped[0].Reason :
-            evidence.Length > 0 ? "QUOTE_CUSTOMER_MISMATCH" : "QUOTE_NOT_FOUND";
-        // Non-eligible quotes outside the supplied account are invisible to the operational search.
-        var reason = accountId.HasValue && scoped.Length == 0 && !evidence.Any(row => row.Reason is null)
-            ? "QUOTE_NOT_AVAILABLE_FOR_ACCOUNT" : internalReason;
+            scoped.Count > 0 ? scoped[0].Reason : "QUOTE_NOT_FOUND";
+        var reason = accountId.HasValue && scoped.Count == 0 ? "QUOTE_NOT_AVAILABLE_FOR_ACCOUNT" : internalReason;
 
-        var traceId = System.Diagnostics.Activity.Current?.TraceId.ToString() ?? http.TraceIdentifier;
-        loggerFactory.CreateLogger("Dhole.Pricing.OperationsQuoteSearch").LogInformation(
+        logger.LogInformation(
             "Operations quote search {TraceId} {SearchFormat}: {CommercialMatches} commercial matches, {AccountMatches} account matches, {AcceptedMatches} accepted, {DatedMatches} with acceptance date, {SelectedMatches} with eligible option, {ModalityMatches} matching modality, result {Reason}",
             traceId, format,
-            evidence.Length, scoped.Length, scoped.Count(row => row.Accepted), scoped.Count(row => row.Dated),
+            evidence.Length, scoped.Count, scoped.Count(row => row.Accepted), scoped.Count(row => row.Dated),
             scoped.Count(row => row.Selected), matchingModality.Length, internalReason ?? "ELIGIBLE");
 
         http.Response.Headers.CacheControl = "private, no-store";
         return Results.Ok(new { reason, traceId, items = eligible.Select(rate => new {
-            rate.Id, rate.RateCode, rate.QuoNumber, rate.ClientName, rate.ClientAccountId, rate.RevisionNumber,
+            rate.Id, rate.RateCode, rate.QuoNumber, rate.ClientName, ClientAccountId = canonical[rate.Id], rate.RevisionNumber,
             rate.IdtraNumber, rate.ConfirmedOperationsIdtras, operationalModality = AcceptedQuoteSnapshot.OperationalModality(rate),
             rate.PolName, rate.PoeName, rate.PodName, rate.PolCode, rate.PoeCode, shipmentMode = rate.ShipmentMode.ToString(),
             status = "AcceptedByClient"
@@ -1218,15 +1250,19 @@ public static class RateEndpoints
     }
 
     private static async Task<IResult> GetOperationsQuoteAsync(
-        Guid rateId, ServiceDbContext db, IQueryDispatcher dispatcher, CancellationToken cancellationToken)
+        Guid rateId, ServiceDbContext db, IQueryDispatcher dispatcher, OperationsAccountIdentityClient crm, CancellationToken cancellationToken)
     {
-        if (!await OperationsAcceptedQuotes(db).AnyAsync(x => x.Id == rateId, cancellationToken))
-            return Results.NotFound();
+        var evidence = await OperationsQuoteEvidenceFor(db, OperationsCommercialQuotes(db).Where(x => x.Id == rateId))
+            .SingleOrDefaultAsync(cancellationToken);
+        if (evidence is not { Reason: null }) return Results.NotFound();
+        var identity = await crm.ResolveAsync(evidence.AccountId, evidence.LeadId, cancellationToken);
+        if (!identity.Available) return Results.Json(new { code = identity.Reason }, statusCode: 503);
+        if (identity.Reason is not null) return Results.NotFound();
         var result = await dispatcher.DispatchAsync(new GetRateByIdQuery(rateId), cancellationToken);
         if (result.IsFailure) return Results.NotFound();
         var rate = result.Value;
         // Explicit allowlist: no prices, margins, rate details, financial terms or attachments.
-        if (rate.Status != "AcceptedByClient" || rate.ClientAccountId is null) return Results.NotFound();
+        if (rate.Status != "AcceptedByClient") return Results.NotFound();
         var link = string.Equals(rate.ShipmentMode, "Lcl", StringComparison.OrdinalIgnoreCase)
             ? OwnConsolidationReference.Read(rate.RateDetails.Select(detail => detail.Notes)) : ((Guid? Id, int? Number))(null, null);
         OperationsConsolidation? consolidation = null;
@@ -1240,7 +1276,7 @@ public static class RateEndpoints
             consolidationId = consolidation?.Id ?? link.Id,
             consolidationNumber = consolidation?.Number ?? link.Number,
             consolidationReference = consolidation?.Name,
-            rate.Id, rate.RateCode, rate.QuoNumber, rate.ClientName, rate.ClientAccountId, rate.IdtraNumber,
+            rate.Id, rate.RateCode, rate.QuoNumber, rate.ClientName, ClientAccountId = identity.AccountId, rate.IdtraNumber,
             rate.Status, rate.ShipmentMode, rate.OperationType,
             rate.PolId, rate.PolCode, rate.PolName, rate.PoeId, rate.PoeCode, rate.PoeName,
             rate.PodId, rate.PodCode, rate.PodName, rate.IncotermCode, rate.IncotermName,
@@ -1259,6 +1295,7 @@ public static class RateEndpoints
         IQueryDispatcher dispatcher,
         RateCreatorIdentityService creatorIdentityService,
         ServiceDbContext db,
+        OperationsAccountIdentityClient crm,
         HttpContext httpContext,
         CancellationToken cancellationToken
     )
@@ -1279,10 +1316,20 @@ public static class RateEndpoints
         var quote = OperationsCommercialQuotes(db).Where(rate => rate.Id == rateId);
         var evidence = await OperationsQuoteEvidenceFor(db, quote).SingleOrDefaultAsync(cancellationToken);
         var reason = evidence is null ? "QUOTE_NOT_FOUND" : evidence.Reason;
+        Guid? operationsLinkAccountId = null;
+        if (reason is null && evidence is not null &&
+            (await httpContext.RequestServices.GetRequiredService<IAuthorizationService>()
+                .AuthorizeAsync(httpContext.User, null, "Scope:pricing.idtra.search")).Succeeded)
+        {
+            var identity = await crm.ResolveAsync(evidence.AccountId, evidence.LeadId, cancellationToken);
+            reason = identity.Reason;
+            if (reason is null) operationsLinkAccountId = identity.AccountId;
+        }
         var rate = reason is null ? await quote.Include(item => item.RateDetails)
             .SingleOrDefaultAsync(cancellationToken) : null;
         return EndpointResults.Ok(items[0] with
         {
+            OperationsLinkAccountId = operationsLinkAccountId,
             OperationsLinkReason = rate is null ? reason ?? "QUOTE_NOT_FOUND" : null,
             OperationsLinkModality = rate is null ? null : AcceptedQuoteSnapshot.OperationalModality(rate)
         });

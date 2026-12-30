@@ -27,6 +27,7 @@ builder
 builder.Services.AddSingleton<IDateTimeProvider, SystemDateTimeProvider>();
 builder.Services.AddScoped<ICurrentUser, WorkerCurrentUser>();
 
+Dhole.Pricing.Infrastructure.Crm.OperationsAccountIdentityClient.Register(builder.Services, builder.Configuration);
 builder.Services.AddApplication();
 builder.Services.AddPersistence(builder.Configuration);
 

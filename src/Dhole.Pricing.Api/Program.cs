@@ -60,6 +60,7 @@ builder.Services.AddHttpClient("DholeStorageForOpenings", client =>
 {
     AllowAutoRedirect = false,
 });
+Dhole.Pricing.Infrastructure.Crm.OperationsAccountIdentityClient.Register(builder.Services, builder.Configuration);
 builder.Services.AddHttpClient("DholeCrmQuoteDelivery", client =>
 {
     var baseAddress = builder.Configuration["Crm:Client:BaseAddress"] ?? "http://crm-api:8080/";
