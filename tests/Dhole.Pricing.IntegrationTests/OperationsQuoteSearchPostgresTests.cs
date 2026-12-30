@@ -1,3 +1,11 @@
+using CustomCodeFramework.Redis.Abstractions;
+using CustomCodeFramework.Redis.Caching;
+using CustomCodeFramework.Redis.Streams.Messages;
+using Dhole.Pricing.Infrastructure.Cache;
+using Dhole.Pricing.Persistence.Auditing;
+using Dhole.Pricing.Persistence.Messaging;
+using Dhole.Pricing.Worker.Streams;
+using Microsoft.Extensions.Logging.Abstractions;
 using Dhole.Pricing.Infrastructure.Crm;
 using System.Net;
 using System.Net.Http.Json;
@@ -50,6 +58,22 @@ public sealed class OperationsQuoteSearchPostgresTests
                 Content = JsonContent.Create(new { accountId = canonical, aliases = canonical == account ? new[] { alias } : [] })
             });
         }
+    }
+
+    private sealed class CacheProbe : ICacheService
+    {
+        public int Invalidations { get; private set; }
+        public Task<T?> GetAsync<T>(string key, CancellationToken ct = default) => Task.FromResult(default(T));
+        public Task SetAsync<T>(string key, T value, CacheEntryOptions? options = null, CancellationToken ct = default) =>
+            Task.CompletedTask;
+        public Task<T?> GetOrSetAsync<T>(string key, Func<CancellationToken, Task<T?>> factory,
+            CacheEntryOptions? options = null, CancellationToken ct = default) => factory(ct);
+        public Task RemoveAsync(string key, CancellationToken ct = default)
+        {
+            Invalidations++;
+            return Task.CompletedTask;
+        }
+        public Task<bool> ExistsAsync(string key, CancellationToken ct = default) => Task.FromResult(false);
     }
 
     [TestMethod]
@@ -188,12 +212,66 @@ public sealed class OperationsQuoteSearchPostgresTests
         Assert.AreEqual("QUOTE_MODALITY_MISMATCH", Reason(await Search("727", "LCL")));
         Assert.AreEqual(air.Id, Items(await Search(air.Id.ToString(), "AIR"))[0].GetProperty("id").GetGuid());
 
-        foreach (var (version, idtras) in new[] { (1, "IDTRA12964"), (2, "IDTRA12964, IDTRA12992") })
+        var rateId = quote.Id;
+        var companyId = Guid.NewGuid();
+        var firstCase = new { caseId = Guid.NewGuid(), idtra = "IDTRA12964" };
+        var secondCase = new { caseId = Guid.NewGuid(), idtra = "IDTRA12992" };
+        var identity = app.Services.GetRequiredService<OperationsAccountIdentityClient>();
+        var cache = new CacheProbe();
+        var rateCache = new RateHeaderCacheService(cache);
+        var worker = new OperationsQuoteLinkRequestedStreamHandler(db, new IntegrationEventOutboxWriter(db),
+            new PricingAuditService(db), rateCache, NullLogger<OperationsQuoteLinkRequestedStreamHandler>.Instance, identity);
+
+        async Task Request(Guid caseId, string idtra, Guid customer, string expectedEvent, string? expectedReason = null)
         {
-            quote.ApplyConfirmedOperationsBinding(version, idtras, account, individual: true);
-            await db.SaveChangesAsync();
-            Assert.AreEqual(idtras, Items(await Search(quote.Id.ToString()))[0].GetProperty("confirmedOperationsIdtras").GetString());
+            var requestId = Guid.NewGuid();
+            var message = new RedisStreamEnvelope
+            {
+                MessageType = worker.MessageType,
+                PayloadJson = JsonSerializer.Serialize(new
+                {
+                    requestId, caseId, accountId = customer, companyId, rateId, requestedBy = account, idtra,
+                    modalityCode = "FCL", existingIdtras = Array.Empty<string>(), individual = true
+                })
+            };
+            await worker.HandleAsync(message);
+            await worker.HandleAsync(message);
+            var correlation = "operations-quote-link:" + requestId.ToString("N");
+            var result = await db.OutboxMessages.AsNoTracking().SingleAsync(row => row.CorrelationId == correlation);
+            Assert.AreEqual(expectedEvent, result.EventName);
+            using var payload = JsonDocument.Parse(result.PayloadJson);
+            if (expectedReason is not null)
+                Assert.AreEqual(expectedReason, payload.RootElement.GetProperty("reason").GetString());
         }
+        await Request(firstCase.caseId, firstCase.idtra, account, "pricing.quote.linked.v1");
+        await Request(secondCase.caseId, secondCase.idtra, lead, "pricing.quote.linked.v1");
+        await Request(Guid.NewGuid(), "IDTRA13000", homonym.ClientAccountId!.Value,
+            "pricing.quote-link.rejected.v1", "QUOTE_CUSTOMER_MISMATCH");
+        crm.Unavailable = true;
+        await Request(Guid.NewGuid(), "IDTRA13001", account, "pricing.quote-link.rejected.v1", "CRM_IDENTITY_UNAVAILABLE");
+        crm.Unavailable = false;
+
+        var projection = new OperationsQuoteBindingConfirmedStreamHandler(db, new PricingAuditService(db),
+            rateCache, NullLogger<OperationsQuoteBindingConfirmedStreamHandler>.Instance, identity);
+        async Task Confirm(int version, object links, string expectedIds)
+        {
+            await projection.HandleAsync(new RedisStreamEnvelope
+            {
+                MessageType = projection.MessageType,
+                PayloadJson = JsonSerializer.Serialize(new
+                {
+                    rateId, companyId, accountId = account, actorId = account, version, complete = true,
+                    allowAutoEnqueue = false, links, individual = true
+                })
+            });
+            Assert.AreEqual(expectedIds, Items(await Search(rateId.ToString()))[0].GetProperty("confirmedOperationsIdtras").GetString());
+        }
+        await Confirm(1, new[] { firstCase }, firstCase.idtra);
+        await Confirm(2, new[] { firstCase, secondCase }, firstCase.idtra + ", " + secondCase.idtra);
+        await Confirm(3, new[] { secondCase }, secondCase.idtra);
+        await Confirm(2, new[] { firstCase, secondCase }, secondCase.idtra);
+        Assert.IsGreaterThan(0, cache.Invalidations);
+        quote = await db.RateHeaders.SingleAsync(row => row.Id == rateId);
         quote.BeginRevision(account, "Revisión posterior por aprobar");
         await db.SaveChangesAsync();
         Assert.AreEqual(11, quote.RevisionNumber);
