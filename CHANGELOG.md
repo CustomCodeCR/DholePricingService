@@ -1,3 +1,7 @@
+## [4.12.6] - 2026-12-30
+
+- Reemite confirmaciones QUO–IDTRA con identidad comercial y evidencia verificada.
+
 ## [4.12.5] - 2026-12-29
 
 - Resuelve la identidad CRM de las cotizaciones y expedientes antes de buscar o confirmar vínculos QUO–IDTRA.

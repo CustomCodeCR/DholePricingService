@@ -25,7 +25,7 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
 {
     public string MessageType => "operations.quote-link.requested.v1";
     private sealed record Request(Guid RequestId, Guid CaseId, Guid AccountId, Guid CompanyId,
-        Guid RateId, Guid RequestedBy, string Idtra, string ModalityCode, string[] ExistingIdtras, string? ExpectedPreviousIdtra = null, bool OperationalChange = false, Guid? ExpectedPreviousCaseId = null, bool Unlink = false, bool Individual = false, bool Reconcile = false, string? TraceId = null);
+        Guid RateId, Guid RequestedBy, string Idtra, string ModalityCode, string[] ExistingIdtras, string? ExpectedPreviousIdtra = null, bool OperationalChange = false, Guid? ExpectedPreviousCaseId = null, bool Unlink = false, bool Individual = false, bool Reconcile = false, string? TraceId = null, Guid? ConfirmationReplayId = null);
 
     private static bool HasLegacyReference(string? references, string number) =>
         references?.Split(',').Any(value =>
@@ -39,7 +39,12 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
             !AcceptedQuoteSnapshot.TryReadHistoricalIdtras(request.Idtra, out var target) || target.Length != 1 ||
             request.ExistingIdtras is null || request.ExistingIdtras.Length > 30)
             throw new InvalidOperationException("Invalid Operations link request.");
+        var replay = request.ConfirmationReplayId.HasValue;
+        if (replay && (!request.Individual || request.Unlink || request.OperationalChange))
+            throw new InvalidOperationException("Invalid Operations confirmation replay.");
         var correlation = "operations-quote-link:" + request.RequestId.ToString("N");
+        if (request.ConfirmationReplayId is { } replayId)
+            correlation += ":replay:" + replayId.ToString("N");
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             db.ChangeTracker.Clear();
@@ -82,10 +87,12 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
                 var legacy = await db.RateHeaders.AsNoTracking().Where(x => !x.IsDeleted &&
                     (x.Status == RateStatus.AcceptedByClient || x.Id == request.RateId) &&
                     ((x.IdtraNumber != null && x.IdtraNumber.Contains(digits)) ||
-                     (x.OperationalIdtraNumber != null && x.OperationalIdtraNumber.Contains(digits))))
-                    .Select(x => new { x.Id, x.IdtraNumber, x.OperationalIdtraNumber }).ToArrayAsync(cancellationToken);
+                     (x.OperationalIdtraNumber != null && x.OperationalIdtraNumber.Contains(digits)) ||
+                     (x.ConfirmedOperationsIdtras != null && x.ConfirmedOperationsIdtras.Contains(digits))))
+                    .Select(x => new { x.Id, x.IdtraNumber, x.OperationalIdtraNumber, x.ConfirmedOperationsIdtras }).ToArrayAsync(cancellationToken);
                 var evidence = legacy.Where(x => HasLegacyReference(x.IdtraNumber, digits) ||
-                    HasLegacyReference(x.OperationalIdtraNumber, digits)).Select(x => x.Id).ToArray();
+                    HasLegacyReference(x.OperationalIdtraNumber, digits) ||
+                    HasLegacyReference(x.ConfirmedOperationsIdtras, digits)).Select(x => x.Id).ToArray();
                 if (!evidence.Contains(request.RateId))
                     reason = "IDTRA_REFERENCE_NOT_REGISTERED";
                 else if (evidence.Length > 1)
@@ -127,6 +134,14 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
                 rate?.ClientAccountId, request.AccountId, pricing?.AccountId, operations?.AccountId, reason ?? "ELIGIBLE");
             if (reason is not null)
             {
+                // A replay must not close a reservation while an earlier valid confirmation may still arrive.
+                if (replay)
+                {
+                    if (reason == "CRM_IDENTITY_UNAVAILABLE")
+                        throw new HttpRequestException(reason);
+                    await tx.CommitAsync(cancellationToken);
+                    return;
+                }
                 await outbox.WriteAsync("pricing.quote-link.rejected.v1", "pricing.quote-link.rejected.v1",
                     new { caseId = request.CaseId, quoteLinkRequestId = request.RequestId, rateId = request.RateId, reason }, correlation, cancellationToken);
             }
@@ -140,7 +155,7 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
                     else
                         rate!.SetIdtraNumber(string.Join(", ", ids), request.RequestedBy);
                 }
-                await audit.PublishAsync(new PricingAuditEvent(
+                if (!replay) await audit.PublishAsync(new PricingAuditEvent(
                     EventType: PricingAuditEventTypes.RateHeaderUpdated, Action: PricingAuditActions.Updated,
                     EntityType: PricingAuditEntityTypes.RateHeader, EntityId: rate!.Id,
                     ActorUserId: request.RequestedBy, Before: before, After: PricingAuditSnapshots.From(rate),
@@ -155,7 +170,8 @@ internal sealed class OperationsQuoteLinkRequestedStreamHandler(
                     await outbox.WriteAsync("pricing.quote.linked.v1", "pricing.quote.linked.v1",
                         AcceptedQuoteSnapshot.Build(rate, parent, null, request.RequestedBy, request.Idtra, ids, request.CaseId, request.RequestId,
                             originCountryCode: countries.Origin, destinationCountryCode: countries.Destination,
-                            costReferences: await AcceptedQuoteSnapshot.LoadCostReferencesAsync(rate, new CostRepository(db), cancellationToken)),
+                            costReferences: await AcceptedQuoteSnapshot.LoadCostReferencesAsync(rate, new CostRepository(db), cancellationToken),
+                            confirmationReplay: replay),
                         correlation, cancellationToken);
                 }
                 else
