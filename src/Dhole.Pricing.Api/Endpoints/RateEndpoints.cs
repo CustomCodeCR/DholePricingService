@@ -2175,8 +2175,7 @@ public static class RateEndpoints
             operationsReview.WorkVersion++;
             operationsReview.Version++;
         }
-        var result = await dispatcher.DispatchAsync(
-            new UpdateRateCommand(
+        var command = new UpdateRateCommand(
                 rateId,
                 request.AgentId ?? Guid.Empty,
                 request.AgentName ?? string.Empty,
@@ -2252,6 +2251,7 @@ public static class RateEndpoints
                 IsOperationsAmendment = applyOperationsCargo,
                 ReplaceExtraDetails = request.ReplaceExtraDetails,
                 ExpectedRevisionNumber = request.ExpectedRevisionNumber,
+                SaveAsDraft = request.SaveAsDraft,
                 ModificationRequestId = request.ModificationRequestId,
                 CargoTeamId = Guid.TryParse(httpContext.User.FindFirst("team_id")?.Value, out var cargoTeamId) ? cargoTeamId : null,
                 OperationsLclVolume = operationsReview is null ? null : OperationsLclVolume.Read(operationsReview.EvidenceJson),
@@ -2268,9 +2268,23 @@ public static class RateEndpoints
                 TransitDays = request.TransitDays,
                 CarrierRoute = request.CarrierRoute,
                 CarrierComments = request.CarrierComments,
-            },
-            cancellationToken
-        );
+            };
+        CustomCodeFramework.Core.Results.Result result;
+        try
+        {
+            result = await dispatcher.DispatchAsync(command, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException) when (currentRate.Status == RateStatus.Draft)
+        {
+            return Results.Conflict(new { code = PricingErrors.RateRevisionChanged.Code,
+                message = PricingErrors.RateRevisionChanged.Message });
+        }
+        catch (DbUpdateException error) when (currentRate.Status == RateStatus.Draft &&
+            error.InnerException is Npgsql.PostgresException { ConstraintName: "ux_rate_revisions_header_number" })
+        {
+            return Results.Conflict(new { code = PricingErrors.RateRevisionChanged.Code,
+                message = PricingErrors.RateRevisionChanged.Message });
+        }
 
         // A successful amendment save is the authoritative completion of Pricing's
         // work item. PDF / email delivery is handled separately by the durable

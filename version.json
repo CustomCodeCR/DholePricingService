@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "4.12.7",
-  "ecosystemVersion": "7.47.39",
-  "releaseId": "DH-20261230-LCL-CHARGEABLE-VOLUME-74739",
+  "version": "4.12.8",
+  "ecosystemVersion": "7.47.40",
+  "releaseId": "DH-20261230-PRICING-DRAFT-74740",
   "releaseStatus": "candidate-ci-staging-pending",
-  "businessReleaseId": "DH-20261230-LCL-CHARGEABLE-VOLUME-74739"
+  "businessReleaseId": "DH-20261230-PRICING-DRAFT-74740"
 }
