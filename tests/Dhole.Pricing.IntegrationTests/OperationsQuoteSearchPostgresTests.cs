@@ -214,7 +214,8 @@ public sealed class OperationsQuoteSearchPostgresTests
 
         var rateId = quote.Id;
         var companyId = Guid.NewGuid();
-        var firstCase = new { caseId = Guid.NewGuid(), idtra = "IDTRA12964" };
+        var confirmedOnlyNumber = Random.Shared.NextInt64(100_000_000_000, 999_999_999_999);
+        var firstCase = new { caseId = Guid.NewGuid(), idtra = $"IDTRA{confirmedOnlyNumber}" };
         var secondCase = new { caseId = Guid.NewGuid(), idtra = "IDTRA12992" };
         var identity = app.Services.GetRequiredService<OperationsAccountIdentityClient>();
         var cache = new CacheProbe();
@@ -222,7 +223,7 @@ public sealed class OperationsQuoteSearchPostgresTests
         var worker = new OperationsQuoteLinkRequestedStreamHandler(db, new IntegrationEventOutboxWriter(db),
             new PricingAuditService(db), rateCache, NullLogger<OperationsQuoteLinkRequestedStreamHandler>.Instance, identity);
 
-        async Task Request(Guid caseId, string idtra, Guid customer, string expectedEvent, string? expectedReason = null)
+        async Task Request(Guid caseId, string idtra, Guid customer, string expectedEvent, string? expectedReason = null, bool reconcile = false)
         {
             var requestId = Guid.NewGuid();
             var message = new RedisStreamEnvelope
@@ -231,17 +232,42 @@ public sealed class OperationsQuoteSearchPostgresTests
                 PayloadJson = JsonSerializer.Serialize(new
                 {
                     requestId, caseId, accountId = customer, companyId, rateId, requestedBy = account, idtra,
-                    modalityCode = "FCL", existingIdtras = Array.Empty<string>(), individual = true
+                    modalityCode = "FCL", existingIdtras = Array.Empty<string>(), individual = true, reconcile
                 })
             };
             await worker.HandleAsync(message);
             await worker.HandleAsync(message);
             var correlation = "operations-quote-link:" + requestId.ToString("N");
             var result = await db.OutboxMessages.AsNoTracking().SingleAsync(row => row.CorrelationId == correlation);
-            Assert.AreEqual(expectedEvent, result.EventName);
+            Assert.AreEqual(expectedEvent, result.EventName, result.PayloadJson);
             using var payload = JsonDocument.Parse(result.PayloadJson);
             if (expectedReason is not null)
                 Assert.AreEqual(expectedReason, payload.RootElement.GetProperty("reason").GetString());
+            if (reconcile && expectedEvent == "pricing.quote.linked.v1")
+            {
+                var replayId = Guid.NewGuid();
+                var replay = new RedisStreamEnvelope
+                {
+                    MessageType = worker.MessageType,
+                    PayloadJson = JsonSerializer.Serialize(new
+                    {
+                        requestId, caseId, accountId = customer, companyId, rateId, requestedBy = account, idtra,
+                        modalityCode = "FCL", existingIdtras = Array.Empty<string>(), individual = true,
+                        reconcile, confirmationReplayId = replayId
+                    })
+                };
+                await worker.HandleAsync(replay);
+                await worker.HandleAsync(replay);
+                var replayKey = correlation + ":replay:" + replayId.ToString("N");
+                var confirmation = await db.OutboxMessages.AsNoTracking().SingleAsync(row => row.CorrelationId == replayKey);
+                Assert.AreEqual("pricing.quote.linked.v1", confirmation.EventName);
+                Assert.AreNotEqual(result.EventId, confirmation.EventId);
+                using var replayPayload = JsonDocument.Parse(confirmation.PayloadJson);
+                Assert.AreEqual(requestId, replayPayload.RootElement.GetProperty("quoteLinkRequestId").GetGuid());
+                Assert.AreEqual(caseId, replayPayload.RootElement.GetProperty("manualCaseId").GetGuid());
+                Assert.AreEqual(10, replayPayload.RootElement.GetProperty("commercialRevision").GetInt32());
+                Assert.IsTrue(replayPayload.RootElement.GetProperty("confirmationReplay").GetBoolean());
+            }
         }
         await Request(firstCase.caseId, firstCase.idtra, account, "pricing.quote.linked.v1");
         await Request(secondCase.caseId, secondCase.idtra, lead, "pricing.quote.linked.v1");
@@ -267,6 +293,7 @@ public sealed class OperationsQuoteSearchPostgresTests
             Assert.AreEqual(expectedIds, Items(await Search(rateId.ToString()))[0].GetProperty("confirmedOperationsIdtras").GetString());
         }
         await Confirm(1, new[] { firstCase }, firstCase.idtra);
+        await Request(firstCase.caseId, $"IDTRA999.{confirmedOnlyNumber}", account, "pricing.quote.linked.v1", reconcile: true);
         await Confirm(2, new[] { firstCase, secondCase }, firstCase.idtra + ", " + secondCase.idtra);
         await Confirm(3, new[] { secondCase }, secondCase.idtra);
         await Confirm(2, new[] { firstCase, secondCase }, secondCase.idtra);
