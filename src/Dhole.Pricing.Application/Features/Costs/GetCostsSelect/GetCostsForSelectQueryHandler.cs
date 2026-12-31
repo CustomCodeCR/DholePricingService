@@ -1,3 +1,5 @@
+using Dhole.Pricing.Application.Features.Rates;
+using Dhole.Pricing.Domain.Rates.Entities;
 using CustomCodeFramework.Core.Results;
 using CustomCodeFramework.Cqrs.Queries;
 using Dhole.Pricing.Application.Abstractions.Cache;
@@ -128,6 +130,10 @@ public sealed class GetCostsForSelectQueryHandler(
         CostRoutePortSelectionSet? selection
     )
     {
+        if (query.ShipmentMode is { } mode && AirCarrierPolicy.Applies(mode)
+            && AirRateFields.IsIncompatibleCost(cost.Name, cost.ChargeBasis, cost.OperationalConditions))
+            return false;
+
         // Optional charges are auto-selected by the wizard. Because of that, a configured
         // restriction must have a concrete matching value in the current quote before the
         // optional charge is returned. Generic optionals (without that restriction) remain
