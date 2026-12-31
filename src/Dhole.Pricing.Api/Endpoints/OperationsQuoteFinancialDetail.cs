@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.AspNetCore.Authorization;
 using System.Net.Http.Headers;
 using System.Text.Json;
 using CustomCodeFramework.Cqrs.Dispatching;
@@ -12,8 +13,10 @@ namespace Dhole.Pricing.Api.Endpoints;
 
 internal static class OperationsQuoteFinancialDetail
 {
+    private sealed record Conditions(string? Includes, string? Excludes, string? SubjectTo);
+
     private sealed record Binding(Guid CaseId, long CaseVersion, Guid QuoteId, Guid OptionId, int Revision,
-        AcceptedLine[]? AcceptedLines);
+        AcceptedLine[]? AcceptedLines, Conditions? Conditions);
     private sealed record AcceptedLine(Guid RateDetailId, string? CommercialCategory, string? SupplierName,
         decimal? CommercialQuantity, decimal? CommercialUnitCost, decimal? CommercialUnitSale,
         decimal? CommercialCostSubtotal, decimal? CommercialSaleSubtotal, decimal? CommercialTaxAmount,
@@ -36,7 +39,8 @@ internal static class OperationsQuoteFinancialDetail
         decimal TotalCostAmount, decimal TotalSaleAmount, decimal TotalUtilityAmount,
         decimal TotalCostUsd, decimal TotalSaleUsd, decimal TotalUtilityUsd,
         decimal TotalCostCrc, decimal TotalSaleCrc, decimal TotalUtilityCrc,
-        decimal MarginPercentage, ArchivedLine[] Details, ArchivedTotals? FinancialTotals);
+        decimal MarginPercentage, ArchivedLine[] Details, ArchivedTotals? FinancialTotals,
+        string? Includes, string? Excludes, string? SubjectTo);
     private sealed record ArchivedTotals(decimal TotalCostAmount, decimal TotalSaleAmount,
         decimal TotalUtilityAmount, decimal MarginPercentage);
     private sealed record ArchivedLine(Guid Id, Guid? CostId, string Name, CostDetailType CostDetailType,
@@ -70,6 +74,23 @@ internal static class OperationsQuoteFinancialDetail
         public decimal Margin => Sale > 0 ? Utility / Sale * 100 : 0;
     }
 
+    internal static async ValueTask<object?> AuthorizeFinancialReadAsync(
+        EndpointFilterInvocationContext context, EndpointFilterDelegate next)
+    {
+        var http = context.HttpContext;
+        var authorization = http.RequestServices.GetRequiredService<IAuthorizationService>();
+        async Task<bool> HasScopeAsync(string scope) =>
+            (await authorization.AuthorizeAsync(http.User, resource: null, policyName: $"Scope:{scope}")).Succeeded;
+
+        if (await HasScopeAsync("dhole.operations.quotes.view-financial-detail") ||
+            (await HasScopeAsync("dhole.operations.costs.view") &&
+             await HasScopeAsync("operations.cost.read") &&
+             await HasScopeAsync("operations.finance.manage")))
+            return await next(context);
+
+        return Results.Forbid();
+    }
+
     internal static async Task<IResult> ReadAsync(Guid caseId, long caseVersion, HttpContext http,
         IHttpClientFactory clients, IQueryDispatcher dispatcher, IRateRevisionRepository revisions,
         ICostRepository costs, CancellationToken ct)
@@ -86,7 +107,8 @@ internal static class OperationsQuoteFinancialDetail
             request.Headers.Authorization = bearer;
             using var response = await clients.CreateClient("DholeOperationsModification")
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden) return Results.Forbid();
+            if (response.StatusCode == HttpStatusCode.Unauthorized) return Results.Unauthorized();
+            if (response.StatusCode == HttpStatusCode.Forbidden) return Results.Forbid();
             if (response.StatusCode == HttpStatusCode.Conflict) return Results.Conflict();
             if (response.StatusCode == HttpStatusCode.NotFound) return Results.NotFound();
             if (!response.IsSuccessStatusCode) return Results.StatusCode(503);
@@ -120,6 +142,7 @@ internal static class OperationsQuoteFinancialDetail
             {
                 QuoNumber = snapshot.QuoNumber, RateCode = snapshot.RateCode, CurrencyCode = snapshot.CurrencyCode, CurrencyName = snapshot.CurrencyName,
                 AgentName = snapshot.AgentName, CarrierName = snapshot.CarrierName,
+                Includes = snapshot.Includes, Excludes = snapshot.Excludes, SubjectTo = snapshot.SubjectTo,
                 ExchangeRateApplied = snapshot.ExchangeRateApplied, ExchangeRateSale = snapshot.ExchangeRateSale,
                 TotalCostAmount = snapshot.FinancialTotals?.TotalCostAmount ?? snapshot.TotalCostAmount,
                 TotalSaleAmount = snapshot.FinancialTotals?.TotalSaleAmount ?? snapshot.TotalSaleAmount,
@@ -178,6 +201,8 @@ internal static class OperationsQuoteFinancialDetail
             binding.CaseId, binding.CaseVersion, binding.QuoteId, binding.OptionId, binding.Revision, rate.QuoNumber, rate.RateCode,
             ExchangeRate = rate.ExchangeRateApplied is > 0 ? rate.ExchangeRateApplied : rate.ExchangeRateSale,
             rate.MarginPercentage,
+            Conditions = new Conditions(binding.Conditions?.Includes ?? rate.Includes,
+                binding.Conditions?.Excludes ?? rate.Excludes, binding.Conditions?.SubjectTo ?? rate.SubjectTo),
             Summary = new Amounts(currency, rate.TotalCostAmount, rate.TotalSaleAmount, tax, rate.TotalUtilityAmount),
             Currencies = currencies,
             Categories = lines.GroupBy(line => line.Category).Select(group => new

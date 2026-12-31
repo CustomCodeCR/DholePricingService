@@ -1,3 +1,7 @@
+## [4.12.12] - 2026-12-31
+
+- Aplica el nuevo permiso de lectura financiera de QUO y devuelve las condiciones de la revisión vinculada.
+
 ## [4.12.11] - 2026-12-31
 
 - Permite cotizar carga aérea sin equipo y excluye días libres y cargos marítimos del costeo aéreo.
