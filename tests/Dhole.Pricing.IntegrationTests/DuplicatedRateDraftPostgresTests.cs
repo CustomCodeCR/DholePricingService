@@ -3,7 +3,9 @@ using CustomCodeFramework.Persistence.Abstractions;
 using CustomCodeFramework.Redis.Abstractions;
 using CustomCodeFramework.Redis.Caching;
 using Dhole.Pricing.Application.Abstractions.Services;
+using Dhole.Pricing.Application.Features.Rates;
 using Dhole.Pricing.Application.Features.Rates.ApproveRateMargin;
+using Dhole.Pricing.Application.Features.Rates.CreateRate;
 using Dhole.Pricing.Application.Features.Rates.DuplicateRate;
 using Dhole.Pricing.Application.Features.Rates.SetRateStatus;
 using Dhole.Pricing.Application.Features.Rates.UpdateRate;
@@ -163,6 +165,113 @@ public sealed class DuplicatedRateDraftPostgresTests
         Assert.AreEqual(1, original.RevisionNumber);
         Assert.AreEqual(source.IdtraNumber, original.IdtraNumber);
         Assert.AreEqual(80m, original.TotalCostAmount);
+    }
+
+    [TestMethod]
+    [DataRow(ShipmentMode.AirConsol, RateOperationType.Import)]
+    [DataRow(ShipmentMode.Air, RateOperationType.Export)]
+    public async Task AirRateCanBeCreatedDuplicatedAndEditedWithoutEquipment(
+        ShipmentMode mode, RateOperationType operation)
+    {
+        var connection = Environment.GetEnvironmentVariable("DHOLE_TEST_PRICING_POSTGRES");
+        if (string.IsNullOrWhiteSpace(connection))
+            Assert.Inconclusive("Set DHOLE_TEST_PRICING_POSTGRES to a dedicated test database.");
+
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?> { ["Postgres:ConnectionString"] = connection }).Build();
+        await using var services = new ServiceCollection().AddLogging()
+            .AddSingleton<IDateTimeProvider, SystemDateTimeProvider>()
+            .AddScoped<ICurrentUser, WorkerCurrentUser>()
+            .AddSingleton<IConfiguration>(configuration).AddPersistence(configuration).BuildServiceProvider();
+        await using var scope = services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<ServiceDbContext>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        await db.Database.EnsureCreatedAsync();
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS pricing.rate_quote_counter (id integer PRIMARY KEY, last_number bigint NOT NULL);
+            INSERT INTO pricing.rate_quote_counter (id, last_number) VALUES (1, 0) ON CONFLICT DO NOTHING;
+            """);
+
+        var catalog = new TestCatalog();
+        var agent = catalog.Add(Catalog.Agents, "AGT");
+        var pol = catalog.Add(Catalog.Pol, operation == RateOperationType.Import ? "MIA" : "SJO");
+        var poe = catalog.Add(Catalog.Poe, operation == RateOperationType.Import ? "SJO" : "MIA");
+        var incoterm = catalog.Add(Catalog.Incoterms, "DAP");
+        var usd = catalog.Add(Catalog.Currencies, "USD");
+        var today = DateTime.UtcNow.Date;
+        var rates = new RateHeaderRepository(db);
+        var codes = new RateCodeGenerator(db);
+        var audit = new PricingAuditService(db);
+        var cache = new RateHeaderCacheService(new EmptyCache());
+        var resolver = new RateExtraDetailResolver(new CostRepository(db), catalog, null!);
+        var creator = new CreateRateCommandHandler(rates, null!, codes, resolver, new RateCostValidationErrors(),
+            catalog, new LocalExchangeRate(), audit, cache, null!, unitOfWork);
+        var command = new CreateRateCommand(null, agent, "AGT", "AGT", null, null, null,
+            pol, "", "", poe, "", "", null, null, null, Guid.Empty, "", "",
+            incoterm, "DAP", "DAP", usd, "USD", "USD", 8, today, today.AddDays(10), 0,
+            "Cliente aéreo", null, null, null, null, null, null, "3 días",
+            [new(null, "Flete aéreo", CostDetailType.Freight, CostType.Variable, usd, "USD", "USD",
+                1, 2, null, 100, ChargeBasis.PerKg),
+             new(null, "Muellaje en destino", CostDetailType.Freight, CostType.Variable, usd, "USD", "USD",
+                10, 20, null, 1, ChargeBasis.PerShipment)],
+            [], RateType.Spot, mode, 167, 2, 0, 100, 0.5m, [], null, null, null, null,
+            500, 500, 500, false, operation, [], false, false, null)
+            { CarrierRoute = "MIA – PTY – SJO", CarrierComments = "Conexión aérea" };
+        var wrongEquipment = catalog.Add(Catalog.ContainerTypes, "40HC");
+        var invalid = await creator.HandleAsync(command with { ContainerTypeId = wrongEquipment });
+        Assert.IsFalse(invalid.IsSuccess);
+        var created = await db.Database.CreateExecutionStrategy().ExecuteAsync(() => creator.HandleAsync(command));
+        Assert.IsTrue(created.IsSuccess, created.Error?.Message);
+        db.ChangeTracker.Clear();
+        var original = (await rates.GetByIdWithDetailsAsync(created.Value))!;
+        Assert.AreEqual(0, original.FreeDays);
+        Assert.AreEqual(0, original.ToDto().ContainerQuantity);
+        Assert.AreEqual(0, original.RateContainers.Count);
+        Assert.AreEqual(100m, original.TotalCostAmount);
+        Assert.AreEqual(200m, original.TotalSaleAmount);
+        Assert.AreEqual(operation, original.OperationType);
+
+        var duplicator = new DuplicateRateCommandHandler(rates, codes, audit, cache, unitOfWork);
+        var duplicated = await db.Database.CreateExecutionStrategy().ExecuteAsync(() =>
+            duplicator.HandleAsync(new(original.Id, today, today.AddDays(15), null)));
+        Assert.IsTrue(duplicated.IsSuccess, duplicated.Error?.Message);
+        db.ChangeTracker.Clear();
+        var draft = (await rates.GetByIdWithDetailsAsync(duplicated.Value))!;
+        var line = draft.RateDetails.Single();
+        var update = new UpdateRateCommand(draft.Id, agent, "AGT", "AGT", Guid.NewGuid(), "Naviera", "OLD",
+            pol, "", "", poe, "", "", null, null, null, Guid.Empty, "", "",
+            incoterm, "DAP", "DAP", usd, "USD", "USD", 9, today, today.AddDays(15), 0,
+            "Cliente aéreo", null, null, draft.QuoNumber, null, null, null, "4 días",
+            [new(line.Id, null, line.Name, line.CostDetailType, line.CostType, usd, "USD", "USD",
+                1, 3, null, 100, ChargeBasis.PerKg)], [], [], RateType.Spot, mode, 167, 2, 0, 100, 0.5m,
+            [], null, null, null, null, true, operation, [], 500, 500, 500, false, null)
+            { ExpectedRevisionNumber = 1, UpdateReason = "Editar tarifa aérea", ReplaceExtraDetails = true,
+                CarrierRoute = "MIA – SJO", CarrierComments = "Vuelo directo" };
+        var handler = new UpdateRateCommandHandler(rates, new RateRevisionRepository(db), null!, null!,
+            resolver, new RateCostValidationErrors(), catalog, audit, cache, unitOfWork);
+        var saved = await handler.HandleAsync(update with { SaveAsDraft = true });
+        Assert.IsTrue(saved.IsSuccess, saved.Error?.Message);
+        db.ChangeTracker.Clear();
+        var persisted = (await rates.GetByIdWithDetailsAsync(draft.Id))!;
+        Assert.AreEqual(2, persisted.RevisionNumber);
+        Assert.AreEqual(ShipmentMode.AirConsol, persisted.ShipmentMode);
+        Assert.AreEqual(AirCarrierPolicy.Id, persisted.CarrierId);
+        Assert.AreEqual(0, persisted.FreeDays);
+        Assert.AreEqual(0, persisted.ToDto().ContainerQuantity);
+        Assert.AreEqual("MIA – SJO", persisted.CarrierRoute);
+        Assert.AreEqual("Vuelo directo", persisted.CarrierComments);
+        Assert.AreEqual(100m, persisted.TotalCostAmount);
+        Assert.AreEqual(300m, persisted.TotalSaleAmount);
+        Assert.AreEqual(200m, (await rates.GetByIdWithDetailsAsync(original.Id))!.TotalSaleAmount);
+    }
+
+    private sealed class LocalExchangeRate : IPricingExchangeRateProvider
+    {
+        public Task<PricingExchangeRateSnapshot?> GetUsdCrcAsync(CancellationToken token = default) =>
+            Task.FromResult<PricingExchangeRateSnapshot?>(new(500, 500, DateTime.UtcNow.Date, DateTime.UtcNow, "Test"));
+
+        public Task<PricingEuroExchangeRateSnapshot?> GetEurUsdAsync(CancellationToken token = default) =>
+            Task.FromResult<PricingEuroExchangeRateSnapshot?>(null);
     }
 
     private sealed class TestCatalog : IPricingConfigCatalogClient

@@ -1010,6 +1010,13 @@ public sealed class RateHeader : SoftDeletableAggregateRoot<Guid>
             FreeDays = 0;
         }
 
+        if (shipmentMode == ShipmentMode.AirConsol)
+        {
+            FreeDays = 0;
+            if (ContainerTypeId == AirRateFields.NoEquipmentId)
+                _rateContainers.Clear();
+        }
+
         // TotalVolumeCbm remains the physical volume. Non-stackable cargo can reserve
         // more vertical space, so chargeableVolumeCbm is calculated per cargo line and
         // is used only for the commercial chargeable quantity.

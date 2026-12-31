@@ -1,3 +1,7 @@
+## [4.12.11] - 2026-12-31
+
+- Permite cotizar carga aérea sin equipo y excluye días libres y cargos marítimos del costeo aéreo.
+
 ## [4.12.10] - 2026-12-31
 
 - Exige evidencia de la revisión aceptada al reconstruir un evento de apertura para un IDTRA histórico.

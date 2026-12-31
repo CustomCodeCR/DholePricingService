@@ -258,12 +258,20 @@ public sealed class UpdateRateCommandHandler(
 
             foreach (var requested in requestedContainers)
             {
+                if (airWithoutCarrier && requestedContainers.Count == 1
+                    && (requested.ContainerTypeId == Guid.Empty || requested.ContainerTypeId == AirRateFields.NoEquipmentId))
+                {
+                    normalizedContainers.Add(new UpdateRateContainerCommandItem(
+                        AirRateFields.NoEquipmentId, AirRateFields.NoEquipmentName, AirRateFields.NoEquipmentCode, 1));
+                    continue;
+                }
+
                 var containerType = await configCatalog.GetActiveInAnyGroupAsync(
                     requested.ContainerTypeId,
                     acceptedEquipmentCatalogSlugs,
                     cancellationToken
                 );
-                if (containerType is null)
+                if (containerType is null || (airWithoutCarrier && !AirCarrierPolicy.IsAirEquipment(containerType)))
                     return Result.Failure(PricingErrors.InvalidConfigCatalogReference(
                         equipmentCatalogLabel, equipmentCatalogSlug));
 
@@ -330,6 +338,10 @@ public sealed class UpdateRateCommandHandler(
                 CurrencyName = currency.SnapshotName(),
                 CurrencyCode = currency.Code,
                 Services = normalizedServices,
+                FreeDays = airWithoutCarrier ? 0 : command.FreeDays,
+                OperationalConditions = airWithoutCarrier
+                    ? (command.OperationalConditions ?? []).Where(condition => !AirRateFields.IsMaritimeCondition(condition)).ToArray()
+                    : command.OperationalConditions,
             };
         }
         catch (InvalidOperationException)
@@ -460,7 +472,7 @@ public sealed class UpdateRateCommandHandler(
         // selection, evaluating each configured equipment type, not just the primary one.
         var costServiceIds = command.Services.Select(service => service.Id).ToArray();
         var costContainerTypes = command.Containers.Select(container => container.ContainerTypeId)
-            .Append(command.ContainerTypeId).Where(id => id != Guid.Empty)
+            .Append(command.ContainerTypeId).Where(id => id != Guid.Empty && id != AirRateFields.NoEquipmentId)
             .Select(id => (Guid?)id).Distinct().DefaultIfEmpty(null);
         var costContexts = costContainerTypes.Select(containerTypeId => new GetWizardCostsQuery(
             airWithoutCarrier ? null : command.CarrierId, command.AgentId, command.PolId, command.PoeId,
@@ -477,6 +489,10 @@ public sealed class UpdateRateCommandHandler(
 
         foreach (var detail in extraDetails)
         {
+            if (airWithoutCarrier && !detail.Id.HasValue
+                && AirRateFields.IsIncompatibleCost(detail.Name, detail.ChargeBasis?.ToString()))
+                continue;
+
             var payloadIndex = Array.FindIndex(requestedRows,
                 row => ReferenceEquals(row, detail));
             if (payloadIndex < 0)
