@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "ecosystem": "Dhole",
   "component": "DholePricingService",
-  "version": "4.12.9",
-  "ecosystemVersion": "7.47.44",
-  "releaseId": "DH-20261230-QUO-FINANCIAL-DETAIL-74744",
+  "version": "4.12.11",
+  "ecosystemVersion": "7.47.48",
+  "releaseId": "DH-20261231-PRICING-AIR-P0-74748",
   "releaseStatus": "candidate-ci-production-pending",
-  "businessReleaseId": "DH-20261230-QUO-FINANCIAL-DETAIL-74744"
+  "businessReleaseId": "DH-20261231-PRICING-AIR-P0-74748"
 }

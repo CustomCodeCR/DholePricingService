@@ -1,3 +1,4 @@
+using Dhole.Pricing.Application.Features.Rates;
 using System.Globalization;
 using System.Text;
 using Dhole.Pricing.Application.Abstractions.Repositories;
@@ -457,7 +458,9 @@ public sealed class RateFixedCostSynchronizer(
     {
         var matchesAgent = SelectionMatches(selection?.AgentIds, cost.AgentId, rate.AgentId);
         var matchesCarrier = SelectionMatches(selection?.CarrierIds, cost.CarrierId, rate.CarrierId);
-        var matchesMode = cost.AppliesToShipmentMode(rate.ShipmentMode);
+        var matchesMode = cost.AppliesToShipmentMode(rate.ShipmentMode)
+            && (!AirCarrierPolicy.Applies(rate.ShipmentMode)
+                || !AirRateFields.IsIncompatibleCost(cost.Name, cost.ChargeBasis.ToString(), cost.OperationalConditions));
         var matchesIncoterm =
             cost.Incoterms.Count == 0
             || (
