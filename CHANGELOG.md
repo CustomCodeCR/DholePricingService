@@ -1,3 +1,7 @@
+## [4.12.10] - 2026-12-31
+
+- Exige evidencia de la revisión aceptada al reconstruir un evento de apertura para un IDTRA histórico.
+
 ## [4.12.9] - 2026-12-30
 
 - Expone el desglose financiero de la revisión vinculada con las proyecciones de Pricing.

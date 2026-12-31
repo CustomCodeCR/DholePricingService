@@ -77,7 +77,7 @@ internal sealed class PricingHistoricalIdtraWorker(
                             """
                             SELECT parent_rate_id AS "Value" FROM pricing.rate_quote_alternatives WHERE rate_id = {0}
                             """, rate.Id).ToArrayAsync(ct);
-                        if (groupMembership.Length > 0 && alternatives.Length != 1)
+                        if (groupMembership.Length > 0 && (groupMembership.Length != 1 || alternatives.Length != 1))
                         {
                             await transaction.CommitAsync(ct);
                             return -1;
@@ -85,6 +85,8 @@ internal sealed class PricingHistoricalIdtraWorker(
                         var parent = alternatives.Length == 1 ? alternatives[0] : rate.Id;
                         var inserted = 0;
                         (string? Origin, string? Destination)? resolvedCountries = null;
+                        Guid? verifiedActor = null;
+                        var verifiedRevision = false;
                         foreach (var idtra in idtras)
                         {
                             // One explicitly identified reconciliation: read only the exact
@@ -133,9 +135,15 @@ internal sealed class PricingHistoricalIdtraWorker(
                                     continue;
                                 }
                             }
-                            if (!Guid.TryParse(Convert.ToString(rate.UpdatedBy), out var actor) || actor == Guid.Empty)
+                            if (!verifiedRevision)
                             {
-                                logger.LogWarning("Historical IDTRA review required for rate {RateId}: missing source actor", rate.Id);
+                                verifiedActor = await FindAuditedAcceptanceActorAsync(rate, ct);
+                                verifiedRevision = true;
+                            }
+                            if (verifiedActor is not Guid actor)
+                            {
+                                logger.LogWarning("Historical IDTRA review required for rate {RateId}: no unique acceptance audit matches revision {Revision}",
+                                    rate.Id, rate.RevisionNumber);
                                 continue;
                             }
                             var eventKey = (recovery ? "historical-idtra-document-recovery-v3:" : "historical-idtra-reconciliation-v2:")
@@ -304,30 +312,36 @@ internal sealed class PricingHistoricalIdtraWorker(
         var rate = await db.RateHeaders.AsNoTracking()
             .Include(r => r.RateDetails).Include(r => r.RateContainers).Include(r => r.RateServices)
             .AsSplitQuery().SingleAsync(r => r.Id == rateId, ct);
-        var audits = await db.Database.SqlQueryRaw<string>(
-            """
-            SELECT payload_json::text AS "Value" FROM pricing.outbox_messages
-            WHERE event_name = 'audit.event.registered' AND source_service = 'DholePricingService'
-              AND payload_json ->> 'entityId' = {0}
-            """, rateId.ToString("D")).ToArrayAsync(ct);
-        var current = JsonSerializer.SerializeToNode(
-            Dhole.Pricing.Application.Auditing.PricingAuditSnapshots.From(rate),
-            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        var actors = audits.Select(a => AcceptanceRecoveryEvidence.ReconstructionActor(a, current))
-            .Where(a => a.HasValue).ToArray();
-        if (actors.Length != 1 || string.IsNullOrWhiteSpace(rate.QuoNumber))
+        var actor = await FindAuditedAcceptanceActorAsync(rate, ct);
+        if (actor is null || string.IsNullOrWhiteSpace(rate.QuoNumber))
         {
             logger.LogWarning("Cannot reconstruct missing acceptance for {RateId}: unique matching acceptance audit required", rateId);
             return;
         }
         var countries = await AcceptedQuoteSnapshot.ResolveRoadCountriesAsync(rate, catalog, ct);
         await outbox.WriteAsync("pricing.quote.accepted.v1", "pricing.quote.accepted.v1",
-            AcceptedQuoteSnapshot.Build(rate, quoteId, actors[0],
+            AcceptedQuoteSnapshot.Build(rate, quoteId, actor,
                 originCountryCode: countries.Origin, destinationCountryCode: countries.Destination,
                             costReferences: await AcceptedQuoteSnapshot.LoadCostReferencesAsync(rate, new CostRepository(db), ct)),
             correlation, ct);
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Reconstructed missing acceptance from committed audit for QUO {QuoteNumber}", rate.QuoNumber);
+    }
+
+    private async Task<Guid?> FindAuditedAcceptanceActorAsync(RateHeader rate, CancellationToken ct)
+    {
+        var audits = await db.Database.SqlQueryRaw<string>(
+            """
+            SELECT payload_json::text AS "Value" FROM pricing.outbox_messages
+            WHERE event_name = 'audit.event.registered' AND source_service = 'DholePricingService'
+              AND payload_json ->> 'entityId' = {0}
+            """, rate.Id.ToString("D")).ToArrayAsync(ct);
+        var current = JsonSerializer.SerializeToNode(
+            Dhole.Pricing.Application.Auditing.PricingAuditSnapshots.From(rate),
+            new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+        var actors = audits.Select(a => AcceptanceRecoveryEvidence.ReconstructionActor(a, current))
+            .Where(a => a.HasValue).ToArray();
+        return actors is [var actor] ? actor : null;
     }
 
     private async Task RecoverLinkedRevisionsAsync(CancellationToken ct)
