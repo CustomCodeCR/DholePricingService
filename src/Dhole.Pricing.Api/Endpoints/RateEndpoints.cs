@@ -64,9 +64,8 @@ public static class RateEndpoints
             .RequireScope("dhole.operations.documents.create")
             .RequireScope("dhole.operations.documents.view");
         operations.MapGet("/financial-detail/{caseId:guid}", OperationsQuoteFinancialDetail.ReadAsync)
-            .RequireScope("dhole.operations.costs.view")
-            .RequireScope("operations.cost.read")
-            .RequireScope("operations.finance.manage");
+            .RequireScope("operations.case.read")
+            .AddEndpointFilter(OperationsQuoteFinancialDetail.AuthorizeFinancialReadAsync);
         operations.MapGet("/{rateId:guid}", GetOperationsQuoteAsync)
             .RequireScope("dhole.pricing.operations-quotes.view-detail");
         group.MapGet("/realtime-access", () => Results.Ok())
