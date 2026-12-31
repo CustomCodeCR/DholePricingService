@@ -1,4 +1,9 @@
 using System.Net;
+using System.Security.Claims;
+using CustomCodeFramework.Auth.DependencyInjection;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Dhole.Pricing.Api.Endpoints;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -9,7 +14,7 @@ namespace Dhole.Pricing.IntegrationTests;
 public sealed class OperationsQuoteFinancialDetailTests
 {
     [DataTestMethod]
-    [DataRow(HttpStatusCode.Unauthorized, 403)]
+    [DataRow(HttpStatusCode.Unauthorized, 401)]
     [DataRow(HttpStatusCode.Forbidden, 403)]
     [DataRow(HttpStatusCode.NotFound, 404)]
     [DataRow(HttpStatusCode.Conflict, 409)]
@@ -27,6 +32,29 @@ public sealed class OperationsQuoteFinancialDetailTests
             Assert.IsInstanceOfType<ForbidHttpResult>(result);
         else
             Assert.AreEqual(status, ((IStatusCodeHttpResult)result).StatusCode);
+    }
+
+    [DataTestMethod]
+    [DataRow("dhole.operations.quotes.view-financial-detail", true)]
+    [DataRow("dhole.operations.costs.view operations.cost.read operations.finance.manage", true)]
+    [DataRow("operations.cost.read", false)]
+    [DataRow("operations.finance.manage", false)]
+    [DataRow("dhole.operations.costs.view operations.cost.read", false)]
+    [DataRow("", false)]
+    public async Task FinancialBranchesUsePricingScopePolicies(string scopes, bool allowed)
+    {
+        var configuration = new ConfigurationBuilder().Build();
+        var services = new ServiceCollection();
+        services.AddLogging();
+        services.AddCustomCodeAuth(configuration);
+        await using var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        var http = new DefaultHttpContext { RequestServices = scope.ServiceProvider };
+        http.User = new ClaimsPrincipal(new ClaimsIdentity([new Claim("scope", scopes)], "test"));
+        var result = await OperationsQuoteFinancialDetail.AuthorizeFinancialReadAsync(
+            EndpointFilterInvocationContext.Create(http), _ => ValueTask.FromResult<object?>("authorized"));
+        if (allowed) Assert.AreEqual("authorized", result);
+        else Assert.IsInstanceOfType<ForbidHttpResult>(result);
     }
 
     [TestMethod]
