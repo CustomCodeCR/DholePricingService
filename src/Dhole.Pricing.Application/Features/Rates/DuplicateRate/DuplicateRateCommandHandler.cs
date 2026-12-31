@@ -61,6 +61,7 @@ public sealed class DuplicateRateCommandHandler(
             ? await rateCodeGenerator.ReserveAsync(cancellationToken)
             : null;
         var rateCode = command.ReservedGroupRateCode ?? codeReservation!.Code;
+        var isAir = AirCarrierPolicy.Applies(source.ShipmentMode);
         RateHeader duplicate;
 
         try
@@ -71,9 +72,9 @@ public sealed class DuplicateRateCommandHandler(
                 source.AgentId,
                 source.AgentName,
                 source.AgentCode,
-                source.CarrierId,
-                source.CarrierName,
-                source.CarrierCode,
+                isAir ? AirCarrierPolicy.Id : source.CarrierId,
+                isAir ? AirCarrierPolicy.Name : source.CarrierName,
+                isAir ? AirCarrierPolicy.Code : source.CarrierCode,
                 source.PolId,
                 source.PolName,
                 source.PolCode,
@@ -92,7 +93,7 @@ public sealed class DuplicateRateCommandHandler(
                 source.CurrencyId,
                 source.CurrencyName,
                 source.CurrencyCode,
-                source.FreeDays,
+                isAir ? 0 : source.FreeDays,
                 validFrom,
                 validTo,
                 source.ContainerQuantity > 0 ? source.ContainerQuantity : 1,
@@ -195,6 +196,9 @@ public sealed class DuplicateRateCommandHandler(
 
             foreach (var detail in source.RateDetails)
             {
+                if (isAir && AirRateFields.IsIncompatibleCost(detail.Name, detail.ChargeBasis.ToString()))
+                    continue;
+
                 var copiedDetail = duplicate.AddRateDetail(
                     duplicate.Id,
                     detail.CostId,

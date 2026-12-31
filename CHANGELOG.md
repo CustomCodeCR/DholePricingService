@@ -1,3 +1,7 @@
+## [4.12.11] - 2026-12-31
+
+- Permite cotizar carga aérea sin equipo y excluye días libres y cargos marítimos del costeo aéreo.
+
 ## [4.12.9] - 2026-12-30
 
 - Expone el desglose financiero de la revisión vinculada con las proyecciones de Pricing.

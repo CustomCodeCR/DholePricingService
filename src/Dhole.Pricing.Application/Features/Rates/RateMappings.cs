@@ -16,6 +16,7 @@ internal static class RateMappings
         var carrierName = rate.ShipmentMode == ShipmentMode.Ftl ? "TIGSA" : rate.CarrierName;
         var carrierCode = rate.ShipmentMode == ShipmentMode.Ftl ? "TIGSA" : rate.CarrierCode;
 
+        var airWithoutEquipment = AirCarrierPolicy.Applies(rate.ShipmentMode) && rate.ContainerTypeId == AirRateFields.NoEquipmentId;
         var dto = new RateDto(
             rate.Id,
             rate.RateCode,
@@ -49,7 +50,7 @@ internal static class RateMappings
             rate.PickupAddress,
             rate.PickupLatitude,
             rate.PickupLongitude,
-            rate.ContainerQuantity,
+            airWithoutEquipment ? 0 : rate.ContainerQuantity,
             rate.CurrencyId,
             rate.CurrencyName,
             rate.CurrencyCode,
@@ -111,7 +112,7 @@ internal static class RateMappings
                         x.UnitWeightsKg,
                         RateContainerOverweightPolicy.CountOverweight(rate.PoeName, x.UnitWeightsKg)
                     ))
-                : new[]
+                : airWithoutEquipment ? Enumerable.Empty<RateContainerDto>() : new[]
                 {
                     new RateContainerDto(
                         Guid.Empty,
