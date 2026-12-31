@@ -32,15 +32,16 @@ public sealed class AcceptanceRecoveryRetryTests
     public void ReconstructionRequiresMatchingCommittedAcceptanceAudit()
     {
         var actor = Guid.NewGuid();
-        var snapshot = JsonNode.Parse("""{"status":"AcceptedByClient","acceptedAtUtc":"2026-12-18T12:00:00.123456Z","revisionNumber":1}""")!;
-        string Audit(string prior, int revision) => JsonSerializer.Serialize(new
+        var snapshot = JsonNode.Parse("""{"status":"AcceptedByClient","acceptedAtUtc":"2026-12-18T12:00:00.123456Z","revisionNumber":1,"poeCode":"PABLB"}""")!;
+        string Audit(string prior, int revision, string entry = "PABLB") => JsonSerializer.Serialize(new
         {
             sourceService = "DholePricingService", userId = actor,
             beforeJson = JsonSerializer.Serialize(new { status = prior }),
-            afterJson = JsonSerializer.Serialize(new { status = "AcceptedByClient", acceptedAtUtc = "2026-12-18T12:00:00.1234567Z", revisionNumber = revision })
+            afterJson = JsonSerializer.Serialize(new { status = "AcceptedByClient", acceptedAtUtc = "2026-12-18T12:00:00.1234567Z", revisionNumber = revision, poeCode = entry })
         });
         Assert.AreEqual(actor, AcceptanceRecoveryEvidence.ReconstructionActor(Audit("Sent", 1), snapshot));
         Assert.IsNull(AcceptanceRecoveryEvidence.ReconstructionActor(Audit("Sent", 2), snapshot));
+        Assert.IsNull(AcceptanceRecoveryEvidence.ReconstructionActor(Audit("Sent", 1, "PACTB"), snapshot));
         Assert.IsNull(AcceptanceRecoveryEvidence.ReconstructionActor(Audit("AcceptedByClient", 1), snapshot));
     }
 }
